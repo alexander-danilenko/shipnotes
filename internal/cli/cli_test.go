@@ -338,3 +338,21 @@ func TestRunGithubLinksUnreachableRemote(t *testing.T) {
 		t.Error("notes were written despite the unreadable pull requests")
 	}
 }
+
+// printNotices keeps the resolver's order and puts the warning sign on
+// warnings only; the console wording users saw before must not change.
+func TestPrintNotices(t *testing.T) {
+	t.Parallel()
+
+	var out bytes.Buffer
+
+	printNotices(terminal.New(&out), []notice{
+		{noticeWarning, "No GitHub repository found."},
+		{noticeNote, "Reading already-released work from origin/main."},
+	})
+
+	want := "⚠️  No GitHub repository found.\nReading already-released work from origin/main.\n"
+	if out.String() != want {
+		t.Errorf("printed %q, want %q", out.String(), want)
+	}
+}
