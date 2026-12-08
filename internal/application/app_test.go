@@ -93,6 +93,7 @@ func TestRunSearchesWhenJQLProvided(t *testing.T) {
 
 	result, err := newService(repo, writer, searcher).Run(context.Background(), application.Input{
 		CommitHash: "HEAD~1",
+		OutputPath: "SHIPNOTES.md",
 		JQL:        "key IN (PROJ-1)",
 	})
 	if err != nil {
@@ -114,7 +115,7 @@ func TestRunSearchesWhenJQLProvided(t *testing.T) {
 	if writer.gotContent != "RENDERED" {
 		t.Errorf("writer content: got %q, want RENDERED", writer.gotContent)
 	}
-	// A relative output path is resolved inside the working directory.
+	// A relative output path is resolved inside the repository directory.
 	if writer.gotPath != "/repo/SHIPNOTES.md" {
 		t.Errorf("writer path: got %q, want /repo/SHIPNOTES.md", writer.gotPath)
 	}

@@ -14,9 +14,6 @@ import (
 	"github.com/alexander-danilenko/shipnotes/internal/domain/notes"
 )
 
-// defaultOutputFile is used when the caller does not specify an output path.
-const defaultOutputFile = "SHIPNOTES.md"
-
 // Writer persists the rendered notes and reports the final path. The fileoutput
 // adapter implements it. It is an application port because writing the document
 // is orchestration plumbing, not domain logic.
@@ -34,31 +31,32 @@ type IssueSearcher interface {
 
 // Service runs the shipnotes use case. Build one with New.
 type Service struct {
-	repo       commit.Repository
-	builder    *notes.Builder
-	renderer   notes.Renderer
-	writer     Writer
-	searcher   IssueSearcher
-	workingDir string
+	repo     commit.Repository
+	builder  *notes.Builder
+	renderer notes.Renderer
+	writer   Writer
+	searcher IssueSearcher
+	repoDir  string
 }
 
 // New constructs the Service from its ports and configuration. searcher is nil
-// when Jira is off; Run then ignores Input.JQL and makes no search.
+// when Jira is off; Run then ignores Input.JQL and makes no search. repoDir is
+// the repository directory: a relative output path is written inside it.
 func New(
 	repo commit.Repository,
 	builder *notes.Builder,
 	renderer notes.Renderer,
 	writer Writer,
 	searcher IssueSearcher,
-	workingDir string,
+	repoDir string,
 ) *Service {
 	return &Service{
-		repo:       repo,
-		builder:    builder,
-		renderer:   renderer,
-		writer:     writer,
-		searcher:   searcher,
-		workingDir: workingDir,
+		repo:     repo,
+		builder:  builder,
+		renderer: renderer,
+		writer:   writer,
+		searcher: searcher,
+		repoDir:  repoDir,
 	}
 }
 
@@ -130,15 +128,12 @@ func (s *Service) Run(ctx context.Context, in Input) (Result, error) {
 
 // resolveOutputPath turns the requested output path into the path we will
 // actually write to: absolute paths are used as-is, relative paths are placed
-// inside the git repository directory.
+// inside the repository directory. It never picks a file name: the cli names
+// the default file, which depends on the output format.
 func (s *Service) resolveOutputPath(outputPath string) string {
-	if outputPath == "" {
-		outputPath = defaultOutputFile
-	}
-
 	if filepath.IsAbs(outputPath) {
 		return outputPath
 	}
 
-	return filepath.Join(s.workingDir, outputPath)
+	return filepath.Join(s.repoDir, outputPath)
 }
