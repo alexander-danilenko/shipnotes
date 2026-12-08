@@ -29,8 +29,35 @@ var validHost = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 // zero configuration in the common case while still allowing the user to
 // override it with --github-repo or SHIPNOTES_GITHUB_REPO.
 func InferRemoteBaseURL(ctx context.Context, dir string) string {
-	raw := remoteURL(ctx, dir)
-	if raw == "" {
+	return baseURLFromRemote(ctx, remoteURL(ctx, dir))
+}
+
+// MatchingRemote returns the name of the remote ("origin", then "upstream")
+// whose URL points at the repository with web base baseURL, or "" when neither
+// does, as when github.repo names a different repository than the clone's.
+func MatchingRemote(ctx context.Context, dir, baseURL string) string {
+	for _, remote := range []string{"origin", "upstream"} {
+		//nolint:gosec // G204: fixed git subcommand; the remote name is a hardcoded literal.
+		cmd := exec.CommandContext(ctx, "git", "remote", "get-url", remote)
+		cmd.Dir = dir
+
+		out, err := cmd.Output()
+		if err != nil {
+			continue
+		}
+
+		if found := baseURLFromRemote(ctx, string(out)); found != "" && strings.EqualFold(found, baseURL) {
+			return remote
+		}
+	}
+
+	return ""
+}
+
+// baseURLFromRemote turns a git remote URL into the repository's web base URL,
+// or "" when the URL cannot be parsed.
+func baseURLFromRemote(ctx context.Context, raw string) string {
+	if strings.TrimSpace(raw) == "" {
 		return ""
 	}
 

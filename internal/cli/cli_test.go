@@ -259,3 +259,82 @@ func TestRunRejectsV1Flag(t *testing.T) {
 		t.Fatal("exit code = 0, want a failure for a removed v1 flag")
 	}
 }
+
+// pullRequestRepo is releaseRepo plus a `feat: d (#1)` commit whose pull
+// request #1 the bare remote publishes, the way GitHub does. Git is told to
+// read https://github.com/acme/widgets from that bare remote, so no test
+// touches the network.
+func pullRequestRepo(t *testing.T) (repoDir string) {
+	t.Helper()
+
+	repoDir = releaseRepo(t)
+	remote := filepath.Join(filepath.Dir(repoDir), "remote.git")
+
+	gitRun(t, repoDir, "commit", "--quiet", "--allow-empty", "-m", "feat: d (#1)")
+	gitRun(t, repoDir, "push", "--quiet", "origin", "HEAD:refs/pull/1/head")
+	gitRun(t, repoDir, "config", "url."+remote+".insteadOf", "https://github.com/acme/widgets")
+
+	return repoDir
+}
+
+// With github.replace_pr_links on, a "(#1)" whose pull request exists becomes
+// a Markdown link in the notes.
+func TestRunEndToEndReplacesPullRequestLinks(t *testing.T) {
+	repoDir := pullRequestRepo(t)
+
+	notes := runJSON(t, repoDir, "--github.repo=acme/widgets", "--github.replace_pr_links=true")
+
+	want := "feat: d [(#1)](https://github.com/acme/widgets/pull/1)"
+	if !slices.Contains(notes.topics(), want) {
+		t.Errorf("topics = %v, want one equal to %q", notes.topics(), want)
+	}
+}
+
+// A replace setting needs a github.com repository: on another host it stops
+// the run, while with the settings off the same repository only warns.
+func TestRunReplaceLinksNeedsGitHub(t *testing.T) {
+	repoDir := releaseRepo(t)
+	gitlab := "--github.repo=https://gitlab.com/acme/widgets"
+
+	for _, flag := range []string{"--github.replace_pr_links=true", "--github.replace_hash_links=true"} {
+		if code := Run([]string{"--repo-dir", repoDir, gitlab, flag}, "test"); code == 0 {
+			t.Errorf("%s on gitlab.com: exit code = 0, want a failure", flag)
+		}
+	}
+
+	if _, err := os.Stat(filepath.Join(repoDir, "SHIPNOTES.md")); err == nil {
+		t.Error("notes were written despite the failed GitHub check")
+	}
+
+	if code := Run([]string{"--repo-dir", repoDir, gitlab}, "test"); code != 0 {
+		t.Errorf("gitlab.com with the replace settings off: exit code = %d, want 0", code)
+	}
+}
+
+// With no github.repo and a remote that is not a GitHub URL, a replace setting
+// stops the run.
+func TestRunReplaceLinksWithoutAnyRepository(t *testing.T) {
+	repoDir := releaseRepo(t)
+
+	if code := Run([]string{"--repo-dir", repoDir, "--github.replace_hash_links=true"}, "test"); code == 0 {
+		t.Error("exit code = 0, want a failure when no GitHub repository is found")
+	}
+}
+
+// When the pull requests cannot be read, the run fails rather than writing
+// notes without links.
+func TestRunReplaceLinksUnreachableRemote(t *testing.T) {
+	repoDir := pullRequestRepo(t)
+	missing := filepath.Join(t.TempDir(), "no-such-repo")
+	gitRun(t, repoDir, "config", "--unset-all", "url."+filepath.Join(filepath.Dir(repoDir), "remote.git")+".insteadOf")
+	gitRun(t, repoDir, "config", "url."+missing+".insteadOf", "https://github.com/acme/widgets")
+
+	args := []string{"--repo-dir", repoDir, "--github.repo=acme/widgets", "--github.replace_pr_links=true"}
+	if code := Run(args, "test"); code == 0 {
+		t.Fatal("exit code = 0, want a failure")
+	}
+
+	if _, err := os.Stat(filepath.Join(repoDir, "SHIPNOTES.md")); err == nil {
+		t.Error("notes were written despite the unreadable pull requests")
+	}
+}

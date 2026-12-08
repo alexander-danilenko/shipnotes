@@ -1,6 +1,9 @@
 package git
 
-import "testing"
+import (
+	"os/exec"
+	"testing"
+)
 
 func TestParseRemoteURL(t *testing.T) {
 	cases := []struct {
@@ -131,5 +134,27 @@ func TestParseGithubSpec(t *testing.T) {
 				t.Errorf("baseURL = %q, want %q", baseURL, tc.baseURL)
 			}
 		})
+	}
+}
+
+func TestMatchingRemote(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed; skipping integration test")
+	}
+
+	dir := t.TempDir()
+	runGit(t, dir, "init", "-b", "master")
+	runGit(t, dir, "remote", "add", "origin", "https://github.com/me/widgets.git")
+	runGit(t, dir, "remote", "add", "upstream", "https://github.com/Acme/widgets.git")
+
+	tests := map[string]string{
+		"https://github.com/me/widgets":   "origin",
+		"https://github.com/acme/widgets": "upstream", // case does not matter
+		"https://github.com/acme/other":   "",
+	}
+	for baseURL, want := range tests {
+		if got := MatchingRemote(t.Context(), dir, baseURL); got != want {
+			t.Errorf("MatchingRemote(%q) = %q, want %q", baseURL, got, want)
+		}
 	}
 }

@@ -165,7 +165,7 @@ func buildService(
 		return nil, "", err
 	}
 
-	githubBaseURL, err := resolveGithubBaseURL(ctx, console, cfg.Github.Repo, repoDir)
+	githubBaseURL, err := resolveGithubBaseURL(ctx, console, cfg.Github, repoDir)
 	if err != nil {
 		return nil, "", err
 	}
@@ -214,7 +214,7 @@ func buildService(
 
 	service := application.New(
 		git.New(repoDir, console, shippedRef),
-		notes.NewBuilder(provider, nil, console, settings),
+		notes.NewBuilder(provider, newGithubIndex(ctx, cfg.Github, repoDir, githubBaseURL), console, settings),
 		renderer,
 		fileoutput.New(),
 		searcher,
@@ -224,11 +224,27 @@ func buildService(
 	return service, ref, nil
 }
 
+// newGithubIndex returns the GitHub index the builder asks which pull requests
+// and commits exist, or untyped nil when neither replace setting is on, so a
+// run without them asks the remote nothing more.
+//
+//nolint:ireturn // reason: an untyped nil is needed; a nil *git.GithubIndex in the interface would not equal nil.
+func newGithubIndex(ctx context.Context, github config.Github, repoDir, baseURL string) notes.GithubIndex {
+	if !github.ReplacePullRequestLinks && !github.ReplaceHashLinks {
+		return nil
+	}
+
+	return git.NewGithubIndex(repoDir, git.MatchingRemote(ctx, repoDir, baseURL), baseURL)
+}
+
 // builderSettings turns the validated config into the builder's settings. The
 // config has already passed gate 3, so its regexes compile; an error here
 // would mean validation missed one, and is returned rather than panicking.
 func builderSettings(cfg config.Config) (notes.Settings, error) {
-	var settings notes.Settings
+	settings := notes.Settings{
+		ReplacePullRequestLinks: cfg.Github.ReplacePullRequestLinks,
+		ReplaceHashLinks:        cfg.Github.ReplaceHashLinks,
+	}
 
 	for _, group := range cfg.Groups {
 		settings.Groups = append(settings.Groups, group.Name)
@@ -342,22 +358,40 @@ func resolveRangeStart(
 // specific repository and we should not silently ignore a typo. When nothing
 // resolves, the GitHub repository is simply absent: the function warns and
 // returns an empty string, and the notes are generated without GitHub links.
+//
+// github.replace_pr_links and github.replace_hash_links promise links to pages
+// that exist on GitHub, so with either on, a missing repository or one not on
+// github.com is fatal instead of a warning.
 func resolveGithubBaseURL(
-	ctx context.Context, console *terminal.Console, spec, repoDir string,
+	ctx context.Context, console *terminal.Console, github config.Github, repoDir string,
 ) (string, error) {
-	if spec != "" {
-		baseURL, ok := git.ParseGithubSpec(spec)
+	var baseURL string
+
+	if github.Repo != "" {
+		parsed, ok := git.ParseGithubSpec(github.Repo)
 		if !ok {
 			return "", fmt.Errorf(
-				"could not parse github.repo %q: expected a URL, an SSH remote, or \"org/repo\"", spec)
+				"could not parse github.repo %q: expected a URL, an SSH remote, or \"org/repo\"", github.Repo)
 		}
 
-		warnIfNotGitHub(console, baseURL)
+		baseURL = parsed
+	} else {
+		baseURL = git.InferRemoteBaseURL(ctx, repoDir)
+	}
+
+	if flag := replaceFlagOn(github); flag != "" {
+		if baseURL == "" {
+			return "", fmt.Errorf(
+				"%s needs a GitHub repository, but none was found via github.repo or the git remote", flag)
+		}
+
+		if !onGitHub(baseURL) {
+			return "", fmt.Errorf("%s needs a repository on github.com, but %s is not", flag, baseURL)
+		}
 
 		return baseURL, nil
 	}
 
-	baseURL := git.InferRemoteBaseURL(ctx, repoDir)
 	if baseURL == "" {
 		console.Warn("⚠️  No GitHub repository found via github.repo or the git remote; " +
 			"commit and pull-request links will be omitted.")
@@ -368,6 +402,26 @@ func resolveGithubBaseURL(
 	warnIfNotGitHub(console, baseURL)
 
 	return baseURL, nil
+}
+
+// replaceFlagOn names the first github replace setting that is on, or returns
+// "" when neither is.
+func replaceFlagOn(github config.Github) string {
+	switch {
+	case github.ReplacePullRequestLinks:
+		return "github.replace_pr_links"
+	case github.ReplaceHashLinks:
+		return "github.replace_hash_links"
+	default:
+		return ""
+	}
+}
+
+// onGitHub reports whether a repository base URL is hosted on github.com.
+func onGitHub(baseURL string) bool {
+	parsed, err := url.Parse(baseURL)
+
+	return err == nil && parsed.Hostname() == "github.com"
 }
 
 // resolveShippedRef determines which ref holds already-released work:
@@ -416,8 +470,7 @@ func resolveShippedRef(
 // host (GitLab, Bitbucket, a self-hosted GitHub Enterprise) may produce links
 // that do not resolve. The notes are still generated either way.
 func warnIfNotGitHub(console *terminal.Console, baseURL string) {
-	parsed, err := url.Parse(baseURL)
-	if err != nil || parsed.Hostname() == "github.com" {
+	if onGitHub(baseURL) {
 		return
 	}
 
