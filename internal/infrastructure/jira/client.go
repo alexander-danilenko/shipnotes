@@ -69,15 +69,18 @@ func (c *Client) LoadByKeys(ctx context.Context, issueKeys []string) ([]issue.Is
 		return nil, nil
 	}
 
-	c.reporter.Status("Loading Jira issues...")
+	batches := chunk(issueKeys, batchSize)
+	c.reporter.Status(fmt.Sprintf(
+		"Loading %d Jira issues in %s of up to %d keys...",
+		len(issueKeys), plural(len(batches), "batch", "batches"), batchSize,
+	))
 
 	var allIssues []issue.Issue
 
-	batches := chunk(issueKeys, batchSize)
 	for index, batch := range batches {
 		c.reporter.Status(fmt.Sprintf(
-			"%d Jira issues loaded. Batch: %d/%d in progress...",
-			len(allIssues), index+1, len(batches),
+			"Batch %d/%d: %s (%s loaded so far)...", index+1, len(batches),
+			plural(len(batch), "key", "keys"), plural(len(allIssues), "issue", "issues"),
 		))
 
 		batchIssues, err := c.fetchBatch(ctx, batch)
@@ -92,7 +95,9 @@ func (c *Client) LoadByKeys(ctx context.Context, issueKeys []string) ([]issue.Is
 		}
 	}
 
-	c.reporter.Success(fmt.Sprintf("✓ Loaded %d Jira issues", len(allIssues)))
+	c.reporter.Success(fmt.Sprintf(
+		"✓ Loaded %d Jira issues in %s", len(allIssues), plural(len(batches), "batch", "batches"),
+	))
 
 	return allIssues, nil
 }
@@ -107,11 +112,14 @@ func (c *Client) SearchByJQL(ctx context.Context, jql string) ([]string, error) 
 		return nil, nil
 	}
 
-	c.reporter.Status("Searching Jira issues by JQL...")
+	c.reporter.Status(fmt.Sprintf("Searching Jira issues by JQL, in pages of up to %d...", batchSize))
 
 	// No pre-known keys: the query itself decides which issues match, so the
-	// error context carries the JQL instead (see APIError).
-	rawIssues, err := c.fetchPages(ctx, jql, nil)
+	// error context carries the JQL instead (see APIError). Each page after the
+	// first gets a status line, so a long result shows its progress.
+	rawIssues, pages, err := c.fetchPages(ctx, jql, nil, func(page, found int) {
+		c.reporter.Status(fmt.Sprintf("Page %d (%s found so far)...", page, plural(found, "issue", "issues")))
+	})
 	if err != nil {
 		c.reporter.Failure("✗ Failed to search Jira issues")
 
@@ -133,7 +141,9 @@ func (c *Client) SearchByJQL(ctx context.Context, jql string) ([]string, error) 
 		return keys, nil
 	}
 
-	c.reporter.Success(fmt.Sprintf("✓ Found %d Jira issue(s) matching the JQL query", len(keys)))
+	c.reporter.Success(fmt.Sprintf(
+		"✓ Found %d Jira issue(s) matching the JQL query in %s", len(keys), plural(pages, "page", "pages"),
+	))
 
 	return keys, nil
 }
@@ -163,31 +173,52 @@ func toDomain(raw apiIssue) issue.Issue {
 // fetchBatch retrieves one batch of issues by key, building the JQL clause from
 // the keys and delegating to fetchPages.
 func (c *Client) fetchBatch(ctx context.Context, issueKeys []string) ([]apiIssue, error) {
-	return c.fetchPages(ctx, buildKeyInJQL(issueKeys), issueKeys)
+	// A batch holds at most one page of keys, so its pages are not reported.
+	issues, _, err := c.fetchPages(ctx, buildKeyInJQL(issueKeys), issueKeys, func(int, int) {})
+
+	return issues, err
 }
 
 // fetchPages runs one JQL query, following nextPageToken pagination until Jira
-// stops handing back a token (or returns an empty page). issueKeys is the
-// pre-known key list (key-lookup path) or nil (free JQL path); it is only used
-// to enrich an API error.
-func (c *Client) fetchPages(ctx context.Context, jql string, issueKeys []string) ([]apiIssue, error) {
+// stops handing back a token (or returns an empty page), and returns the issues
+// and how many pages it read. issueKeys is the pre-known key list (key-lookup
+// path) or nil (free JQL path); it is only used to enrich an API error.
+// onNextPage is called before each page after the first, with that page's
+// number and the issues found so far.
+func (c *Client) fetchPages(
+	ctx context.Context, jql string, issueKeys []string, onNextPage func(page, found int),
+) ([]apiIssue, int, error) {
 	var issues []apiIssue
 
 	pageToken := "" // Empty on the first request; Jira returns the next one.
-	for {
+
+	for pages := 1; ; pages++ {
+		if pages > 1 {
+			onNextPage(pages, len(issues))
+		}
+
 		page, err := c.fetchPage(ctx, jql, pageToken, issueKeys)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 
 		issues = append(issues, page.Issues...)
 
 		if page.NextPageToken == "" || len(page.Issues) == 0 {
-			return issues, nil
+			return issues, pages, nil
 		}
 
 		pageToken = page.NextPageToken
 	}
+}
+
+// plural writes a count with the singular or plural noun: "1 batch", "3 batches".
+func plural(count int, singular, pluralForm string) string {
+	if count == 1 {
+		return fmt.Sprintf("%d %s", count, singular)
+	}
+
+	return fmt.Sprintf("%d %s", count, pluralForm)
 }
 
 // fetchPage makes a single API request and decodes one page of results.

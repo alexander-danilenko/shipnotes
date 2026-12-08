@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -286,15 +287,83 @@ func TestSearchByJQLAPIErrorNamesQuery(t *testing.T) {
 // recordingReporter captures the messages sent to each Reporter method, so a
 // test can assert which kind of message (warning, success, ...) was emitted.
 type recordingReporter struct {
+	statuses  []string
 	warns     []string
 	successes []string
 }
 
-func (r *recordingReporter) Status(string)          {}
+func (r *recordingReporter) Status(message string)  { r.statuses = append(r.statuses, message) }
 func (r *recordingReporter) Success(message string) { r.successes = append(r.successes, message) }
 func (r *recordingReporter) Failure(string)         {}
 func (r *recordingReporter) Warn(message string)    { r.warns = append(r.warns, message) }
 func (r *recordingReporter) Dim(string)             {}
+
+// pagedServer answers the first search with two issues and a page token, and
+// the next one with a third issue and no token.
+func pagedServer(t *testing.T) *httptest.Server {
+	t.Helper()
+
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("nextPageToken") == "" {
+			writeJSON(t, w, searchResponse{Issues: []apiIssue{{Key: "PROJ-1"}, {Key: "PROJ-2"}}, NextPageToken: "page-2"})
+
+			return
+		}
+
+		writeJSON(t, w, searchResponse{Issues: []apiIssue{{Key: "PROJ-3"}}})
+	}))
+}
+
+func TestSearchByJQLReportsPages(t *testing.T) {
+	server := pagedServer(t)
+	defer server.Close()
+
+	reporter := &recordingReporter{}
+
+	if _, err := New(server.URL, "ci@example.com", "token", reporter).SearchByJQL(context.Background(), "x"); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	want := []string{"Searching Jira issues by JQL, in pages of up to 50...", "Page 2 (2 issues found so far)..."}
+	if strings.Join(reporter.statuses, "|") != strings.Join(want, "|") {
+		t.Errorf("statuses = %q, want %q", reporter.statuses, want)
+	}
+
+	if want := "✓ Found 3 Jira issue(s) matching the JQL query in 2 pages"; strings.Join(reporter.successes, "|") != want {
+		t.Errorf("successes = %q, want %q", reporter.successes, want)
+	}
+}
+
+func TestLoadByKeysReportsBatches(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(t, w, searchResponse{Issues: []apiIssue{{Key: "PROJ-1"}}})
+	}))
+	defer server.Close()
+
+	keys := make([]string, 51) // one more than a batch holds
+	for i := range keys {
+		keys[i] = fmt.Sprintf("PROJ-%d", i+1)
+	}
+
+	reporter := &recordingReporter{}
+
+	if _, err := New(server.URL, "ci@example.com", "token", reporter).LoadByKeys(context.Background(), keys); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	want := []string{
+		"Loading 51 Jira issues in 2 batches of up to 50 keys...",
+		"Batch 1/2: 50 keys (0 issues loaded so far)...",
+		"Batch 2/2: 1 key (1 issue loaded so far)...",
+	}
+	if strings.Join(reporter.statuses, "|") != strings.Join(want, "|") {
+		t.Errorf("statuses = %q, want %q", reporter.statuses, want)
+	}
+
+	if want := "✓ Loaded 2 Jira issues in 2 batches"; strings.Join(reporter.successes, "|") != want {
+		t.Errorf("successes = %q, want %q", reporter.successes, want)
+	}
+}
 
 func TestSearchByJQLNoMatchesWarns(t *testing.T) {
 	// A query that matches nothing is reported as a warning (not a success), since
