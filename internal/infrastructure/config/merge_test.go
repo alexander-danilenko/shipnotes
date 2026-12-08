@@ -3,6 +3,8 @@ package config
 import (
 	"reflect"
 	"testing"
+
+	"github.com/alexander-danilenko/shipnotes/internal/domain/routing"
 )
 
 func TestLoadFiles_LocalScalarOverridesKeyByKey(t *testing.T) {
@@ -39,9 +41,13 @@ func TestLoadFiles_LocalArrayReplacesWhole(t *testing.T) {
 		t.Fatalf("LoadFiles: %v", err)
 	}
 
-	want := []Rule{{When: Conditions{{Key: "subject", Regex: "/^chore/"}}, Actions: []Action{{Kind: ActionSkip}}}}
-	if !reflect.DeepEqual(files.Config.Routing, want) {
-		t.Errorf("routing = %+v, want %+v", files.Config.Routing, want)
+	rules := files.Config.Routing
+	if len(rules) != 1 || !reflect.DeepEqual(rules[0].Actions, []Action{{Kind: ActionSkip}}) {
+		t.Fatalf("routing = %+v, want only the local file's skip rule", rules)
+	}
+
+	if !rules[0].When.Holds(routing.Commit{Subject: "chore: x"}) || rules[0].When.Holds(routing.Commit{Subject: "feat: x"}) {
+		t.Errorf("the rule should hold for the local file's chore subject only")
 	}
 
 	if files.Config.Git.Remote != "origin" {

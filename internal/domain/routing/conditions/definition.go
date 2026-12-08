@@ -1,7 +1,7 @@
 // Package conditions holds every leaf condition a routing rule can use, one
 // per file, and the Registry that lists them. To add a condition, add a file
-// with one Definition and one line to Registry: the config reads its key,
-// value kind and Jira need from there, and the cli builds it from there.
+// with one Definition and one line to Registry: the config's rule walk reads
+// its key, value kind and Jira need from there, and builds it from there.
 package conditions
 
 import (

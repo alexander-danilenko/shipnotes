@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/alexander-danilenko/shipnotes/internal/domain/routing"
 )
 
 // lookupIn returns an os.LookupEnv stand-in that reads env.
@@ -29,7 +31,8 @@ func parseRoot(t *testing.T, text string) *yaml.Node {
 }
 
 // applyAndDecode applies the env overrides, then the flag arguments, and
-// decodes the result. It fails the test on any problem.
+// decodes and checks the result, which builds the routing conditions. It
+// fails the test on any problem.
 func applyAndDecode(t *testing.T, root *yaml.Node, env map[string]string, flags ...string) Config {
 	t.Helper()
 
@@ -49,9 +52,9 @@ func applyAndDecode(t *testing.T, root *yaml.Node, env map[string]string, flags 
 		t.Fatalf("ApplyOverrides problems: %v", problems)
 	}
 
-	config, err := decode(final)
-	if err != nil {
-		t.Fatalf("decode: %v", err)
+	config, problems := validateTree(GateFileSystem, final, sources{overrides: overrides})
+	if len(problems) > 0 {
+		t.Fatalf("validateTree problems: %v", problems)
 	}
 
 	return config
@@ -82,21 +85,25 @@ func TestApplyOverrides_ArrayOperators(t *testing.T) {
 		flag string
 		want []string
 	}{
-		"prepend": {"--routing^=" + wip, []string{"/^wip/i", "/^feat/", "/^fix/"}},
-		"append":  {"--routing+=" + wip, []string{"/^feat/", "/^fix/", "/^wip/i"}},
-		"replace": {"--routing=" + wip, []string{"/^wip/i"}},
+		"prepend": {"--routing^=" + wip, []string{"WIP: x", "feat: x", "fix: x"}},
+		"append":  {"--routing+=" + wip, []string{"feat: x", "fix: x", "WIP: x"}},
+		"replace": {"--routing=" + wip, []string{"WIP: x"}},
 	}
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
 			rules := applyAndDecode(t, root, nil, test.flag).Routing
 
-			subjects := make([]string, 0, len(rules))
-			for _, rule := range rules {
-				subjects = append(subjects, rule.When[0].Regex)
+			if len(rules) != len(test.want) {
+				t.Fatalf("got %d rules, want %d", len(rules), len(test.want))
 			}
 
-			if !reflect.DeepEqual(subjects, test.want) {
-				t.Errorf("subjects = %v, want %v", subjects, test.want)
+			// Rule i holds for the i-th subject and for no other one.
+			for i, rule := range rules {
+				for j, subject := range test.want {
+					if got := rule.When.Holds(routing.Commit{Subject: subject}); got != (i == j) {
+						t.Errorf("rule %d holds for %q = %v, want %v", i, subject, got, i == j)
+					}
+				}
 			}
 		})
 	}

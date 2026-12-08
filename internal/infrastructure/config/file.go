@@ -11,8 +11,6 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
-
-	"github.com/alexander-danilenko/shipnotes/internal/domain/routing/conditions"
 )
 
 // Config file base names. Each may be spelled .yml or .yaml, but not both.
@@ -239,8 +237,8 @@ func isUnknownKey(message string) bool {
 }
 
 // unmarshalerType is the interface of types that read their own YAML shape
-// (Rule, Action, Project); checkKeys leaves their insides to them, except for
-// Rule, whose condition tree it walks itself.
+// (Rule, Action, Project); checkKeys leaves their insides to them. A rule's
+// condition keys are checked by the gate checker's rule walk (rule.go).
 var unmarshalerType = reflect.TypeFor[yaml.Unmarshaler]()
 
 // checkKeys records every map key in node that the Go type t has no yaml tag
@@ -251,12 +249,6 @@ var unmarshalerType = reflect.TypeFor[yaml.Unmarshaler]()
 // shortcut: YAML anchors and `<<` merge keys are not followed, so a `<<` key is
 // reported as unknown; support them if a real config needs them.
 func checkKeys(node *yaml.Node, t reflect.Type, path string, problems *[]Problem) {
-	if t == reflect.TypeFor[Rule]() {
-		checkRule(node, path, problems)
-
-		return
-	}
-
 	if reflect.PointerTo(t).Implements(unmarshalerType) {
 		return
 	}
@@ -284,110 +276,6 @@ func checkKeys(node *yaml.Node, t reflect.Type, path string, problems *[]Problem
 		}
 	default:
 		// A scalar, or a value of the wrong shape: decode reports the type error.
-	}
-}
-
-// checkRule reports the shape problems of one routing rule: a rule must be a
-// map of the `actions` key and condition keys.
-func checkRule(node *yaml.Node, path string, problems *[]Problem) {
-	if node.Kind != yaml.MappingNode {
-		*problems = append(*problems, Problem{
-			Line: node.Line, Path: path, Message: "a routing rule must be a map of conditions and actions",
-		})
-
-		return
-	}
-
-	checkRepeatedKeys(node, path, problems)
-
-	for i := 0; i+1 < len(node.Content); i += 2 {
-		if key := node.Content[i]; key.Value != keyActions {
-			checkCondition(key, node.Content[i+1], joinPath(path, key.Value), problems)
-		}
-	}
-}
-
-// checkConditions reports the shape problems of one condition map, which must
-// hold at least one condition.
-func checkConditions(node *yaml.Node, path, combinator string, problems *[]Problem) {
-	if node.Kind != yaml.MappingNode || len(node.Content) == 0 {
-		*problems = append(*problems, Problem{
-			Line: node.Line, Path: path, Message: "`" + combinator + "` needs a map of at least one condition",
-		})
-
-		return
-	}
-
-	checkRepeatedKeys(node, path, problems)
-
-	for i := 0; i+1 < len(node.Content); i += 2 {
-		key := node.Content[i]
-		checkCondition(key, node.Content[i+1], joinPath(path, key.Value), problems)
-	}
-}
-
-// checkRepeatedKeys reports a key written twice in one map. Both conditions
-// would have to hold at once, so a rule that means "either" would never match.
-// yaml.v3 catches this only when it decodes into a struct or a map, and a rule
-// is read from its raw node.
-func checkRepeatedKeys(node *yaml.Node, path string, problems *[]Problem) {
-	firstLine := map[string]int{}
-
-	for i := 0; i+1 < len(node.Content); i += 2 {
-		key := node.Content[i]
-
-		line, seen := firstLine[key.Value]
-		if !seen {
-			firstLine[key.Value] = key.Line
-
-			continue
-		}
-
-		message := fmt.Sprintf("already set at line %d", line)
-		if key.Value != keyActions {
-			message += "; write several conditions with `or`"
-		}
-
-		*problems = append(*problems, Problem{Line: key.Line, Path: joinPath(path, key.Value), Message: message})
-	}
-}
-
-// checkCondition reports the shape problems of one condition key and its
-// value: an unknown key, an and/or that is not a non-empty list, or a value of
-// the wrong kind for a registered condition.
-func checkCondition(key, value *yaml.Node, path string, problems *[]Problem) {
-	report := func(message string) {
-		*problems = append(*problems, Problem{Line: key.Line, Path: path, Message: message})
-	}
-
-	switch key.Value {
-	case CombinatorAnd, CombinatorOr:
-		if value.Kind != yaml.SequenceNode || len(value.Content) == 0 {
-			report("`" + key.Value + "` needs a non-empty list of conditions")
-
-			return
-		}
-
-		for i, item := range value.Content {
-			checkConditions(item, fmt.Sprintf("%s[%d]", path, i), key.Value, problems)
-		}
-
-		return
-	case CombinatorNot:
-		checkConditions(value, path, CombinatorNot, problems)
-
-		return
-	}
-
-	definition, ok := conditions.Lookup(key.Value)
-
-	switch {
-	case !ok:
-		report(unknownKeyMessage(path))
-	case definition.Value == conditions.Regex && value.Kind != yaml.ScalarNode:
-		report("takes one regex such as /^fix/i; write several with `or`")
-	case definition.Value == conditions.Bool && (value.Kind != yaml.ScalarNode || value.Tag != "!!bool"):
-		report("takes true or false")
 	}
 }
 

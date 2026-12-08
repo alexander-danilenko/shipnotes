@@ -21,7 +21,6 @@ import (
 	"github.com/alexander-danilenko/shipnotes/internal/domain/issue"
 	"github.com/alexander-danilenko/shipnotes/internal/domain/notes"
 	"github.com/alexander-danilenko/shipnotes/internal/domain/routing"
-	"github.com/alexander-danilenko/shipnotes/internal/domain/routing/conditions"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/config"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/fileoutput"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/git"
@@ -239,8 +238,9 @@ func newGithubIndex(ctx context.Context, githubLinks bool, repoDir, baseURL stri
 }
 
 // builderSettings turns the validated config into the builder's settings. The
-// config has already passed gate 3, so its regexes compile; an error here
-// would mean validation missed one, and is returned rather than panicking.
+// config has already passed gate 3, so its routing conditions are built and
+// its Jira regexes compile; an error here would mean validation missed one,
+// and is returned rather than panicking.
 func builderSettings(cfg config.Config) (notes.Settings, error) {
 	settings := notes.Settings{GithubLinks: slices.Contains(cfg.Preprocessors, config.PreprocessorGithubLinks)}
 
@@ -248,13 +248,8 @@ func builderSettings(cfg config.Config) (notes.Settings, error) {
 		settings.Groups = append(settings.Groups, group.Name)
 	}
 
-	for i, configured := range cfg.Routing {
-		rule, err := ruleFrom(configured)
-		if err != nil {
-			return notes.Settings{}, fmt.Errorf("routing[%d]: %w", i, err)
-		}
-
-		settings.Rules = append(settings.Rules, rule)
+	for _, configured := range cfg.Routing {
+		settings.Rules = append(settings.Rules, ruleFrom(configured))
 	}
 
 	// With Jira off there are no tickets: a nil TicketSubject tells the builder so.
@@ -283,96 +278,22 @@ func builderSettings(cfg config.Config) (notes.Settings, error) {
 	return settings, nil
 }
 
-// ruleFrom compiles one configured routing rule into a domain rule.
-func ruleFrom(configured config.Rule) (routing.Rule, error) {
-	when, err := conditionFrom(configured.When)
-	if err != nil {
-		return routing.Rule{}, err
-	}
-
+// ruleFrom turns one configured routing rule into a domain rule. The config
+// already built its conditions; only the action kinds are mapped here.
+func ruleFrom(configured config.Rule) routing.Rule {
 	kinds := map[config.ActionKind]routing.ActionKind{
 		config.ActionAddGroup: routing.AddGroup,
 		config.ActionSkip:     routing.Skip,
 		config.ActionBreak:    routing.Break,
 	}
 
-	rule := routing.Rule{When: when}
+	rule := routing.Rule{When: configured.When}
 
 	for _, action := range configured.Actions {
 		rule.Actions = append(rule.Actions, routing.Action{Kind: kinds[action.Kind], Group: action.Group})
 	}
 
-	return rule, nil
-}
-
-// conditionFrom builds one condition map: every condition in it must hold.
-// The combinators nest maps; every other key comes from the conditions
-// registry, so a new condition needs no change here.
-func conditionFrom(configured config.Conditions) (routing.All, error) {
-	all := make(routing.All, 0, len(configured))
-
-	for _, condition := range configured {
-		built, err := oneCondition(condition)
-		if err != nil {
-			return nil, err
-		}
-
-		all = append(all, built)
-	}
-
-	return all, nil
-}
-
-// oneCondition builds one key of a condition map.
-//
-//nolint:ireturn // reason: a condition is any of the combinators or a registry entry's own type.
-func oneCondition(condition config.Condition) (routing.Condition, error) {
-	switch condition.Key {
-	case config.CombinatorAnd:
-		groups, err := groupsFrom(condition.Groups)
-
-		return routing.All(groups), err
-	case config.CombinatorOr:
-		groups, err := groupsFrom(condition.Groups)
-
-		return routing.Any(groups), err
-	case config.CombinatorNot:
-		groups, err := groupsFrom(condition.Groups)
-
-		return routing.Not{Of: routing.All(groups)}, err
-	}
-
-	definition, ok := conditions.Lookup(condition.Key)
-	if !ok {
-		return nil, fmt.Errorf("unknown condition %q", condition.Key)
-	}
-
-	if definition.Value == conditions.Bool {
-		return definition.Bool(condition.Bool), nil
-	}
-
-	re, err := routing.ParseRegex(condition.Regex)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", condition.Key, err)
-	}
-
-	return definition.Regex(re), nil
-}
-
-// groupsFrom builds the nested condition maps of a combinator.
-func groupsFrom(configured []config.Conditions) ([]routing.Condition, error) {
-	groups := make([]routing.Condition, 0, len(configured))
-
-	for _, group := range configured {
-		built, err := conditionFrom(group)
-		if err != nil {
-			return nil, err
-		}
-
-		groups = append(groups, built)
-	}
-
-	return groups, nil
+	return rule
 }
 
 // resolveRangeStart picks where the range starts, in precedence order: the

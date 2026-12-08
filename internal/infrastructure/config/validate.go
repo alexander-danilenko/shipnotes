@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"net/mail"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/alexander-danilenko/shipnotes/internal/domain/routing"
-	"github.com/alexander-danilenko/shipnotes/internal/domain/routing/conditions"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/markdown"
 )
 
@@ -160,8 +160,8 @@ func (c *checker) run() Config {
 		c.problems = append(c.problems, decodeProblems(err)...)
 	}
 
+	c.rules(config, c.gate == GateOverrides && !config.Jira.Enabled)
 	c.patterns(config)
-	c.actions(config)
 	c.preprocessors(config)
 	c.markdownTemplate(config.Markdown.Template)
 
@@ -198,6 +198,20 @@ func (c *checker) add(path, message string, fallbacks ...string) {
 	c.problems = append(c.problems, problem)
 }
 
+// addAt records a problem at path, on the line of node when a config file
+// holds it: a key's own line rather than its value's, which differ for a
+// block-style list. A node an override added falls back to add.
+func (c *checker) addAt(node *yaml.Node, path, message string, fallbacks ...string) {
+	document, ok := c.owners[node]
+	if !ok {
+		c.add(path, message, fallbacks...)
+
+		return
+	}
+
+	c.problems = append(c.problems, Problem{Path: path, Source: document.Path, Line: node.Line, Message: message})
+}
+
 // sourceOf says where the value at path came from: the file that holds its
 // node, or else the last override that set it or a key above it.
 func (c *checker) sourceOf(path string) (source string, line int, ok bool) {
@@ -217,18 +231,9 @@ func (c *checker) sourceOf(path string) (source string, line int, ok bool) {
 	return source, 0, ok
 }
 
-// patterns checks that every regex literal compiles (KTD13). An empty pattern
-// is rejected too: it matches every commit, which is never what a condition
-// means.
+// patterns checks that the two Jira ticket-key regexes compile. The routing
+// regexes are checked by the rule walk.
 func (c *checker) patterns(config Config) {
-	for i, rule := range config.Routing {
-		walkConditions(fmt.Sprintf("routing[%d]", i), rule.When, func(path string, condition Condition) {
-			if definition, ok := conditions.Lookup(condition.Key); ok && definition.Value == conditions.Regex {
-				c.pattern(path, condition.Regex)
-			}
-		})
-	}
-
 	if literal := config.Jira.CommitSubjectRegex; literal != "" {
 		c.pattern("jira.commit_subject_regex", literal)
 	}
@@ -238,38 +243,27 @@ func (c *checker) patterns(config Config) {
 	}
 }
 
-// walkConditions calls visit with the path of every leaf condition in a
-// condition map, however deeply it sits inside and, or and not.
-func walkConditions(path string, all Conditions, visit func(path string, condition Condition)) {
-	for _, condition := range all {
-		conditionPath := path + "." + condition.Key
-
-		switch condition.Key {
-		case CombinatorAnd, CombinatorOr:
-			for i, group := range condition.Groups {
-				walkConditions(fmt.Sprintf("%s[%d]", conditionPath, i), group, visit)
-			}
-		case CombinatorNot:
-			for _, group := range condition.Groups {
-				walkConditions(conditionPath, group, visit)
-			}
-		default:
-			visit(conditionPath, condition)
-		}
+// pattern checks one regex literal.
+func (c *checker) pattern(path, literal string) {
+	if _, problem := compileRegex(literal); problem != "" {
+		c.add(path, problem)
 	}
 }
 
-// pattern checks one regex literal.
-func (c *checker) pattern(path, literal string) {
-	if _, err := routing.ParseRegex(literal); err != nil {
-		c.add(path, err.Error())
-
-		return
+// compileRegex compiles one regex literal, or returns why it cannot be used.
+// An empty pattern is rejected too: it matches every commit, which is never
+// what a condition means.
+func compileRegex(literal string) (*regexp.Regexp, string) {
+	re, err := routing.ParseRegex(literal)
+	if err != nil {
+		return nil, err.Error()
 	}
 
 	if strings.HasPrefix(literal, "//") {
-		c.add(path, fmt.Sprintf("regex %q has an empty pattern, which matches everything", literal))
+		return nil, fmt.Sprintf("regex %q has an empty pattern, which matches everything", literal)
 	}
+
+	return re, ""
 }
 
 // markdownTemplate checks that markdown.template parses. A file problem points
@@ -300,24 +294,6 @@ func (c *checker) markdownTemplate(text string) {
 	node := nodeAt(c.root, path)
 	if problem.Line > 0 && node != nil && node.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0 {
 		problem.Line = node.Line + templateErr.Line
-	}
-}
-
-// actions checks that every routing rule does something. The action words
-// themselves are checked when the YAML is decoded.
-func (c *checker) actions(config Config) {
-	for i, rule := range config.Routing {
-		path := fmt.Sprintf("routing[%d].actions", i)
-
-		if len(rule.Actions) == 0 {
-			c.add(path, "a routing rule needs at least one action", fmt.Sprintf("routing[%d]", i))
-		}
-
-		for j, action := range rule.Actions {
-			if action.Kind == ActionAddGroup && action.Group == "" {
-				c.add(fmt.Sprintf("%s[%d]", path, j), "add_group needs a group name")
-			}
-		}
 	}
 }
 
@@ -353,18 +329,9 @@ func (c *checker) required(config Config) {
 	}
 }
 
-// jiraOff reports what needs Jira while it is off: the ticket conditions and
-// the jira_markdown_links preprocessor.
+// jiraOff reports the jira_markdown_links preprocessor while Jira is off. The
+// rule walk reports the ticket conditions.
 func (c *checker) jiraOff(config Config) {
-	for i, rule := range config.Routing {
-		walkConditions(fmt.Sprintf("routing[%d]", i), rule.When, func(path string, condition Condition) {
-			if definition, ok := conditions.Lookup(condition.Key); ok && definition.NeedsJira {
-				c.add(path, "ticket conditions need Jira; set jira.enabled to true or remove the condition",
-					"jira.enabled")
-			}
-		})
-	}
-
 	for i, preprocessor := range config.Preprocessors {
 		if preprocessor == PreprocessorJiraLinks {
 			c.add(fmt.Sprintf("preprocessors[%d]", i),

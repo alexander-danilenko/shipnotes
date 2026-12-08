@@ -6,7 +6,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/alexander-danilenko/shipnotes/internal/domain/routing/conditions"
+	"github.com/alexander-danilenko/shipnotes/internal/domain/routing"
 )
 
 // DefaultCommitSubjectRegex is the ticket-key pattern used when the config sets
@@ -108,117 +108,28 @@ const (
 	PreprocessorJiraLinks Preprocessor = "jira_markdown_links"
 )
 
-// The combinator keys of a routing condition. Every other condition key is a
-// leaf condition from the routing conditions registry.
-const (
-	CombinatorAnd = "and"
-	CombinatorOr  = "or"
-	CombinatorNot = "not"
-)
-
-// keyActions is the one key of a routing rule that is not a condition.
-const keyActions = "actions"
-
 // Rule is one routing rule: conditions that must all hold, and the actions to
 // apply when they do. Rules run in config order. In YAML it is one map: the
 // `actions` key, and any number of condition keys.
 type Rule struct {
-	When    Conditions
+	// When is the rule's conditions, built by the gate checker's rule walk
+	// (rule.go), which also reports every problem in them. Decoding leaves it nil.
+	When    routing.Condition
 	Actions []Action
 }
 
-// Conditions is one YAML map of condition keys. Every condition in it must
-// hold; an empty map holds for every commit.
-type Conditions []Condition
-
-// Condition is one key of a condition map. Key is a combinator (and, or, not)
-// or a registered condition key. A combinator holds its nested maps in Groups:
-// one per list item for and/or, exactly one for not. A leaf holds its value in
-// Regex or Bool, matching its registered value kind.
-type Condition struct {
-	Key    string
-	Regex  string
-	Bool   bool
-	Groups []Conditions
-}
-
-// UnmarshalYAML reads a rule map. It only builds values: every shape problem
-// (an unknown key, a list where one regex belongs, an empty `or`) is reported
-// by checkKeys, which knows the key's full path.
+// UnmarshalYAML reads a rule map's actions. The condition keys are left to
+// the rule walk, which knows each key's full path and source.
 func (r *Rule) UnmarshalYAML(node *yaml.Node) error {
 	if node.Kind != yaml.MappingNode {
 		return nil
 	}
 
-	for i := 0; i+1 < len(node.Content); i += 2 {
-		key, value := node.Content[i].Value, node.Content[i+1]
-
-		if key == keyActions {
-			if err := value.Decode(&r.Actions); err != nil {
-				return err
-			}
-
-			continue
-		}
-
-		r.When = append(r.When, conditionFrom(key, value)...)
+	if at := mapValueIndex(node, keyActions); at >= 0 {
+		return node.Content[at].Decode(&r.Actions)
 	}
 
 	return nil
-}
-
-// conditionsFrom reads one condition map, skipping what is not one.
-func conditionsFrom(node *yaml.Node) Conditions {
-	var all Conditions
-
-	if node.Kind != yaml.MappingNode {
-		return all
-	}
-
-	for i := 0; i+1 < len(node.Content); i += 2 {
-		all = append(all, conditionFrom(node.Content[i].Value, node.Content[i+1])...)
-	}
-
-	return all
-}
-
-// conditionFrom reads one condition key and its value. It returns no
-// condition for a key or value checkKeys reports.
-func conditionFrom(key string, value *yaml.Node) []Condition {
-	condition := Condition{Key: key}
-
-	switch key {
-	case CombinatorAnd, CombinatorOr:
-		if value.Kind != yaml.SequenceNode {
-			return nil
-		}
-
-		for _, item := range value.Content {
-			condition.Groups = append(condition.Groups, conditionsFrom(item))
-		}
-
-		return []Condition{condition}
-	case CombinatorNot:
-		condition.Groups = []Conditions{conditionsFrom(value)}
-
-		return []Condition{condition}
-	}
-
-	definition, ok := conditions.Lookup(key)
-	if !ok || value.Kind != yaml.ScalarNode {
-		return nil
-	}
-
-	switch definition.Value {
-	case conditions.Regex:
-		condition.Regex = value.Value
-	case conditions.Bool:
-		if value.Decode(&condition.Bool) != nil {
-			return nil
-		}
-	}
-
-	return []Condition{condition}
 }
 
 // ActionKind names what a routing action does.

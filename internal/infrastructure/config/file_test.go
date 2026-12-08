@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/alexander-danilenko/shipnotes/internal/domain/routing"
 )
 
 // writeFiles creates each name → content file in a fresh temp dir and returns it.
@@ -76,30 +78,49 @@ func TestLoadFiles_MainOnlyDecodesIntoStructs(t *testing.T) {
 			Projects:           []Project{{Key: "FE", Name: "Frontend"}},
 			Filter:             Filter{JQL: "fixVersion = earliestUnreleasedVersion(PROJ)"},
 		},
-		Routing: []Rule{
-			{
-				When:    Conditions{{Key: "subject", Regex: "/^merge/i"}},
-				Actions: []Action{{Kind: ActionSkip}, {Kind: ActionBreak}},
-			},
-			{
-				When: Conditions{
-					{Key: "or", Groups: []Conditions{
-						{{Key: "subject", Regex: "/^fix/i"}},
-						{{Key: "subject", Regex: "/^hotfix/i"}},
-					}},
-					{Key: "not", Groups: []Conditions{{{Key: "body", Regex: "/wip/"}}}},
-					{Key: "already_shipped", Bool: true},
-				},
-				Actions: []Action{{Kind: ActionAddGroup, Group: "Fixes"}},
-			},
-		},
 		Preprocessors: []Preprocessor{PreprocessorGithubLinks},
 		Git:           Git{Remote: "origin", LastRef: "v1.2.0"},
 		Github:        Github{Repo: "acme/widgets"},
 	}
 
-	if !reflect.DeepEqual(files.Config, want) {
-		t.Errorf("config mismatch\n got: %+v\nwant: %+v", files.Config, want)
+	// A built condition holds functions and compiled regexps, so the rules are
+	// compared apart: their actions by value, their conditions by behaviour.
+	got := files.Config
+	rules := got.Routing
+	got.Routing = nil
+
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("config mismatch\n got: %+v\nwant: %+v", got, want)
+	}
+
+	if len(rules) != 2 {
+		t.Fatalf("got %d routing rules, want 2", len(rules))
+	}
+
+	wantActions := [][]Action{{{Kind: ActionSkip}, {Kind: ActionBreak}}, {{Kind: ActionAddGroup, Group: "Fixes"}}}
+	for i, rule := range rules {
+		if !reflect.DeepEqual(rule.Actions, wantActions[i]) {
+			t.Errorf("routing[%d] actions = %+v, want %+v", i, rule.Actions, wantActions[i])
+		}
+	}
+
+	commits := []struct {
+		commit routing.Commit
+		want   [2]bool // whether rule 0 and rule 1 hold
+	}{
+		{routing.Commit{Subject: "Merge branch x"}, [2]bool{true, false}},
+		{routing.Commit{Subject: "fix: y", AlreadyShipped: true}, [2]bool{false, true}},
+		{routing.Commit{Subject: "hotfix: y", AlreadyShipped: true}, [2]bool{false, true}},
+		{routing.Commit{Subject: "fix: y", Body: "fix: y\n\nwip", AlreadyShipped: true}, [2]bool{false, false}},
+		{routing.Commit{Subject: "fix: y"}, [2]bool{false, false}},
+		{routing.Commit{Subject: "feat: y", AlreadyShipped: true}, [2]bool{false, false}},
+	}
+	for _, test := range commits {
+		for i, rule := range rules {
+			if got := rule.When.Holds(test.commit); got != test.want[i] {
+				t.Errorf("routing[%d] holds for %+v = %v, want %v", i, test.commit, got, test.want[i])
+			}
+		}
 	}
 
 	if files.Local != nil {
@@ -159,30 +180,49 @@ func TestLoadFiles_NoConfigIsNotFound(t *testing.T) {
 	}
 }
 
+// A top-level key typo fails the file's own check, before the rule walk runs,
+// so a routing problem in the same file is reported once the typo is fixed.
 func TestLoadFiles_UnknownKeyNamesKeyAndLine(t *testing.T) {
-	dir := writeFiles(t, map[string]string{
-		".shipnotes.yml": "jira:\n  base_url: https://x\n  enabeld: true\nrouting:\n  - or:\n      - subjet: /x/\n    actions: [skip]\n",
-	})
+	const routingWithTypo = "routing:\n  - or:\n      - subjet: /x/\n    actions: [skip]\n"
 
-	_, err := LoadFiles(dir)
-
-	validationErr, ok := AsValidationError(err)
-	if !ok {
-		t.Fatalf("err = %v, want *ValidationError", err)
+	tests := map[string]struct {
+		config string
+		want   Problem
+		text   string
+	}{
+		"a top-level key, first": {
+			config: "jira:\n  base_url: https://x\n  enabeld: true\n" + routingWithTypo,
+			want:   Problem{Gate: GatePrimary, Path: "jira.enabeld", Line: 3, Message: "unknown key"},
+			text:   ".shipnotes.yml line 3: jira.enabeld: unknown key",
+		},
+		"a routing key, once the typo is fixed": {
+			config: "jira:\n  base_url: https://x\n  enabled: true\n" + routingWithTypo,
+			want:   Problem{Gate: GatePrimary, Path: "routing[0].or[0].subjet", Line: 6, Message: "unknown key"},
+			text:   ".shipnotes.yml line 6: routing[0].or[0].subjet: unknown key",
+		},
 	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			dir := writeFiles(t, map[string]string{".shipnotes.yml": test.config})
 
-	path := filepath.Join(dir, ".shipnotes.yml")
+			_, err := LoadFiles(dir)
 
-	want := []Problem{
-		{Gate: GatePrimary, Path: "jira.enabeld", Source: path, Line: 3, Message: "unknown key"},
-		{Gate: GatePrimary, Path: "routing[0].or[0].subjet", Source: path, Line: 6, Message: "unknown key"},
-	}
-	if !reflect.DeepEqual(validationErr.Problems, want) {
-		t.Errorf("problems = %+v, want %+v", validationErr.Problems, want)
-	}
+			validationErr, ok := AsValidationError(err)
+			if !ok {
+				t.Fatalf("err = %v, want *ValidationError", err)
+			}
 
-	if !strings.Contains(err.Error(), ".shipnotes.yml line 3: jira.enabeld: unknown key") {
-		t.Errorf("error text %q does not name the file, line and key", err)
+			want := test.want
+			want.Source = filepath.Join(dir, ".shipnotes.yml")
+
+			if !reflect.DeepEqual(validationErr.Problems, []Problem{want}) {
+				t.Errorf("problems = %+v, want %+v", validationErr.Problems, want)
+			}
+
+			if !strings.Contains(err.Error(), test.text) {
+				t.Errorf("error text %q does not name the file, line and key", err)
+			}
+		})
 	}
 }
 

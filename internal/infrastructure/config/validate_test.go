@@ -114,6 +114,22 @@ func TestGate1_RoutingShapeProblems(t *testing.T) {
 	}
 }
 
+func TestGate1_RoutingRuleNotAMap(t *testing.T) {
+	dir := writeFiles(t, map[string]string{".shipnotes.yml": "routing:\n  - actions: [skip]\n  - skip\n"})
+
+	_, err := LoadFiles(dir)
+
+	problems := gateError(t, err, GatePrimary).Problems
+	want := Problem{
+		Gate: GatePrimary, Path: "routing[1]", Source: filepath.Join(dir, ".shipnotes.yml"), Line: 3,
+		Message: "a routing rule must be a map of conditions and actions",
+	}
+
+	if len(problems) != 1 || problems[0] != want {
+		t.Errorf("problems = %+v, want only %+v", problems, want)
+	}
+}
+
 // A key written twice in one map would AND the two values, so the rule could
 // never match; yaml.v3 checks this only for struct and map targets.
 func TestGate1_RepeatedConditionKey(t *testing.T) {
