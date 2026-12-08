@@ -194,7 +194,7 @@ func TestSchema_MatchesConditionRegistry(t *testing.T) {
 
 	for key, property := range schema.Defs.ConditionKeys.Properties {
 		switch {
-		case key == CombinatorAnd || key == CombinatorOr || key == CombinatorNot:
+		case key == combinatorAnd || key == combinatorOr || key == combinatorNot:
 			continue
 		case property.Ref == "#/$defs/regex":
 			schemaKinds[key] = "regex"

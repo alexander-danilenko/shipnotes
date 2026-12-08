@@ -98,6 +98,7 @@ func TestGate1_RoutingShapeProblems(t *testing.T) {
 		"an empty not":                   {"not: {}", "routing[0].not", "at least one condition"},
 		"a non-bool flag":                {"already_shipped: yes please", "routing[0].already_shipped", "true or false"},
 		"an unknown key deep inside":     {"not: {or: [{subjet: /a/}]}", "routing[0].not.or[0].subjet", "unknown key"},
+		"actions inside a condition map": {"or: [{actions: [skip]}]", "routing[0].or[0].actions", "unknown key"},
 	}
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {

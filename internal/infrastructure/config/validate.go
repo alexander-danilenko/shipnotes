@@ -160,7 +160,7 @@ func (c *checker) run() Config {
 		c.problems = append(c.problems, decodeProblems(err)...)
 	}
 
-	c.rules(config, c.gate == GateOverrides && !config.Jira.Enabled)
+	c.rules(config)
 	c.patterns(config)
 	c.preprocessors(config)
 	c.markdownTemplate(config.Markdown.Template)
@@ -179,6 +179,10 @@ type checker struct {
 	from     sources
 	owners   map[*yaml.Node]*Document
 	problems []Problem
+
+	// ticketsOff is true at gate 3 when jira.enabled is false; the rule walk
+	// then reports every ticket condition.
+	ticketsOff bool
 }
 
 // add records a problem at path. Its source is the first of path and the
@@ -245,25 +249,25 @@ func (c *checker) patterns(config Config) {
 
 // pattern checks one regex literal.
 func (c *checker) pattern(path, literal string) {
-	if _, problem := compileRegex(literal); problem != "" {
-		c.add(path, problem)
+	if _, err := compileRegex(literal); err != nil {
+		c.add(path, err.Error())
 	}
 }
 
 // compileRegex compiles one regex literal, or returns why it cannot be used.
 // An empty pattern is rejected too: it matches every commit, which is never
 // what a condition means.
-func compileRegex(literal string) (*regexp.Regexp, string) {
+func compileRegex(literal string) (*regexp.Regexp, error) {
 	re, err := routing.ParseRegex(literal)
 	if err != nil {
-		return nil, err.Error()
+		return nil, err
 	}
 
 	if strings.HasPrefix(literal, "//") {
-		return nil, fmt.Sprintf("regex %q has an empty pattern, which matches everything", literal)
+		return nil, fmt.Errorf("regex %q has an empty pattern, which matches everything", literal)
 	}
 
-	return re, ""
+	return re, nil
 }
 
 // markdownTemplate checks that markdown.template parses. A file problem points

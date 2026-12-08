@@ -12,9 +12,9 @@ import (
 // The combinator keys of a routing condition. Every other condition key is a
 // leaf condition from the routing conditions registry.
 const (
-	CombinatorAnd = "and"
-	CombinatorOr  = "or"
-	CombinatorNot = "not"
+	combinatorAnd = "and"
+	combinatorOr  = "or"
+	combinatorNot = "not"
 )
 
 // keyActions is the one key of a routing rule that is not a condition.
@@ -23,9 +23,11 @@ const keyActions = "actions"
 // rules checks every routing rule in the tree and stores each rule's built
 // condition in config.Routing. It is the one place that reads a rule's
 // condition tree: the shape check, the regexes, the Jira rule and the build
-// happen in the same walk, so they cannot drift apart. ticketsOff is true at
-// gate 3 when jira.enabled is false, where a ticket condition is a problem.
-func (c *checker) rules(config Config, ticketsOff bool) {
+// happen in the same walk, so they cannot drift apart.
+func (c *checker) rules(config Config) {
+	// At gate 3 with Jira off, a ticket condition is a problem.
+	c.ticketsOff = c.gate == GateOverrides && !config.Jira.Enabled
+
 	sequence := nodeAt(c.root, "routing")
 
 	// A routing value that is not a list is a type error decode already reported.
@@ -34,7 +36,7 @@ func (c *checker) rules(config Config, ticketsOff bool) {
 	}
 
 	for i, node := range sequence.Content {
-		config.Routing[i].When = c.rule(node, fmt.Sprintf("routing[%d]", i), config.Routing[i].Actions, ticketsOff)
+		config.Routing[i].When = c.rule(node, fmt.Sprintf("routing[%d]", i), config.Routing[i].Actions)
 	}
 }
 
@@ -44,22 +46,23 @@ func (c *checker) rules(config Config, ticketsOff bool) {
 // add_group names a group.
 //
 //nolint:ireturn // reason: an empty rule is an empty routing.All, a broken one has no condition.
-func (c *checker) rule(node *yaml.Node, path string, actions []Action, ticketsOff bool) routing.Condition {
+func (c *checker) rule(node *yaml.Node, path string, actions []Action) routing.Condition {
 	if node.Kind != yaml.MappingNode {
 		c.addAt(node, path, "a routing rule must be a map of conditions and actions")
 
 		return nil
 	}
 
-	when := c.conditionKeys(node, path, ticketsOff)
+	when := c.conditionKeys(node, path, true)
+	actionsPath := joinPath(path, keyActions)
 
 	if len(actions) == 0 {
-		c.add(path+"."+keyActions, "a routing rule needs at least one action", path)
+		c.add(actionsPath, "a routing rule needs at least one action", path)
 	}
 
 	for i, action := range actions {
 		if action.Kind == ActionAddGroup && action.Group == "" {
-			c.add(fmt.Sprintf("%s.%s[%d]", path, keyActions, i), "add_group needs a group name")
+			c.add(fmt.Sprintf("%s[%d]", actionsPath, i), "add_group needs a group name")
 		}
 	}
 
@@ -68,22 +71,23 @@ func (c *checker) rule(node *yaml.Node, path string, actions []Action, ticketsOf
 
 // conditionMap checks and builds one condition map nested in a combinator,
 // which must hold at least one condition.
-func (c *checker) conditionMap(node *yaml.Node, path, combinator string, ticketsOff bool) routing.All {
+func (c *checker) conditionMap(node *yaml.Node, path, combinator string) routing.All {
 	if node.Kind != yaml.MappingNode || len(node.Content) == 0 {
 		c.addAt(node, path, "`"+combinator+"` needs a map of at least one condition")
 
 		return nil
 	}
 
-	return c.conditionKeys(node, path, ticketsOff)
+	return c.conditionKeys(node, path, false)
 }
 
-// conditionKeys checks and builds every condition key of a map, skipping the
-// `actions` key of a rule. A key written twice is reported: both conditions
+// conditionKeys checks and builds every condition key of a map. In a rule
+// (isRule) the `actions` key is skipped; in a map nested in and/or/not it is
+// an unknown condition key like any other. A key written twice is reported: both conditions
 // would have to hold at once, so a rule that means "either" would never match.
 // yaml.v3 catches a repeated key only when it decodes into a struct or a map,
 // and a rule is read from its raw node.
-func (c *checker) conditionKeys(node *yaml.Node, path string, ticketsOff bool) routing.All {
+func (c *checker) conditionKeys(node *yaml.Node, path string, isRule bool) routing.All {
 	all := routing.All{}
 	firstLine := map[string]int{}
 
@@ -104,11 +108,11 @@ func (c *checker) conditionKeys(node *yaml.Node, path string, ticketsOff bool) r
 
 		firstLine[key.Value] = key.Line
 
-		if key.Value == keyActions {
+		if isRule && key.Value == keyActions {
 			continue
 		}
 
-		if condition := c.condition(key, value, keyPath, ticketsOff); condition != nil {
+		if condition := c.condition(key, value, keyPath); condition != nil {
 			all = append(all, condition)
 		}
 	}
@@ -122,9 +126,9 @@ func (c *checker) conditionKeys(node *yaml.Node, path string, ticketsOff bool) r
 // the key's line, and the condition is nil.
 //
 //nolint:ireturn // reason: a condition is any of the combinators or a registry entry's own type.
-func (c *checker) condition(key, value *yaml.Node, path string, ticketsOff bool) routing.Condition {
+func (c *checker) condition(key, value *yaml.Node, path string) routing.Condition {
 	switch key.Value {
-	case CombinatorAnd, CombinatorOr:
+	case combinatorAnd, combinatorOr:
 		if value.Kind != yaml.SequenceNode || len(value.Content) == 0 {
 			c.addAt(key, path, "`"+key.Value+"` needs a non-empty list of conditions")
 
@@ -133,19 +137,19 @@ func (c *checker) condition(key, value *yaml.Node, path string, ticketsOff bool)
 
 		groups := make([]routing.Condition, 0, len(value.Content))
 		for i, item := range value.Content {
-			groups = append(groups, c.conditionMap(item, fmt.Sprintf("%s[%d]", path, i), key.Value, ticketsOff))
+			groups = append(groups, c.conditionMap(item, fmt.Sprintf("%s[%d]", path, i), key.Value))
 		}
 
-		if key.Value == CombinatorAnd {
+		if key.Value == combinatorAnd {
 			return routing.All(groups)
 		}
 
 		return routing.Any(groups)
-	case CombinatorNot:
-		return routing.Not{Of: c.conditionMap(value, path, CombinatorNot, ticketsOff)}
+	case combinatorNot:
+		return routing.Not{Of: c.conditionMap(value, path, combinatorNot)}
 	}
 
-	return c.leaf(key, value, path, ticketsOff)
+	return c.leaf(key, value, path)
 }
 
 // leaf checks and builds one registered condition from its definition: the
@@ -153,7 +157,7 @@ func (c *checker) condition(key, value *yaml.Node, path string, ticketsOff bool)
 // Jira.
 //
 //nolint:ireturn // reason: each registry entry builds its own concrete condition type.
-func (c *checker) leaf(key, value *yaml.Node, path string, ticketsOff bool) routing.Condition {
+func (c *checker) leaf(key, value *yaml.Node, path string) routing.Condition {
 	definition, ok := conditions.Lookup(key.Value)
 	if !ok {
 		c.addAt(key, path, unknownKeyMessage(path))
@@ -161,7 +165,7 @@ func (c *checker) leaf(key, value *yaml.Node, path string, ticketsOff bool) rout
 		return nil
 	}
 
-	if definition.NeedsJira && ticketsOff {
+	if definition.NeedsJira && c.ticketsOff {
 		c.addAt(key, path, "ticket conditions need Jira; set jira.enabled to true or remove the condition",
 			"jira.enabled")
 
@@ -176,9 +180,9 @@ func (c *checker) leaf(key, value *yaml.Node, path string, ticketsOff bool) rout
 			return nil
 		}
 
-		re, problem := compileRegex(value.Value)
-		if problem != "" {
-			c.addAt(key, path, problem)
+		re, err := compileRegex(value.Value)
+		if err != nil {
+			c.addAt(key, path, err.Error())
 
 			return nil
 		}
