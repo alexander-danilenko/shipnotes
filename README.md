@@ -161,6 +161,17 @@ github:
 
 Only references that exist on GitHub are linked, checked with plain git: a pull request when the remote publishes it (`git ls-remote`), a commit when a fetched branch of your GitHub remote contains it. Anything else, such as an issue number in parentheses, stays plain text. The rewrite changes the commit's `topic` and `body`, so the JSON output holds the Markdown links too, while the commit parsers still match the original text. Either setting needs a repository on `github.com`; without one, `shipnotes` stops instead of writing notes without links.
 
+## Jira links
+
+Turn on `jira.replace_ticket_link` to make the ticket keys in commit subjects and bodies clickable in every template:
+
+```yaml
+jira:
+  replace_ticket_link: true  # PROJ-123 -> [PROJ-123](https://acme.atlassian.net/browse/PROJ-123)
+```
+
+Only the keys the commit's own regexes found (`jira.commit_subject_regex`, `jira.commit_body_regex`) are linked, so a word that only looks like a key, such as `UTF-8`, stays plain text. No request checks that the ticket exists. Like the GitHub settings, it rewrites the commit's `topic` and `body`, leaves text that is already a link or a URL alone, and the commit parsers still match the original text. It needs `jira.enabled: true`.
+
 ## Output
 
 The default output is `SHIPNOTES.md`, written by a Go [`text/template`](https://pkg.go.dev/text/template) in `markdown.template`. Without one, shipnotes uses its built-in template: a heading per group over a plain list of commits, then Ungrouped and Missing tickets. The templates `init` writes each carry a template you can edit; the Jira ones list each ticket with its commits under every group:

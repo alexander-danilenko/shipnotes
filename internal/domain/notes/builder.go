@@ -41,6 +41,10 @@ type Settings struct {
 	// ReplaceHashLinks turns each short commit hash in a commit's topic and
 	// body into a Markdown link, when the GitHub index knows that commit.
 	ReplaceHashLinks bool
+	// ReplaceTicketLinks turns each of a commit's own ticket keys in its topic
+	// and body into a Markdown link to the ticket. No request checks that the
+	// ticket exists.
+	ReplaceTicketLinks bool
 }
 
 // ProjectName gives a Jira project its display title.
@@ -106,6 +110,10 @@ func (b *Builder) Build(ctx context.Context, commits []commit.Commit, filterKeys
 	links, err := b.githubLinks(ctx, texts)
 	if err != nil {
 		return ReleaseNotes{}, err
+	}
+
+	if b.settings.ReplaceTicketLinks {
+		links.jiraBaseURL = b.settings.Coordinates.JiraBaseURL
 	}
 
 	model := newModel(b.settings)
@@ -324,8 +332,8 @@ func (m *ReleaseNotes) addCommit(
 		Hash:         hash,
 		ShortHash:    c.Hash,
 		URL:          commitURL(coords.GithubBaseURL, hash),
-		Topic:        links.rewrite(c.Topic),
-		Body:         links.rewrite(c.Message),
+		Topic:        links.rewrite(c.Topic, keys),
+		Body:         links.rewrite(c.Message, keys),
 		Authors:      append([]string{}, c.Authors...),
 		Groups:       append([]string{}, groups...),
 		Tickets:      keys,

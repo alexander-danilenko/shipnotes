@@ -76,18 +76,19 @@ var shortHash = regexp.MustCompile(`\b[0-9a-f]{7,40}\b`)
 var alreadyLinked = regexp.MustCompile(`\[[^\]]*\]\([^)\s]*\)|\S*://\S*`)
 
 // linker rewrites pull-request references and commit hashes into Markdown
-// links, but only for the ones GitHub confirmed. Empty maps change nothing.
+// links, but only for the ones GitHub confirmed, and a commit's ticket keys
+// into Jira links. Empty maps and an empty jiraBaseURL change nothing.
 type linker struct {
 	baseURL      string
 	pullRequests map[int]bool      // pull-request numbers that exist
 	commits      map[string]string // short hash -> full hash, for commits that exist
+	jiraBaseURL  string            // set only when ticket keys are linked
 }
 
-// rewrite returns text with every confirmed "(#123)" and short hash turned
-// into a Markdown link. Pull requests go first; the links they add are then
-// skipped by the hash pass, so a seven-digit pull-request number is not
-// linked twice.
-func (l linker) rewrite(text string) string {
+// rewrite returns text with every confirmed "(#123)" and short hash, and each
+// of keys (the commit's own ticket keys), turned into a Markdown link. Each
+// pass skips the links the passes before it added, so nothing is linked twice.
+func (l linker) rewrite(text string, keys []string) string {
 	if len(l.pullRequests) > 0 {
 		text = outsideLinks(text, func(part string) string {
 			return pullRequestReference.ReplaceAllStringFunc(part, func(reference string) string {
@@ -116,7 +117,28 @@ func (l linker) rewrite(text string) string {
 		})
 	}
 
+	if l.jiraBaseURL != "" && len(keys) > 0 {
+		reference := ticketReference(keys)
+		text = outsideLinks(text, func(part string) string {
+			return reference.ReplaceAllStringFunc(part, func(key string) string {
+				return "[" + key + "](" + ticketURL(l.jiraBaseURL, strings.ToUpper(key)) + ")"
+			})
+		})
+	}
+
 	return text
+}
+
+// ticketReference matches any of keys as a whole word, in any case, since a
+// case-insensitive ticket regex may have found "fe-1" for the key "FE-1". The
+// word boundaries keep "FE-1" from matching inside "FE-12" or "XFE-1".
+func ticketReference(keys []string) *regexp.Regexp {
+	quoted := make([]string, len(keys))
+	for i, key := range keys {
+		quoted[i] = regexp.QuoteMeta(key)
+	}
+
+	return regexp.MustCompile(`(?i)\b(?:` + strings.Join(quoted, "|") + `)\b`)
 }
 
 // outsideLinks applies change to the parts of text that are not already a link

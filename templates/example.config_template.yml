@@ -98,6 +98,14 @@ jira:
   # Default: null (off)
   commit_body_regex: null
 
+  # Rewrite each ticket key the regexes above found in a commit's topic and
+  # body into a Markdown link: "PROJ-123" -> "[PROJ-123](<base_url>/browse/PROJ-123)".
+  # Only the commit's own keys are linked, and nothing checks that the ticket
+  # exists. The JSON output then holds Markdown too; parsers still match the
+  # original text. An error when Jira is off.
+  # Default: false
+  replace_ticket_link: false
+
   # Project display names and their order in the output, as KEY: Name entries.
   # Projects not listed follow alphabetically, with the names Jira returns.
   # Default: []

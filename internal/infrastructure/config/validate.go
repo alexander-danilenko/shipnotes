@@ -329,6 +329,11 @@ func (c *checker) required(config Config) {
 			c.needsJiraIf(fmt.Sprintf("git.commit_parsers[%d].ticket_filter_mismatch", i), p.TicketFilterMismatch != nil)
 		}
 
+		if jira.ReplaceTicketLink {
+			c.add("jira.replace_ticket_link", "ticket links need Jira; set jira.enabled to true or turn it off",
+				"jira.enabled")
+		}
+
 		return
 	}
 

@@ -39,6 +39,9 @@ type Group struct {
 
 // Jira holds the Jira connection and how commits are tied to tickets. Nothing in
 // it is used unless Enabled is true.
+//
+// ReplaceTicketLink rewrites each commit's topic and body so that the ticket
+// keys the commit regexes found become Markdown links to the tickets.
 type Jira struct {
 	Enabled            bool      `yaml:"enabled"`
 	BaseURL            string    `yaml:"base_url"`
@@ -48,6 +51,7 @@ type Jira struct {
 	CommitBodyRegex    string    `yaml:"commit_body_regex"`
 	Projects           []Project `yaml:"projects"`
 	Filter             Filter    `yaml:"filter"`
+	ReplaceTicketLink  bool      `yaml:"replace_ticket_link"`
 }
 
 // Filter limits the release to the tickets a JQL query returns. It runs when JQL

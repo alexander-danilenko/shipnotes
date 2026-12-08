@@ -276,6 +276,8 @@ func builderSettings(cfg config.Config) (notes.Settings, error) {
 		}
 	}
 
+	settings.ReplaceTicketLinks = cfg.Jira.ReplaceTicketLink
+
 	for _, project := range cfg.Jira.Projects {
 		settings.Projects = append(settings.Projects, notes.ProjectName{Key: project.Key, Title: project.Name})
 	}

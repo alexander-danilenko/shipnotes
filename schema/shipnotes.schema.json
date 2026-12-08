@@ -73,6 +73,11 @@
             "additionalProperties": { "type": "string" }
           }
         },
+        "replace_ticket_link": {
+          "description": "Rewrite each ticket key the commit regexes found in a commit's topic and body into a Markdown link to the ticket's browse page. The ticket's existence is not checked. Needs jira.enabled.",
+          "type": "boolean",
+          "default": false
+        },
         "filter": {
           "description": "Limits the release to the tickets a JQL query returns.",
           "type": "object",

@@ -319,3 +319,14 @@ func TestGate2_LocalMarkdownTemplateReplacesMain(t *testing.T) {
 		t.Errorf("markdown.template = %q, want the local file's", config.Markdown.Template)
 	}
 }
+
+func TestGate3_ReplaceTicketLinkNeedsJira(t *testing.T) {
+	files := mustLoad(t, map[string]string{".shipnotes.yml": "jira:\n  replace_ticket_link: true\n"})
+
+	_, err := Finalize(files, nil)
+
+	problems := gateError(t, err, GateOverrides).Problems
+	if len(problems) != 1 || problems[0].Path != "jira.replace_ticket_link" {
+		t.Errorf("problems = %+v, want one on jira.replace_ticket_link", problems)
+	}
+}

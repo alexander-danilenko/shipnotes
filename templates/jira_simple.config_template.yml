@@ -32,6 +32,10 @@ jira:
   # The ticket key at the start of the subject.
   commit_subject_regex: /^[A-Z][A-Z0-9]+-[0-9]+/
 
+  # Turn the commit's ticket keys in its subject and body into links to Jira:
+  # "PROJ-123" -> "[PROJ-123](<base_url>/browse/PROJ-123)". Default: false
+  replace_ticket_link: true
+
   filter:
     # Optional: limit the release to the tickets this query returns, such as
     # fixVersion = earliestUnreleasedVersion(PROJ). Empty: every ticket matches.
