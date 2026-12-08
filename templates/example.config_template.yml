@@ -107,12 +107,12 @@ jira:
 
   # Limits the release to the tickets a JQL query returns.
   filter:
-    # The query. Empty means no filter: every ticket in the range is kept.
+    # The query. Empty means no filter: every ticket matches.
+    # Every ticket stays in the notes either way, with match_filter saying
+    # whether the query returned it; route the commits that carry a ticket
+    # outside the result with a ticket_filter_mismatch parser (below).
     # Tickets it returns that no commit carries are listed as missing tickets.
     jql: fixVersion = earliestUnreleasedVersion(PROJ)
-    # The group for commits whose tickets are all outside the query result.
-    # They join it before any parser runs. Required when jql is set.
-    group: Outside Release
 
 git:
   # The remote whose tags mark releases. Default: the first remote.
@@ -146,6 +146,9 @@ git:
   #   a ticket.
   # - already_shipped: true matches commits that have already shipped (see
   #   shipped_ref); false matches commits that have not.
+  # - ticket_filter_mismatch: true matches commits carrying at least one ticket
+  #   the jira.filter.jql query did not return; false matches the rest (also
+  #   every commit when no query is set). Jira only.
   #
   # Regexes
   # A condition takes one regex or a list of them (a list means any). Write
@@ -164,6 +167,13 @@ git:
     - already_shipped: true
       actions:
         - add_group: Already shipped
+        - break
+
+    # Commits carrying a ticket outside the jira.filter.jql result. Drop break
+    # to let them join other groups too.
+    - ticket_filter_mismatch: true
+      actions:
+        - add_group: Outside Release
         - break
 
     # A list of regexes means any of them.

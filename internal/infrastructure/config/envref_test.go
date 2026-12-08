@@ -12,7 +12,7 @@ func TestFinalize_ExpandsEnvReferences(t *testing.T) {
 	files := mustLoad(t, map[string]string{
 		".shipnotes.yml": "jira:\n  enabled: true\n  base_url: https://acme.atlassian.net\n" +
 			"  email: $JIRA_USER\n  token: ${JIRA_API_TOKEN}\n" +
-			"  filter:\n    jql: project = $NOT_A_REF and x\n    group: Out\n",
+			"  filter:\n    jql: project = $NOT_A_REF and x\n",
 	})
 
 	config, err := Finalize(files, nil)

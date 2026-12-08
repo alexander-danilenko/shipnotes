@@ -14,7 +14,7 @@ env_files:
 
 groups:
   - name: Changes
-  # Commits whose tickets are all outside the jira.filter.jql result.
+  # Commits carrying a ticket outside the jira.filter.jql result.
   - name: Outside Release
 
 jira:
@@ -34,16 +34,23 @@ jira:
 
   filter:
     # Optional: limit the release to the tickets this query returns, such as
-    # fixVersion = earliestUnreleasedVersion(PROJ). Empty keeps every ticket.
+    # fixVersion = earliestUnreleasedVersion(PROJ). Empty: every ticket matches.
+    # Tickets outside the result stay in the notes; the parser below routes
+    # their commits.
     jql: ""
-    # Where commits go whose tickets the query did not return.
-    group: Outside Release
 
 git:
   commit_parsers:
     # Merge commits say nothing new: leave them out.
     - subject: /^merge (branch|pull request|remote-tracking branch)/i
       actions: [skip, break]
+
+    # Commits carrying a ticket outside the jira.filter.jql result. Drop break
+    # to let them join other groups too.
+    - ticket_filter_mismatch: true
+      actions:
+        - add_group: Outside Release
+        - break
 
     # Everything else is a change.
     - subject: /./

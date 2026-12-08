@@ -208,6 +208,24 @@ func decodeProblems(err error) []Problem {
 	return problems
 }
 
+// unknownKey is the problem message for a key the config does not have.
+const unknownKey = "unknown key"
+
+// removedKeys points a key that older configs used at what replaced it.
+var removedKeys = map[string]string{
+	"jira.filter.group": "route those commits with a `ticket_filter_mismatch: true` parser instead",
+}
+
+// unknownKeyMessage is the problem message for an unknown key, with a pointer
+// to the replacement when the key was removed.
+func unknownKeyMessage(keyPath string) string {
+	if replacement, ok := removedKeys[keyPath]; ok {
+		return unknownKey + ": it was removed; " + replacement
+	}
+
+	return unknownKey
+}
+
 // unmarshalerType is the interface of types that read their own YAML shape
 // (Patterns, Action, Project); checkKeys leaves their insides to them.
 var unmarshalerType = reflect.TypeFor[yaml.Unmarshaler]()
@@ -234,7 +252,7 @@ func checkKeys(node *yaml.Node, t reflect.Type, path string, problems *[]Problem
 
 			fieldType, ok := fields[key.Value]
 			if !ok {
-				*problems = append(*problems, Problem{Line: key.Line, Path: keyPath, Message: "unknown key"})
+				*problems = append(*problems, Problem{Line: key.Line, Path: keyPath, Message: unknownKeyMessage(keyPath)})
 
 				continue
 			}

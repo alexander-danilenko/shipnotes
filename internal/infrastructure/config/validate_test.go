@@ -34,38 +34,43 @@ func gateError(t *testing.T, err error, gate Gate) *ValidationError {
 	return validationErr
 }
 
-// Covers AE3.
-func TestGate1_FilterGroupRequiredNamesFileLineAndKey(t *testing.T) {
-	dir := writeFiles(t, map[string]string{".shipnotes.yml": "jira:\n  filter:\n    jql: fixVersion = earliestUnreleasedVersion(PROJ)\n"})
+// The removed jira.filter.group key points at the parser that replaced it.
+func TestGate1_RemovedFilterGroupPointsAtParser(t *testing.T) {
+	dir := writeFiles(t, map[string]string{
+		".shipnotes.yml": "jira:\n  filter:\n    jql: fixVersion = earliestUnreleasedVersion(PROJ)\n    group: Outside\n",
+	})
 
 	_, err := LoadFiles(dir)
 
 	problems := gateError(t, err, GatePrimary).Problems
-	want := Problem{
-		Gate: GatePrimary, Path: "jira.filter.group", Source: filepath.Join(dir, ".shipnotes.yml"), Line: 3,
-		Message: "required when jira.filter.jql is set",
-	}
-
-	if len(problems) != 1 || problems[0] != want {
-		t.Errorf("problems = %+v, want [%+v]", problems, want)
+	if len(problems) != 1 || problems[0].Path != "jira.filter.group" || problems[0].Line != 4 ||
+		!strings.Contains(problems[0].Message, "ticket_filter_mismatch") {
+		t.Errorf("problems = %+v, want one on jira.filter.group line 4 naming ticket_filter_mismatch", problems)
 	}
 }
 
-// Covers AE3.
-func TestGate3_EmptyFilterGroupFromEnvNamesEnvVar(t *testing.T) {
-	files := mustLoad(t, map[string]string{
-		".shipnotes.yml": "jira:\n  filter:\n    jql: fixVersion = earliestUnreleasedVersion(PROJ)\n    group: Out of release\n",
-	})
-	env := EnvOverrides(func(name string) (string, bool) {
-		return "", name == "SHIPNOTES_JIRA_FILTER_GROUP"
-	})
+func TestGate3_RemovedFilterGroupFlagPointsAtParser(t *testing.T) {
+	files := mustLoad(t, map[string]string{".shipnotes.yml": "jira:\n  filter:\n    jql: x\n"})
 
-	_, err := Finalize(files, env)
+	_, err := Finalize(files, []Override{mustFlag(t, "--jira.filter.group=Outside")})
 
 	problems := gateError(t, err, GateOverrides).Problems
-	if len(problems) != 1 || problems[0].Source != "env SHIPNOTES_JIRA_FILTER_GROUP" ||
-		problems[0].Path != "jira.filter.group" {
-		t.Errorf("problems = %+v, want one on jira.filter.group from env SHIPNOTES_JIRA_FILTER_GROUP", problems)
+	if len(problems) != 1 || problems[0].Path != "jira.filter.group" ||
+		!strings.Contains(problems[0].Message, "ticket_filter_mismatch") {
+		t.Errorf("problems = %+v, want one on jira.filter.group naming ticket_filter_mismatch", problems)
+	}
+}
+
+func TestGate3_TicketFilterMismatchNeedsJira(t *testing.T) {
+	files := mustLoad(t, map[string]string{
+		".shipnotes.yml": "git:\n  commit_parsers:\n    - ticket_filter_mismatch: true\n      actions: [skip]\n",
+	})
+
+	_, err := Finalize(files, nil)
+
+	problems := gateError(t, err, GateOverrides).Problems
+	if len(problems) != 1 || problems[0].Path != "git.commit_parsers[0].ticket_filter_mismatch" {
+		t.Errorf("problems = %+v, want one on git.commit_parsers[0].ticket_filter_mismatch", problems)
 	}
 }
 
@@ -218,7 +223,7 @@ git:
 		paths = append(paths, problem.Path)
 	}
 
-	want := "git.commit_parsers[0].subject,git.commit_parsers[0].actions,git.commit_parsers[1].actions[0],jira.filter.group"
+	want := "git.commit_parsers[0].subject,git.commit_parsers[0].actions,git.commit_parsers[1].actions[0]"
 	if got := strings.Join(paths, ","); got != want {
 		t.Errorf("paths = %s, want %s", got, want)
 	}
@@ -226,8 +231,8 @@ git:
 
 func TestGate2_ProblemFromLocalFileNamesLocalFile(t *testing.T) {
 	dir := writeFiles(t, map[string]string{
-		".shipnotes.yml":       "jira:\n  filter:\n    jql: x\n    group: Out\n",
-		".shipnotes.local.yml": "jira:\n  filter:\n    group: ''\n",
+		".shipnotes.yml":       "jira:\n  filter:\n    jql: x\n",
+		".shipnotes.local.yml": "jira:\n  filter:\n    group: Out\n",
 	})
 
 	_, err := LoadFiles(dir)

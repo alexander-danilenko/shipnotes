@@ -59,11 +59,11 @@ func applyAndDecode(t *testing.T, root *yaml.Node, env map[string]string, flags 
 
 // Covers AE1.
 func TestApplyOverrides_FlagBeatsEnvBeatsFile(t *testing.T) {
-	root := parseRoot(t, "jira:\n  filter:\n    jql: A\n    group: Outside\n")
+	root := parseRoot(t, "jira:\n  filter:\n    jql: A\n")
 	env := map[string]string{"SHIPNOTES_JIRA_FILTER_JQL": "B"}
 
-	if got := applyAndDecode(t, root, env, "--jira.filter.jql=C").Jira.Filter; got.JQL != "C" || got.Group != "Outside" {
-		t.Errorf("with flag: filter = %+v, want jql C, group Outside", got)
+	if got := applyAndDecode(t, root, env, "--jira.filter.jql=C").Jira.Filter; got.JQL != "C" {
+		t.Errorf("with flag: filter = %+v, want jql C", got)
 	}
 
 	if got := applyAndDecode(t, root, env).Jira.Filter.JQL; got != "B" {
@@ -197,9 +197,12 @@ func TestApplyOverrides_DoesNotModifyInput(t *testing.T) {
 }
 
 func TestEnvOverrides_IgnoresUnknownNames(t *testing.T) {
-	overrides := EnvOverrides(lookupIn(map[string]string{"SHIPNOTES_UNKNOWN_THING": "x", "SHIPNOTES_JIRA_FILTER_GROUP": ""}))
+	// SHIPNOTES_JIRA_FILTER_GROUP names a removed key, so it is ignored too.
+	overrides := EnvOverrides(lookupIn(map[string]string{
+		"SHIPNOTES_UNKNOWN_THING": "x", "SHIPNOTES_JIRA_FILTER_GROUP": "Out", "SHIPNOTES_JIRA_FILTER_JQL": "",
+	}))
 
-	want := []Override{{Path: "jira.filter.group", Op: OpReplace, Value: "", Source: "env SHIPNOTES_JIRA_FILTER_GROUP"}}
+	want := []Override{{Path: "jira.filter.jql", Op: OpReplace, Value: "", Source: "env SHIPNOTES_JIRA_FILTER_JQL"}}
 	if !reflect.DeepEqual(overrides, want) {
 		t.Errorf("overrides = %+v, want %+v", overrides, want)
 	}

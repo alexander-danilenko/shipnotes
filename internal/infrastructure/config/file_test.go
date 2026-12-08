@@ -37,7 +37,6 @@ jira:
     - FE: Frontend
   filter:
     jql: fixVersion = earliestUnreleasedVersion(PROJ)
-    group: Outside
 git:
   remote: origin
   last_ref: v1.2.0
@@ -71,7 +70,7 @@ func TestLoadFiles_MainOnlyDecodesIntoStructs(t *testing.T) {
 			CommitSubjectRegex: DefaultCommitSubjectRegex,
 			CommitBodyRegex:    "/refs [A-Z]+-[0-9]+/",
 			Projects:           []Project{{Key: "FE", Name: "Frontend"}},
-			Filter:             Filter{JQL: "fixVersion = earliestUnreleasedVersion(PROJ)", Group: "Outside"},
+			Filter:             Filter{JQL: "fixVersion = earliestUnreleasedVersion(PROJ)"},
 		},
 		Git: Git{
 			Remote:  "origin",

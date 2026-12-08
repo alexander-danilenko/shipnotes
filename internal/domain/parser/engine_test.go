@@ -189,6 +189,33 @@ func TestClassify(t *testing.T) {
 			want: parser.Result{},
 		},
 		{
+			name: "ticket filter mismatch true matches a commit with a ticket outside the filter",
+			rules: []parser.Rule{{
+				TicketFilterMismatch: &shipped,
+				Actions:              []parser.Action{addGroup("Outside Release")},
+			}},
+			in:   parser.Input{TicketFilterMismatch: true},
+			want: parser.Result{Groups: []string{"Outside Release"}},
+		},
+		{
+			name: "ticket filter mismatch true does not match a commit inside the filter",
+			rules: []parser.Rule{{
+				TicketFilterMismatch: &shipped,
+				Actions:              []parser.Action{addGroup("Outside Release")},
+			}},
+			in:   parser.Input{TicketFilterMismatch: false},
+			want: parser.Result{},
+		},
+		{
+			name: "ticket filter mismatch false matches a commit inside the filter",
+			rules: []parser.Rule{{
+				TicketFilterMismatch: &notShipped,
+				Actions:              []parser.Action{addGroup("Release")},
+			}},
+			in:   parser.Input{TicketFilterMismatch: false},
+			want: parser.Result{Groups: []string{"Release"}},
+		},
+		{
 			name:  "a parser with only actions matches every commit",
 			rules: []parser.Rule{{Actions: []parser.Action{addGroup("Other")}}},
 			in:    parser.Input{Subject: "anything", Body: "at all"},

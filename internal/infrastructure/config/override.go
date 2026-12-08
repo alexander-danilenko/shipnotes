@@ -110,7 +110,7 @@ func applyOverrides(root *yaml.Node, overrides []Override) (*yaml.Node, []Proble
 				// The line is in the override's own text, not in a file, and
 				// yaml's message quotes the value, which may be a secret.
 				problem.Source, problem.Line = override.Source, 0
-				if problem.Message != "unknown key" {
+				if !strings.HasPrefix(problem.Message, unknownKey) {
 					problem.Message = "wrong type of value for this key"
 				}
 
@@ -137,6 +137,10 @@ func overrideValue(root *yaml.Node, override Override, keys map[string]keyKind) 
 
 	switch {
 	case !known:
+		if replacement, removed := removedKeys[override.Path]; removed {
+			return nil, errors.New("not a config key: it was removed; " + replacement)
+		}
+
 		return nil, errors.New("not a config key that can be overridden")
 	case kind != kindArray && override.Op != OpReplace:
 		return nil, fmt.Errorf("%s works only on a list key; use = to set this value", override.Op)

@@ -280,14 +280,12 @@ func builderSettings(cfg config.Config) (notes.Settings, error) {
 		settings.Projects = append(settings.Projects, notes.ProjectName{Key: project.Key, Title: project.Name})
 	}
 
-	settings.FilterGroup = cfg.Jira.Filter.Group
-
 	return settings, nil
 }
 
 // ruleFrom compiles one configured parser into a domain rule.
 func ruleFrom(p config.Parser) (parser.Rule, error) {
-	rule := parser.Rule{AlreadyShipped: p.AlreadyShipped}
+	rule := parser.Rule{AlreadyShipped: p.AlreadyShipped, TicketFilterMismatch: p.TicketFilterMismatch}
 
 	conditions := []struct {
 		into *[]*regexp.Regexp

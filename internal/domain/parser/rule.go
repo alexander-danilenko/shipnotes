@@ -32,6 +32,9 @@ type Rule struct {
 	// It is a pointer so that "not set" (nil, no condition) differs from false
 	// ("only commits that have not shipped").
 	AlreadyShipped *bool
+	// TicketFilterMismatch, when set, must equal the commit's filter-mismatch
+	// flag: true for a commit carrying a ticket outside the Jira filter.
+	TicketFilterMismatch *bool
 	// Actions run in order when every condition holds.
 	Actions []Action
 }
@@ -59,6 +62,10 @@ type Action struct {
 
 func (r Rule) matches(in Input) bool {
 	if r.AlreadyShipped != nil && *r.AlreadyShipped != in.AlreadyShipped {
+		return false
+	}
+
+	if r.TicketFilterMismatch != nil && *r.TicketFilterMismatch != in.TicketFilterMismatch {
 		return false
 	}
 

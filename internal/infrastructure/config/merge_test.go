@@ -7,7 +7,7 @@ import (
 
 func TestLoadFiles_LocalScalarOverridesKeyByKey(t *testing.T) {
 	dir := writeFiles(t, map[string]string{
-		".shipnotes.yml":       "jira:\n  base_url: https://acme.atlassian.net\n  filter:\n    jql: project = A\n    group: Outside\n",
+		".shipnotes.yml":       "jira:\n  base_url: https://acme.atlassian.net\n  filter:\n    jql: project = A\n",
 		".shipnotes.local.yml": "jira:\n  filter:\n    jql: project = B\n",
 	})
 
@@ -19,7 +19,7 @@ func TestLoadFiles_LocalScalarOverridesKeyByKey(t *testing.T) {
 	want := Jira{
 		BaseURL:            "https://acme.atlassian.net",
 		CommitSubjectRegex: DefaultCommitSubjectRegex,
-		Filter:             Filter{JQL: "project = B", Group: "Outside"},
+		Filter:             Filter{JQL: "project = B"},
 	}
 	if !reflect.DeepEqual(files.Config.Jira, want) {
 		t.Errorf("jira = %+v, want %+v", files.Config.Jira, want)

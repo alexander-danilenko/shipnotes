@@ -51,11 +51,11 @@ type Jira struct {
 }
 
 // Filter limits the release to the tickets a JQL query returns. It runs when JQL
-// is non-empty; there is no separate on/off switch. Commits whose tickets fall
-// outside the result go to Group.
+// is non-empty; there is no separate on/off switch. Tickets outside the result
+// stay in the notes, marked as not matching; a ticket_filter_mismatch parser
+// routes their commits.
 type Filter struct {
-	JQL   string `yaml:"jql"`
-	Group string `yaml:"group"`
+	JQL string `yaml:"jql"`
 }
 
 // Project names one Jira project and fixes its place in the output order. In
@@ -108,6 +108,8 @@ type Parser struct {
 	TicketStatusLabel    Patterns `yaml:"ticket_status_label"`
 	TicketStatusLabelNot Patterns `yaml:"ticket_status_label_not"`
 	AlreadyShipped       *bool    `yaml:"already_shipped"` // nil: no condition; false: only commits not yet shipped
+	// nil: no condition; true: the commit carries a ticket outside jira.filter.jql.
+	TicketFilterMismatch *bool    `yaml:"ticket_filter_mismatch"`
 	Actions              []Action `yaml:"actions"`
 }
 

@@ -163,10 +163,6 @@ func (c *checker) run() Config {
 	c.actions(config)
 	c.markdownTemplate(config.Markdown.Template)
 
-	if config.Jira.Filter.JQL != "" && config.Jira.Filter.Group == "" {
-		c.add("jira.filter.group", "required when jira.filter.jql is set", "jira.filter.jql")
-	}
-
 	if c.gate == GateOverrides {
 		c.required(config)
 	}
@@ -329,6 +325,11 @@ func (c *checker) required(config Config) {
 		for i, p := range config.Git.CommitParsers {
 			c.needsJira(fmt.Sprintf("git.commit_parsers[%d].ticket_status_label", i), p.TicketStatusLabel)
 			c.needsJira(fmt.Sprintf("git.commit_parsers[%d].ticket_status_label_not", i), p.TicketStatusLabelNot)
+
+			if p.TicketFilterMismatch != nil {
+				c.add(fmt.Sprintf("git.commit_parsers[%d].ticket_filter_mismatch", i),
+					"ticket conditions need Jira; set jira.enabled to true or remove the condition", "jira.enabled")
+			}
 		}
 
 		return

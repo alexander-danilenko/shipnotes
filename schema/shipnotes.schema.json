@@ -81,10 +81,6 @@
             "jql": {
               "description": "The query. Empty means no filter.",
               "type": "string"
-            },
-            "group": {
-              "description": "The group for commits whose tickets the query does not return. Required when jql is set.",
-              "type": "string"
             }
           }
         }
@@ -123,6 +119,10 @@
               "ticket_status_label_not": { "$ref": "#/$defs/patterns" },
               "already_shipped": {
                 "description": "true: only commits already shipped; false: only commits not yet shipped.",
+                "type": "boolean"
+              },
+              "ticket_filter_mismatch": {
+                "description": "true: only commits carrying at least one ticket the jira.filter.jql query did not return; false: only commits with none (no filter set, no tickets, or every ticket returned). Jira only.",
                 "type": "boolean"
               },
               "actions": {

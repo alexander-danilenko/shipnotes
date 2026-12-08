@@ -13,6 +13,9 @@ type Input struct {
 	TicketStatuses []string
 	// AlreadyShipped is true when git shows the commit's change already went out.
 	AlreadyShipped bool
+	// TicketFilterMismatch is true when a Jira filter is set and the commit
+	// carries at least one ticket the filter did not return.
+	TicketFilterMismatch bool
 }
 
 // Result is what the rules decided for one commit.
