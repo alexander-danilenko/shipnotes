@@ -28,16 +28,21 @@ var validHost = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 // It is best-effort: when there is no remote, or its URL cannot be parsed, it
 // returns an empty string (and never an error). This lets the tool work with
 // zero configuration in the common case while still allowing the user to
-// override it with --github-repo or SHIPNOTES_GITHUB_REPO.
+// override it with the github.repo key (the --github.repo= flag, or
+// SHIPNOTES_GITHUB_REPO).
 func InferRemoteBaseURL(ctx context.Context, dir string) string {
 	return baseURLFromRemote(ctx, remoteURL(ctx, dir))
 }
+
+// remoteNames lists the remotes that name the repository's own GitHub
+// repository, in the order they are tried: origin, then upstream.
+var remoteNames = []string{"origin", "upstream"}
 
 // MatchingRemote returns the name of the remote ("origin", then "upstream")
 // whose URL points at the repository with web base baseURL, or "" when neither
 // does, as when github.repo names a different repository than the clone's.
 func MatchingRemote(ctx context.Context, dir, baseURL string) string {
-	for _, remote := range []string{"origin", "upstream"} {
+	for _, remote := range remoteNames {
 		out, err := gitIn(ctx, dir, "remote", "get-url", remote)
 		if err != nil {
 			continue
@@ -125,15 +130,12 @@ func ParseGithubSpec(spec string) (baseURL string, ok bool) {
 // or one cloned before that ref existed, yields an empty string and the caller
 // then treats already-shipped detection as unavailable.
 func InferDefaultBranchRef(ctx context.Context, dir string) string {
-	cmd := exec.CommandContext(ctx, "git", "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
-	cmd.Dir = dir
-
-	out, err := cmd.Output()
+	out, err := gitIn(ctx, dir, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
 	if err != nil {
 		return ""
 	}
 
-	ref := strings.TrimSpace(string(out))
+	ref := strings.TrimSpace(out)
 	if !IsValidRefName(ref) {
 		return ""
 	}
@@ -214,6 +216,11 @@ func gitIn(ctx context.Context, dir string, args ...string) (string, error) {
 
 // gitWithEnv runs `git <args...>` in dir with extra environment variables
 // (NAME=value) added to this process's own, and returns its stdout.
+//
+// Every git command in this package except the piped pair in runPiped runs
+// here. On failure the error carries git's own stderr, so the user reads git's
+// reason ("not a git repository", "could not read from remote repository")
+// instead of a bare "exit status 128".
 func gitWithEnv(ctx context.Context, dir string, env []string, args ...string) (string, error) {
 	//nolint:gosec // G204: the program is always "git"; callers format-check every ref and remote argument.
 	cmd := exec.CommandContext(ctx, "git", args...)
@@ -223,25 +230,33 @@ func gitWithEnv(ctx context.Context, dir string, env []string, args ...string) (
 		cmd.Env = append(os.Environ(), env...)
 	}
 
-	out, err := cmd.Output()
+	var stdout, stderr strings.Builder
 
-	return string(out), err
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+
+	if err := cmd.Run(); err != nil {
+		stderrText := strings.TrimSpace(stderr.String())
+		if stderrText != "" {
+			return "", fmt.Errorf("%w: %s", err, stderrText)
+		}
+
+		return "", err
+	}
+
+	return stdout.String(), nil
 }
 
 // remoteURL returns the fetch URL of the repository's "origin" remote, falling
 // back to "upstream". It returns an empty string when neither exists.
 func remoteURL(ctx context.Context, dir string) string {
-	for _, remote := range []string{"origin", "upstream"} {
-		//nolint:gosec // G204: fixed git subcommand; the remote name is a hardcoded literal.
-		cmd := exec.CommandContext(ctx, "git", "remote", "get-url", remote)
-		cmd.Dir = dir
-
-		out, err := cmd.Output()
+	for _, remote := range remoteNames {
+		out, err := gitIn(ctx, dir, "remote", "get-url", remote)
 		if err != nil {
 			continue
 		}
 
-		if trimmed := strings.TrimSpace(string(out)); trimmed != "" {
+		if trimmed := strings.TrimSpace(out); trimmed != "" {
 			return trimmed
 		}
 	}

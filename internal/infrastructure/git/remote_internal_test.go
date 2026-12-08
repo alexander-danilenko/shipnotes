@@ -2,6 +2,7 @@ package git
 
 import (
 	"os/exec"
+	"strings"
 	"testing"
 )
 
@@ -156,5 +157,27 @@ func TestMatchingRemote(t *testing.T) {
 		if got := MatchingRemote(t.Context(), dir, baseURL); got != want {
 			t.Errorf("MatchingRemote(%q) = %q, want %q", baseURL, got, want)
 		}
+	}
+}
+
+// TestGitInKeepsStderr checks that a failing git command reports git's own
+// reason, not only its exit status.
+func TestGitInKeepsStderr(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed; skipping integration test")
+	}
+
+	// GIT_CEILING_DIRECTORIES stops git from finding a repository above the
+	// temporary directory, so the directory is surely not inside one.
+	dir := t.TempDir()
+	t.Setenv("GIT_CEILING_DIRECTORIES", dir)
+
+	_, err := gitIn(t.Context(), dir, "rev-parse", "--git-dir")
+	if err == nil {
+		t.Fatal("gitIn in a non-repository directory returned no error")
+	}
+
+	if !strings.Contains(err.Error(), "not a git repository") {
+		t.Errorf("gitIn error = %q, want it to contain git's stderr %q", err, "not a git repository")
 	}
 }

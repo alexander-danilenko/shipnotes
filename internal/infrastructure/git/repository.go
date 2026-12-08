@@ -327,27 +327,9 @@ func (r *Repository) patchIDs(ctx context.Context, ref string) map[string][]stri
 }
 
 // run executes `git <args...>` in the working directory and returns stdout.
-// On failure it includes git's stderr in the error so problems are visible.
+// On failure the error carries git's stderr; see gitWithEnv.
 func (r *Repository) run(ctx context.Context, args ...string) (string, error) {
-	//nolint:gosec // G204: the program is always "git"; the ref argument is format-validated before reaching here.
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir = r.workingDir
-
-	var stdout, stderr strings.Builder
-
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-
-	if err := cmd.Run(); err != nil {
-		stderrText := strings.TrimSpace(stderr.String())
-		if stderrText != "" {
-			return "", fmt.Errorf("%w: %s", err, stderrText)
-		}
-
-		return "", err
-	}
-
-	return stdout.String(), nil
+	return gitIn(ctx, r.workingDir, args...)
 }
 
 // runPiped executes `git <first...> | git <second...>` in the working directory
