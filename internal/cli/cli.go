@@ -327,24 +327,19 @@ func conditionFrom(configured config.Conditions) (routing.All, error) {
 //
 //nolint:ireturn // reason: a condition is any of the combinators or a registry entry's own type.
 func oneCondition(condition config.Condition) (routing.Condition, error) {
-	groups := make([]routing.Condition, 0, len(condition.Groups))
-
-	for _, group := range condition.Groups {
-		built, err := conditionFrom(group)
-		if err != nil {
-			return nil, err
-		}
-
-		groups = append(groups, built)
-	}
-
 	switch condition.Key {
 	case config.CombinatorAnd:
-		return routing.All(groups), nil
+		groups, err := groupsFrom(condition.Groups)
+
+		return routing.All(groups), err
 	case config.CombinatorOr:
-		return routing.Any(groups), nil
+		groups, err := groupsFrom(condition.Groups)
+
+		return routing.Any(groups), err
 	case config.CombinatorNot:
-		return routing.Not{Of: routing.All(groups)}, nil
+		groups, err := groupsFrom(condition.Groups)
+
+		return routing.Not{Of: routing.All(groups)}, err
 	}
 
 	definition, ok := conditions.Lookup(condition.Key)
@@ -362,6 +357,22 @@ func oneCondition(condition config.Condition) (routing.Condition, error) {
 	}
 
 	return definition.Regex(re), nil
+}
+
+// groupsFrom builds the nested condition maps of a combinator.
+func groupsFrom(configured []config.Conditions) ([]routing.Condition, error) {
+	groups := make([]routing.Condition, 0, len(configured))
+
+	for _, group := range configured {
+		built, err := conditionFrom(group)
+		if err != nil {
+			return nil, err
+		}
+
+		groups = append(groups, built)
+	}
+
+	return groups, nil
 }
 
 // resolveRangeStart picks where the range starts, in precedence order: the
