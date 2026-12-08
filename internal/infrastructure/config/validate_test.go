@@ -114,6 +114,31 @@ func TestGate1_RoutingShapeProblems(t *testing.T) {
 	}
 }
 
+// A key written twice in one map would AND the two values, so the rule could
+// never match; yaml.v3 checks this only for struct and map targets.
+func TestGate1_RepeatedConditionKey(t *testing.T) {
+	tests := map[string]struct {
+		rule string
+		path string
+	}{
+		"in a rule":     {"subject: /^feat/\n    subject: /^fix/", "routing[0].subject"},
+		"inside an or":  {"or:\n      - {subject: /^feat/, subject: /^fix/}", "routing[0].or[0].subject"},
+		"actions twice": {"subject: /^feat/\n    actions: [skip]", "routing[0].actions"},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			_, err := LoadFiles(writeFiles(t, map[string]string{
+				".shipnotes.yml": "routing:\n  - " + test.rule + "\n    actions: [skip]\n",
+			}))
+
+			problems := gateError(t, err, GatePrimary).Problems
+			if len(problems) != 1 || problems[0].Path != test.path || !strings.Contains(problems[0].Message, "already") {
+				t.Errorf("problems = %+v, want one at %s saying the key is already set", problems, test.path)
+			}
+		})
+	}
+}
+
 func TestGate1_UnknownPreprocessor(t *testing.T) {
 	_, err := LoadFiles(writeFiles(t, map[string]string{".shipnotes.yml": "preprocessors: [github_links]\n"}))
 

@@ -298,6 +298,8 @@ func checkRule(node *yaml.Node, path string, problems *[]Problem) {
 		return
 	}
 
+	checkRepeatedKeys(node, path, problems)
+
 	for i := 0; i+1 < len(node.Content); i += 2 {
 		if key := node.Content[i]; key.Value != keyActions {
 			checkCondition(key, node.Content[i+1], joinPath(path, key.Value), problems)
@@ -316,9 +318,37 @@ func checkConditions(node *yaml.Node, path, combinator string, problems *[]Probl
 		return
 	}
 
+	checkRepeatedKeys(node, path, problems)
+
 	for i := 0; i+1 < len(node.Content); i += 2 {
 		key := node.Content[i]
 		checkCondition(key, node.Content[i+1], joinPath(path, key.Value), problems)
+	}
+}
+
+// checkRepeatedKeys reports a key written twice in one map. Both conditions
+// would have to hold at once, so a rule that means "either" would never match.
+// yaml.v3 catches this only when it decodes into a struct or a map, and a rule
+// is read from its raw node.
+func checkRepeatedKeys(node *yaml.Node, path string, problems *[]Problem) {
+	firstLine := map[string]int{}
+
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		key := node.Content[i]
+
+		line, seen := firstLine[key.Value]
+		if !seen {
+			firstLine[key.Value] = key.Line
+
+			continue
+		}
+
+		message := fmt.Sprintf("already set at line %d", line)
+		if key.Value != keyActions {
+			message += "; write several conditions with `or`"
+		}
+
+		*problems = append(*problems, Problem{Line: key.Line, Path: joinPath(path, key.Value), Message: message})
 	}
 }
 
