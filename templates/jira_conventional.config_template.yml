@@ -109,7 +109,8 @@ markdown:
       {{- $ticket := index $.tickets $ticket_key }}
     - [{{ $ticket.key }}]({{ $ticket.url }}) - {{ $ticket.title }}
       {{- range $commit_hash := index $group.tickets $ticket_key }}
-      {{ template "commit line" (index $.commits $commit_hash) }}
+        {{- $commit := index $.commits $commit_hash }}
+      {{ template "commit line" $commit }}
       {{- end }}
     {{- end }}
 
@@ -125,7 +126,8 @@ markdown:
 
     ## Ungrouped
     {{ range $commit_hash := .ungrouped }}
-    {{ template "commit line" (index $.commits $commit_hash) }}
+      {{- $commit := index $.commits $commit_hash }}
+    {{ template "commit line" $commit }}
     {{- end }}
     {{- end }}
 

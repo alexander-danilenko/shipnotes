@@ -34,7 +34,7 @@ Format: **arc42 (light)** — a trimmed subset of the [arc42](https://arc42.org)
 ```text
             ┌──────────────────────────────────────────────┐
    user  ─▶ │                  shipnotes                    │ ─▶ SHIPNOTES.md
- (CLI args, │ (single binary; reads git, calls Jira REST    │    or SHIPNOTES.md
+ (CLI args, │ (single binary; reads git, calls Jira REST    │    or SHIPNOTES.json
   config)   │  when jira.enabled)                           │
             └───────────────┬───────────────────┬──────────┘
                             │                   │

@@ -124,8 +124,8 @@ Examples:
   shipnotes init conventional
   shipnotes
 
-  # Everything since a given tag, as Markdown (TBD):
-  shipnotes v1.0.0 --format=markdown
+  # Everything since a given tag, as JSON:
+  shipnotes v1.0.0 --format=json
 
   # Select the release tickets by fix version for this run only:
   shipnotes --jira.filter.jql="project = PROJ AND fixVersion = earliestUnreleasedVersion(PROJ)"

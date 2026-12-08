@@ -167,8 +167,9 @@ The default output is `SHIPNOTES.md`, written by a Go [`text/template`](https://
 markdown:
   template: |
     {{- range $group_name := .groups_order }}
+      {{- $group := index $.groups $group_name }}
     ## {{ $group_name }}
-    {{ range $commit_hash := (index $.groups $group_name).commits }}
+    {{ range $commit_hash := $group.commits }}
       {{- $commit := index $.commits $commit_hash }}
     - [{{ $commit.short_hash }}]({{ $commit.url }}) {{ $commit.topic }} by {{ $commit.authors | join ", " }}
     {{ end }}

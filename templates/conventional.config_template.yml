@@ -101,10 +101,12 @@ markdown:
     {{- end }}
 
     {{- range $group_name := .groups_order }}
+      {{- $group := index $.groups $group_name }}
 
     ## {{ $group_name }}
-    {{ range $commit_hash := (index $.groups $group_name).commits }}
-    {{ template "commit line" (index $.commits $commit_hash) }}
+    {{ range $commit_hash := $group.commits }}
+      {{- $commit := index $.commits $commit_hash }}
+    {{ template "commit line" $commit }}
     {{- end }}
     {{- end }}
 
@@ -112,7 +114,8 @@ markdown:
 
     ## Ungrouped
     {{ range $commit_hash := .ungrouped }}
-    {{ template "commit line" (index $.commits $commit_hash) }}
+      {{- $commit := index $.commits $commit_hash }}
+    {{ template "commit line" $commit }}
     {{- end }}
     {{- end }}
 
