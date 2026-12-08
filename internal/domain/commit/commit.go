@@ -10,7 +10,7 @@ import "regexp"
 // Commit is one git commit, reduced to the pieces the release notes need.
 // Which tickets it carries and which groups it joins are not decided here: the
 // notes builder reads them from the message with the configured patterns and
-// commit parsers.
+// routing rules.
 type Commit struct {
 	// CanonicalHash is the full 40-character commit hash.
 	CanonicalHash string

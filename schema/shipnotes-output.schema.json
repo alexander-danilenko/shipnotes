@@ -41,7 +41,7 @@
       "items": { "type": "string" }
     },
     "ungrouped": {
-      "description": "Hashes of the commits no parser put in a group, oldest first.",
+      "description": "Hashes of the commits no routing rule put in a group, oldest first.",
       "type": "array",
       "items": { "type": "string" }
     },
@@ -80,15 +80,15 @@
         "hash": { "description": "Full 40-character hash.", "type": "string" },
         "short_hash": { "description": "7-character hash.", "type": "string" },
         "url": { "description": "The commit's GitHub page. \"\" when no repository resolved.", "type": "string", "examples": ["https://github.com/acme/widgets/commit/0123456789abcdef0123456789abcdef01234567"] },
-        "topic": { "description": "First line of the commit message. With github.replace_pr_links or github.replace_hash_links on, pull-request references and commit hashes in it are Markdown links.", "type": "string", "examples": ["FE-123: fix login redirect"] },
-        "body": { "description": "Full commit message, topic included. With github.replace_pr_links or github.replace_hash_links on, pull-request references and commit hashes in it are Markdown links.", "type": "string" },
+        "topic": { "description": "First line of the commit message. With the github_markdown_links or jira_markdown_links preprocessor on, the references they cover are Markdown links.", "type": "string", "examples": ["FE-123: fix login redirect"] },
+        "body": { "description": "Full commit message, topic included. With the github_markdown_links or jira_markdown_links preprocessor on, the references they cover are Markdown links.", "type": "string" },
         "authors": {
           "description": "The commit author, then any co-authors.",
           "type": "array",
           "items": { "type": "string" }
         },
         "groups": {
-          "description": "Groups the commit joined, in the order the parsers added them. [] when no parser grouped it.",
+          "description": "Groups the commit joined, in the order the routing rules added them. [] when no rule grouped it.",
           "type": "array",
           "items": { "type": "string" }
         },
@@ -160,7 +160,7 @@
         "status": { "description": "Status label from Jira. \"\" when Jira did not return the ticket.", "type": "string", "examples": ["In Progress"] },
         "created_at": { "description": "Creation time, RFC 3339. \"\" when unknown.", "type": "string", "examples": ["2026-12-07T10:04:46Z"] },
         "url": { "description": "The ticket's Jira page, ready to link. \"\" when Jira is off.", "type": "string", "examples": ["https://acme.atlassian.net/browse/PROJ-123"] },
-        "match_filter": { "description": "true when jira.filter.jql returned the ticket or no filter is set; false for a ticket outside the filter's result. Its commits match a ticket_filter_mismatch: true parser.", "type": "boolean" },
+        "match_filter": { "description": "true when jira.filter.jql returned the ticket or no filter is set; false for a ticket outside the filter's result. Its commits match a ticket_filter_match: false routing condition.", "type": "boolean" },
         "missing_in_range": { "description": "true for a ticket jira.filter.jql returned that no commit in the range carries (its key is in missing_tickets and it has no commits); false otherwise.", "type": "boolean" },
         "commits": {
           "description": "Hashes of the ticket's commits, oldest first. [] for a missing ticket.",

@@ -8,7 +8,7 @@
 
 > *Ship notes, not sh\*t notes* — one well-formed release-notes file beats a wall of raw `git log`.
 
-`shipnotes` turns your git history into a release-notes file: Markdown laid out by a template you control, or JSON for other tools. It reads the commits since your last release, sorts them into the groups you define with ordered **commit parsers**, and, when you turn Jira on, links each commit to its Jira tickets and their status.
+`shipnotes` turns your git history into a release-notes file: Markdown laid out by a template you control, or JSON for other tools. It reads the commits since your last release, sorts them into the groups you define with ordered **routing rules**, and, when you turn Jira on, links each commit to its Jira tickets and their status.
 
 It is **agnostic of your git workflow and commit conventions**: Conventional Commits, Jira keys in the subject, or a naming scheme of your own. Nothing about commit types, groups or ticket statuses is built in; the config decides all of it, and the [templates](templates/) give reasonable defaults to start from.
 
@@ -111,13 +111,33 @@ shipnotes $(git merge-base origin/main HEAD)
 # Select the release tickets by fix version for this run only (Jira on):
 shipnotes --jira.filter.jql="project = PROJ AND fixVersion = earliestUnreleasedVersion(PROJ)"
 
-# Skip chore commits for this run, ahead of every configured parser:
-shipnotes --git.commit_parsers^='[{"subject":"/^chore/i","actions":["skip","break"]}]'
+# Skip chore commits for this run, ahead of every configured routing rule:
+shipnotes --routing^='[{"subject":"/^chore/i","actions":["skip","break"]}]'
 ```
 
 ## Configuration
 
-The config is `.shipnotes.yml` in the repository root, with an optional, uncommitted `.shipnotes.local.yml` merged over it. It sets the groups, the commit parsers that sort commits into them, Jira, the env files that hold your secrets, and the git and GitHub settings.
+The config is `.shipnotes.yml` in the repository root, with an optional, uncommitted `.shipnotes.local.yml` merged over it. It sets the groups, the routing rules that sort commits into them, the preprocessors that rewrite commit text, Jira, the env files that hold your secrets, and the git and GitHub settings.
+
+A routing rule is a map of conditions, which must all hold, and the actions to run when they do. Conditions combine with `and`, `or` and `not`:
+
+```yaml
+routing:
+  - subject: /^merge /i
+    actions: [skip, break]
+  - or:
+      - subject: '/^[a-z]+(\([^)]*\))?!:/i'
+      - body: /^BREAKING[ -]CHANGE:/m
+    actions:
+      - add_group: Breaking Changes
+  - and:
+      - subject: /^revert\b/i
+      - not: {subject: /^reapply\b/i}
+    actions:
+      - add_group: Reverts
+```
+
+The conditions are `subject`, `body`, `already_shipped`, and, with Jira on, `ticket_status_label`, `ticket_title`, `ticket_project_code`, `ticket_project_name` and `ticket_filter_match`. A ticket condition holds when any of the commit's tickets matches. Each regex condition takes one `/pattern/flags` regex; write several with `or`.
 
 **Every key is documented, with its default, in [`templates/example.config_template.yml`](templates/example.config_template.yml).** Start from `shipnotes init <template>` and copy what you need from there.
 
@@ -133,8 +153,8 @@ Any key can be overridden without editing a file. Precedence, lowest to highest:
 A scalar key takes the text as given. A list key takes a JSON array: `=` replaces the list, `+=` appends to it, and `^=` prepends to it. The environment form of `+=` and `^=` is a `__APPEND` or `__PREPEND` suffix:
 
 ```bash
-shipnotes --git.commit_parsers+='[{"subject":"/^docs/i","actions":[{"add_group":"Docs"}]}]'
-SHIPNOTES_GIT_COMMIT_PARSERS__PREPEND='[{"subject":"/^wip/i","actions":["skip","break"]}]' shipnotes
+shipnotes --routing+='[{"subject":"/^docs/i","actions":[{"add_group":"Docs"}]}]'
+SHIPNOTES_ROUTING__PREPEND='[{"subject":"/^wip/i","actions":["skip","break"]}]' shipnotes
 ```
 
 ## Already shipped
@@ -145,32 +165,32 @@ Some work ships ahead of the release it belongs to. A fix lands on `develop`, yo
 
 The same change can also land twice inside a single range: you apply a fix to `main` directly, then merge `develop` in, and the range holds both copies under different hashes. So `shipnotes` also pairs commits within the range, by a `cherry-pick -x` trailer naming another commit in the range, or by an identical `git patch-id` when the pick carried no trailer. Both copies are flagged. A merge commit has no patch of its own, and a change that was reverted and then reapplied is not treated as a copy.
 
-The flag changes nothing by itself. Route flagged commits with an `already_shipped: true` parser, as in [`templates/example.config_template.yml`](templates/example.config_template.yml).
+The flag changes nothing by itself. Route flagged commits with an `already_shipped: true` routing rule, as in [`templates/example.config_template.yml`](templates/example.config_template.yml).
 
 `shipnotes` prints the shipped ref it settled on at the start of every run, because a wrong guess is otherwise silent: if your releases go out from `master` while `origin/HEAD` points at `develop`, the scan finds nothing. A copy behind the start of your range picked without `-x`, or a rewritten original, leaves no evidence. When nothing is found, the output is unchanged.
 
 ## GitHub links
 
-Commit subjects often name a pull request, as `fix: login timeout (#1234)`, and messages name other commits, as `This reverts commit abc1234.` Turn on either setting to make those clickable in every template:
+Commit subjects often name a pull request, as `fix: login timeout (#1234)`, and messages name other commits, as `This reverts commit abc1234.` List the `github_markdown_links` preprocessor to make those clickable in every template:
 
 ```yaml
-github:
-  replace_pr_links: true    # (#1234) -> [(#1234)](https://github.com/org/repo/pull/1234)
-  replace_hash_links: true  # abc1234 -> [abc1234](https://github.com/org/repo/commit/<full hash>)
+preprocessors:
+  - github_markdown_links  # (#1234) -> [(#1234)](https://github.com/org/repo/pull/1234)
+                           # abc1234 -> [abc1234](https://github.com/org/repo/commit/<full hash>)
 ```
 
-Only references that exist on GitHub are linked, checked with plain git: a pull request when the remote publishes it (`git ls-remote`), a commit when a fetched branch of your GitHub remote contains it. Anything else, such as an issue number in parentheses, stays plain text. The rewrite changes the commit's `topic` and `body`, so the JSON output holds the Markdown links too, while the commit parsers still match the original text. Either setting needs a repository on `github.com`; without one, `shipnotes` stops instead of writing notes without links.
+Only references that exist on GitHub are linked, checked with plain git: a pull request when the remote publishes it (`git ls-remote`), a commit when a fetched branch of your GitHub remote contains it. Anything else, such as an issue number in parentheses, stays plain text. The rewrite changes the commit's `topic` and `body`, so the JSON output holds the Markdown links too, while the routing rules, which run first, still match the original text. It needs a repository on `github.com`; without one, `shipnotes` stops instead of writing notes without links.
 
 ## Jira links
 
-Turn on `jira.replace_ticket_link` to make the ticket keys in commit subjects and bodies clickable in every template:
+List the `jira_markdown_links` preprocessor to make the ticket keys in commit subjects and bodies clickable in every template:
 
 ```yaml
-jira:
-  replace_ticket_link: true  # PROJ-123 -> [PROJ-123](https://acme.atlassian.net/browse/PROJ-123)
+preprocessors:
+  - jira_markdown_links  # PROJ-123 -> [PROJ-123](https://acme.atlassian.net/browse/PROJ-123)
 ```
 
-Only the keys the commit's own regexes found (`jira.commit_subject_regex`, `jira.commit_body_regex`) are linked, so a word that only looks like a key, such as `UTF-8`, stays plain text. No request checks that the ticket exists. Like the GitHub settings, it rewrites the commit's `topic` and `body`, leaves text that is already a link or a URL alone, and the commit parsers still match the original text. It needs `jira.enabled: true`.
+Only the keys the commit's own regexes found (`jira.commit_subject_regex`, `jira.commit_body_regex`) are linked, so a word that only looks like a key, such as `UTF-8`, stays plain text. No request checks that the ticket exists. Like `github_markdown_links`, it rewrites the commit's `topic` and `body`, leaves text that is already a link or a URL alone, and the routing rules still match the original text. It needs `jira.enabled: true`.
 
 ## Output
 

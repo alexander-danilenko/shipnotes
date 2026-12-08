@@ -9,7 +9,7 @@ import (
 // mergeNodes returns base with over laid on top, the rule for putting
 // .shipnotes.local.yml over .shipnotes.yml: maps merge key by key, and any
 // other value in over (a scalar, an array, or null) replaces base's value whole.
-// Arrays replace rather than concatenate because parser order matters, and a
+// Arrays replace rather than concatenate because routing rule order matters, and a
 // concatenated list would leave no way to remove or reorder an item.
 //
 // Neither input is modified. The result shares the untouched nodes, which keep
