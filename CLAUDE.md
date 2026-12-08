@@ -243,7 +243,9 @@ The `Status` field moves through these values, in order:
 | `Ready` | Ready to start: usually a full, detailed implementation plan with every tradeoff resolved and every decision made. |
 | `In progress` | Implementation has started: `/ce-work`, `/lfg`, or any other work that changes the code. Move the ticket here when it starts. |
 | `In review` | Waiting for a human review. Do not babysit the PR: no `ce-babysit-pr`, no CI or review watch. |
-| `Done` | The ticket's PR (or PRs) merged into the default branch, `main`. |
+| `Done` | The ticket's work landed on `develop`: its PR (or PRs) merged there, or its commits pushed there. |
+
+When a release carrying a `Done` ticket reaches `main` (the confirmed `develop` → `main` merge), archive the ticket's item on the project board: `gh project item-archive <number> --owner <owner> --id <item-id>`. Archiving hides the item from the board and keeps the issue.
 
 ## Git conventions
 
