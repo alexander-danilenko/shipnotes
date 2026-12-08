@@ -11,6 +11,9 @@ type Input struct {
 	// TicketStatuses holds the status of each ticket the commit carries;
 	// it is empty when the commit has no tickets or Jira is off.
 	TicketStatuses []string
+	// TicketTitles holds the title of each ticket the commit carries;
+	// it is empty when the commit has no tickets or Jira is off.
+	TicketTitles []string
 	// AlreadyShipped is true when git shows the commit's change already went out.
 	AlreadyShipped bool
 	// TicketFilterMismatch is true when a Jira filter is set and the commit

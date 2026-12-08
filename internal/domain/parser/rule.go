@@ -9,7 +9,7 @@ import (
 // actions to run when they all hold.
 //
 // Each regex list is a condition only when it is non-empty; an empty list is
-// left out of the match. A positive list (Subject, Body, TicketStatus) holds
+// left out of the match. A positive list (Subject, Body, TicketStatus, TicketTitle) holds
 // when any of its regexes matches. A negated list (the *Not fields) holds only
 // when none of its regexes matches. A rule with no conditions at all matches
 // every commit, which makes it a catch-all.
@@ -28,6 +28,12 @@ type Rule struct {
 	// TicketStatusNot holds when no ticket on the commit has a status that a
 	// regex matches. A commit without tickets always matches it.
 	TicketStatusNot []*regexp.Regexp
+	// TicketTitle holds when any ticket on the commit has a title that a
+	// regex matches. A commit without tickets never matches it.
+	TicketTitle []*regexp.Regexp
+	// TicketTitleNot holds when no ticket on the commit has a title that a
+	// regex matches. A commit without tickets always matches it.
+	TicketTitleNot []*regexp.Regexp
 	// AlreadyShipped, when set, must equal the commit's already-shipped flag.
 	// It is a pointer so that "not set" (nil, no condition) differs from false
 	// ("only commits that have not shipped").
@@ -71,7 +77,8 @@ func (r Rule) matches(in Input) bool {
 
 	return holds(r.Subject, r.SubjectNot, in.Subject) &&
 		holds(r.Body, r.BodyNot, in.Body) &&
-		holds(r.TicketStatus, r.TicketStatusNot, in.TicketStatuses...)
+		holds(r.TicketStatus, r.TicketStatusNot, in.TicketStatuses...) &&
+		holds(r.TicketTitle, r.TicketTitleNot, in.TicketTitles...)
 }
 
 // holds checks one condition pair against the texts: the positive list must

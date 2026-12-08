@@ -363,6 +363,23 @@ func TestParsersSeeTicketStatusesAndAlreadyShipped(t *testing.T) {
 	assertEqual(t, "groups", groupCommits(model), map[string][]string{"Review": {"a1"}, "Shipped": {"b2"}})
 }
 
+func TestParsersSeeTicketTitles(t *testing.T) {
+	hotfix := mkIssue("FE-1", "Done", day(1))
+	hotfix.Title = "Hotfix: login crash"
+	provider := &fakeProvider{issues: []issue.Issue{hotfix, mkIssue("FE-2", "Done", day(2))}}
+	settings := notes.Settings{
+		TicketSubject: jiraKeys,
+		Rules: []parser.Rule{{
+			TicketTitle: []*regexp.Regexp{mustRegex(t, "/^hotfix/i")},
+			Actions:     []parser.Action{{Kind: parser.AddGroup, Group: "Hotfixes"}},
+		}},
+	}
+
+	model := build(t, provider, settings, []commit.Commit{mkCommit("a1", "FE-1: x"), mkCommit("b2", "FE-2: y")}, nil)
+
+	assertEqual(t, "groups", groupCommits(model), map[string][]string{"Hotfixes": {"a1"}})
+}
+
 // groupCommits maps each group name to its commits' hashes.
 func groupCommits(model notes.ReleaseNotes) map[string][]string {
 	byGroup := map[string][]string{}

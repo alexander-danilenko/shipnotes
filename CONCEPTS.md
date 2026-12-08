@@ -30,7 +30,7 @@ A named section of the notes. The config's `groups` list fixes their order; a co
 
 ### Commit parser
 
-One ordered rule in `git.commit_parsers`: regex conditions on a commit (subject, body, ticket status, each with a negated form, and the already-shipped flag) that must all hold, and actions to apply when they do — add the commit to a group, `skip` it, or `break` so later parsers do not run. Parsers replaced v1's fixed gates.
+One ordered rule in `git.commit_parsers`: regex conditions on a commit (subject, body, ticket status, ticket title, each with a negated form, and the already-shipped flag) that must all hold, and actions to apply when they do — add the commit to a group, `skip` it, or `break` so later parsers do not run. Parsers replaced v1's fixed gates.
 
 ### Gate (v1)
 

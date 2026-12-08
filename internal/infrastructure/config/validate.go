@@ -230,6 +230,8 @@ func (c *checker) patterns(config Config) {
 			{"body_not", p.BodyNot},
 			{"ticket_status_label", p.TicketStatusLabel},
 			{"ticket_status_label_not", p.TicketStatusLabelNot},
+			{"ticket_title", p.TicketTitle},
+			{"ticket_title_not", p.TicketTitleNot},
 		}
 
 		for _, condition := range conditions {
@@ -325,6 +327,8 @@ func (c *checker) required(config Config) {
 		for i, p := range config.Git.CommitParsers {
 			c.needsJira(fmt.Sprintf("git.commit_parsers[%d].ticket_status_label", i), p.TicketStatusLabel)
 			c.needsJira(fmt.Sprintf("git.commit_parsers[%d].ticket_status_label_not", i), p.TicketStatusLabelNot)
+			c.needsJira(fmt.Sprintf("git.commit_parsers[%d].ticket_title", i), p.TicketTitle)
+			c.needsJira(fmt.Sprintf("git.commit_parsers[%d].ticket_title_not", i), p.TicketTitleNot)
 
 			c.needsJiraIf(fmt.Sprintf("git.commit_parsers[%d].ticket_filter_mismatch", i), p.TicketFilterMismatch != nil)
 		}

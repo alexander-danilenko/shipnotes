@@ -111,6 +111,8 @@ type Parser struct {
 	BodyNot              Patterns `yaml:"body_not"`
 	TicketStatusLabel    Patterns `yaml:"ticket_status_label"`
 	TicketStatusLabelNot Patterns `yaml:"ticket_status_label_not"`
+	TicketTitle          Patterns `yaml:"ticket_title"`
+	TicketTitleNot       Patterns `yaml:"ticket_title_not"`
 	AlreadyShipped       *bool    `yaml:"already_shipped"` // nil: no condition; false: only commits not yet shipped
 	// nil: no condition; true: the commit carries a ticket outside jira.filter.jql.
 	TicketFilterMismatch *bool    `yaml:"ticket_filter_mismatch"`

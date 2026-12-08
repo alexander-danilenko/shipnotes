@@ -299,6 +299,8 @@ func ruleFrom(p config.Parser) (parser.Rule, error) {
 		{&rule.BodyNot, p.BodyNot},
 		{&rule.TicketStatus, p.TicketStatusLabel},
 		{&rule.TicketStatusNot, p.TicketStatusLabelNot},
+		{&rule.TicketTitle, p.TicketTitle},
+		{&rule.TicketTitleNot, p.TicketTitleNot},
 	}
 
 	for _, condition := range conditions {

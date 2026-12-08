@@ -240,6 +240,33 @@ func TestClassify(t *testing.T) {
 	}
 }
 
+func TestClassifyTicketTitle(t *testing.T) {
+	rules := []parser.Rule{
+		{TicketTitle: regexes(t, "/hotfix/i"), Actions: []parser.Action{addGroup("Hotfixes")}},
+		{TicketTitleNot: regexes(t, "/hotfix/i"), Actions: []parser.Action{addGroup("Other")}},
+	}
+
+	cases := []struct {
+		name   string
+		titles []string
+		want   []string
+	}{
+		{"a matching title joins the positive group", []string{"Login", "HOTFIX: crash"}, []string{"Hotfixes"}},
+		{"no matching title joins the negated group", []string{"Login"}, []string{"Other"}},
+		{"no tickets matches only the negated condition", nil, []string{"Other"}},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := parser.Classify(rules, parser.Input{TicketTitles: tc.titles})
+
+			if !slices.Equal(got.Groups, tc.want) {
+				t.Errorf("Classify(titles %q) groups = %q, want %q", tc.titles, got.Groups, tc.want)
+			}
+		})
+	}
+}
+
 // Covers AE6.
 func TestClassifyTicketStatusNot(t *testing.T) {
 	rules := []parser.Rule{{

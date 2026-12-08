@@ -155,6 +155,7 @@ func (b *Builder) classify(
 			Subject:        c.Topic,
 			Body:           c.Message,
 			TicketStatuses: statuses(keys, tickets),
+			TicketTitles:   titles(keys, tickets),
 			AlreadyShipped: c.IsAlreadyShipped,
 			TicketFilterMismatch: slices.ContainsFunc(keys, func(key string) bool {
 				return !matchesFilter(key, inFilter)
@@ -294,6 +295,20 @@ func statuses(keys []string, tickets map[string]issue.Issue) []string {
 	for _, key := range keys {
 		if status := tickets[key].Status; status != "" {
 			found = append(found, status)
+		}
+	}
+
+	return found
+}
+
+// titles returns the known titles of the given tickets, for the parsers'
+// ticket_title conditions. Like statuses, every ticket the commit carries counts.
+func titles(keys []string, tickets map[string]issue.Issue) []string {
+	var found []string
+
+	for _, key := range keys {
+		if title := tickets[key].Title; title != "" {
+			found = append(found, title)
 		}
 	}
 

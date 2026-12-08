@@ -73,7 +73,7 @@ groups:
 
 jira:
   # Jira is off unless this is true. When it is off, no other jira key is used,
-  # no request is made, and ticket conditions (ticket_status_label*) are an
+  # no request is made, and ticket conditions (ticket_status_label*, ticket_title*) are an
   # error. Default: false
   enabled: true
 
@@ -149,10 +149,12 @@ git:
   #   request's message holds every commit's text, so expect false positives.
   # - ticket_status_label: any of the commit's tickets has a status that any of
   #   the regexes matches. Jira only.
-  # - subject_not, body_not, ticket_status_label_not: none of the regexes
-  #   matches. A commit with no tickets always satisfies
-  #   ticket_status_label_not; pair it with ticket_status_label: /./ to require
-  #   a ticket.
+  # - ticket_title: any of the commit's tickets has a title that any of the
+  #   regexes matches. Jira only.
+  # - subject_not, body_not, ticket_status_label_not, ticket_title_not: none of
+  #   the regexes matches. A commit with no tickets always satisfies
+  #   ticket_status_label_not and ticket_title_not; pair them with
+  #   ticket_status_label: /./ to require a ticket.
   # - already_shipped: true matches commits that have already shipped (see
   #   shipped_ref); false matches commits that have not.
   # - ticket_filter_mismatch: true matches commits carrying at least one ticket

@@ -122,6 +122,8 @@
               "body_not": { "$ref": "#/$defs/patterns" },
               "ticket_status_label": { "$ref": "#/$defs/patterns" },
               "ticket_status_label_not": { "$ref": "#/$defs/patterns" },
+              "ticket_title": { "$ref": "#/$defs/patterns" },
+              "ticket_title_not": { "$ref": "#/$defs/patterns" },
               "already_shipped": {
                 "description": "true: only commits already shipped; false: only commits not yet shipped.",
                 "type": "boolean"

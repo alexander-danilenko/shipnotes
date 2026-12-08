@@ -116,12 +116,18 @@ func TestGate3_TicketConditionWithJiraOffNamesParserIndex(t *testing.T) {
       actions: [{add_group: Features}]
     - ticket_status_label: /^done/i
       actions: [{add_group: Done}]
+    - ticket_title_not: /hotfix/i
+      actions: [{add_group: Other}]
 `})
 
 	_, err := Finalize(files, nil)
 
 	problems := gateError(t, err, GateOverrides).Problems
-	if len(problems) != 1 || problems[0].Path != "git.commit_parsers[1].ticket_status_label" || problems[0].Line != 5 {
+	if len(problems) != 2 || problems[1].Path != "git.commit_parsers[2].ticket_title_not" {
+		t.Errorf("problems = %+v, want a second one on git.commit_parsers[2].ticket_title_not", problems)
+	}
+
+	if len(problems) < 1 || problems[0].Path != "git.commit_parsers[1].ticket_status_label" || problems[0].Line != 5 {
 		t.Errorf("problems = %+v, want one on git.commit_parsers[1].ticket_status_label at line 5", problems)
 	}
 }
