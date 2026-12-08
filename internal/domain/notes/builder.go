@@ -38,6 +38,12 @@ type Settings struct {
 	// GeneratedAt is the time written as the notes' generation time; zero
 	// leaves it empty.
 	GeneratedAt time.Time
+	// ReplacePullRequestLinks turns each "(#123)" in a commit's topic and body
+	// into a Markdown link, when the GitHub index knows that pull request.
+	ReplacePullRequestLinks bool
+	// ReplaceHashLinks turns each short commit hash in a commit's topic and
+	// body into a Markdown link, when the GitHub index knows that commit.
+	ReplaceHashLinks bool
 }
 
 // ProjectName gives a Jira project its display title.
@@ -49,14 +55,16 @@ type ProjectName struct {
 // Builder assembles the shipnotes model. Build one with NewBuilder.
 type Builder struct {
 	issues   issue.Provider
+	github   GithubIndex
 	reporter report.Reporter
 	settings Settings
 }
 
-// NewBuilder wires the builder with its ticket provider, progress reporter and
-// settings. The provider may be nil when Jira is off (TicketSubject is nil).
-func NewBuilder(issues issue.Provider, reporter report.Reporter, settings Settings) *Builder {
-	return &Builder{issues: issues, reporter: reporter, settings: settings}
+// NewBuilder wires the builder with its ticket provider, GitHub index, progress
+// reporter and settings. The provider may be nil when Jira is off
+// (TicketSubject is nil); the index may be nil when neither replace setting is on.
+func NewBuilder(issues issue.Provider, github GithubIndex, reporter report.Reporter, settings Settings) *Builder {
+	return &Builder{issues: issues, github: github, reporter: reporter, settings: settings}
 }
 
 // Build turns the range's commits, oldest first, into the model.
@@ -91,7 +99,46 @@ func (b *Builder) Build(ctx context.Context, commits []commit.Commit, filterKeys
 		inFilter = toSet(filterKeys)
 	}
 
+	kept := b.classify(commits, keysByCommit, tickets, inFilter)
+
+	var texts []string
+	for _, k := range kept {
+		texts = append(texts, k.commit.Topic, k.commit.Message)
+	}
+
+	links, err := b.githubLinks(ctx, texts)
+	if err != nil {
+		return ReleaseNotes{}, err
+	}
+
 	model := newModel(b.settings)
+	for _, k := range kept {
+		model.addCommit(k.commit, k.groups, k.keys, tickets, b.settings.Coordinates, links)
+	}
+
+	model.GroupsOrder = orderNames(model.Groups, b.settings.Groups)
+	model.setTicketsOrder()
+	model.addProjects(b.settings.Projects, tickets)
+	model.MissingTickets = missingTickets(filterKeys, rangeKeys, tickets, b.settings.Coordinates)
+
+	return model, nil
+}
+
+// keptCommit is a commit the parsers kept, with the groups it joined and the
+// ticket keys it keeps in the notes.
+type keptCommit struct {
+	commit commit.Commit
+	groups []string
+	keys   []string
+}
+
+// classify runs every commit through the filter group and the parsers, and
+// returns the commits that are not skipped, in order. They are collected before
+// any is added to the model so the GitHub index is asked once for the range.
+func (b *Builder) classify(
+	commits []commit.Commit, keysByCommit map[string][]string, tickets map[string]issue.Issue, inFilter map[string]bool,
+) []keptCommit {
+	var kept []keptCommit
 
 	for _, c := range commits {
 		keys := keysByCommit[c.CanonicalHash]
@@ -118,15 +165,42 @@ func (b *Builder) Build(ctx context.Context, commits []commit.Commit, filterKeys
 			}
 		}
 
-		model.addCommit(c, groups, keptKeys(keys, inFilter), tickets, b.settings.Coordinates)
+		kept = append(kept, keptCommit{commit: c, groups: groups, keys: keptKeys(keys, inFilter)})
 	}
 
-	model.GroupsOrder = orderNames(model.Groups, b.settings.Groups)
-	model.setTicketsOrder()
-	model.addProjects(b.settings.Projects, tickets)
-	model.MissingTickets = missingTickets(filterKeys, rangeKeys, tickets, b.settings.Coordinates)
+	return kept
+}
 
-	return model, nil
+// githubLinks asks the GitHub index which pull requests and commits named in
+// the texts exist, for each replace setting that is on. Turned off (or with no
+// index) it returns a linker that changes nothing and asks nothing.
+func (b *Builder) githubLinks(ctx context.Context, texts []string) (linker, error) {
+	links := linker{baseURL: b.settings.Coordinates.GithubBaseURL}
+	if b.github == nil {
+		return links, nil
+	}
+
+	if b.settings.ReplacePullRequestLinks && hasPullRequestReference(texts) {
+		found, err := b.github.PullRequests(ctx)
+		if err != nil {
+			return linker{}, err
+		}
+
+		links.pullRequests = found
+	}
+
+	if b.settings.ReplaceHashLinks {
+		if candidates := hashCandidates(texts); len(candidates) > 0 {
+			found, err := b.github.Commits(ctx, candidates)
+			if err != nil {
+				return linker{}, err
+			}
+
+			links.commits = found
+		}
+	}
+
+	return links, nil
 }
 
 // ticketKeys returns the ticket keys a commit carries, upper-cased and
@@ -276,7 +350,7 @@ func newModel(settings Settings) ReleaseNotes {
 
 // addCommit records one kept commit in the commits, groups and tickets.
 func (m *ReleaseNotes) addCommit(
-	c commit.Commit, groups, keys []string, tickets map[string]issue.Issue, coords Coordinates,
+	c commit.Commit, groups, keys []string, tickets map[string]issue.Issue, coords Coordinates, links linker,
 ) {
 	hash := c.CanonicalHash
 
@@ -284,8 +358,8 @@ func (m *ReleaseNotes) addCommit(
 		Hash:         hash,
 		ShortHash:    c.Hash,
 		URL:          commitURL(coords.GithubBaseURL, hash),
-		Topic:        c.Topic,
-		Body:         c.Message,
+		Topic:        links.rewrite(c.Topic),
+		Body:         links.rewrite(c.Message),
 		Authors:      append([]string{}, c.Authors...),
 		Groups:       append([]string{}, groups...),
 		Tickets:      keys,

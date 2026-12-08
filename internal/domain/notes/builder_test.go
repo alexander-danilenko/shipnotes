@@ -99,7 +99,7 @@ func day(n int) time.Time { return time.Date(2026, 1, n, 9, 0, 0, 0, time.UTC) }
 func build(t *testing.T, provider *fakeProvider, settings notes.Settings, commits []commit.Commit, filter []string) notes.ReleaseNotes {
 	t.Helper()
 
-	model, err := notes.NewBuilder(provider, &warnRecorder{}, settings).Build(context.Background(), commits, filter)
+	model, err := notes.NewBuilder(provider, nil, &warnRecorder{}, settings).Build(context.Background(), commits, filter)
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
@@ -415,7 +415,7 @@ func TestUngroupedCommitHasEmptyGroups(t *testing.T) {
 func TestWarnsWhenJiraReturnsNoTickets(t *testing.T) {
 	reporter := &warnRecorder{}
 
-	_, err := notes.NewBuilder(&fakeProvider{}, reporter, notes.Settings{TicketSubject: jiraKeys}).
+	_, err := notes.NewBuilder(&fakeProvider{}, nil, reporter, notes.Settings{TicketSubject: jiraKeys}).
 		Build(context.Background(), []commit.Commit{mkCommit("a1", "FE-1: x")}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -429,7 +429,7 @@ func TestWarnsWhenJiraReturnsNoTickets(t *testing.T) {
 func TestProviderErrorIsReturned(t *testing.T) {
 	provider := &fakeProvider{err: errors.New("boom")}
 
-	_, err := notes.NewBuilder(provider, &warnRecorder{}, notes.Settings{TicketSubject: jiraKeys}).
+	_, err := notes.NewBuilder(provider, nil, &warnRecorder{}, notes.Settings{TicketSubject: jiraKeys}).
 		Build(context.Background(), []commit.Commit{mkCommit("a1", "FE-1: x")}, nil)
 	if err == nil || err.Error() != "boom" {
 		t.Errorf("err = %v, want boom", err)

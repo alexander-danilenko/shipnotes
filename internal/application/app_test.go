@@ -68,7 +68,7 @@ func (noopReporter) Warn(string)    {}
 func (noopReporter) Dim(string)     {}
 
 func newService(repo commit.Repository, writer application.Writer, searcher application.IssueSearcher) *application.Service {
-	builder := notes.NewBuilder(fakeProvider{}, noopReporter{}, notes.Settings{})
+	builder := notes.NewBuilder(fakeProvider{}, nil, noopReporter{}, notes.Settings{})
 
 	return application.New(repo, builder, fakeRenderer{out: "RENDERED"}, writer, searcher, "/repo")
 }

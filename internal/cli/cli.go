@@ -214,7 +214,7 @@ func buildService(
 
 	service := application.New(
 		git.New(repoDir, console, shippedRef),
-		notes.NewBuilder(provider, console, settings),
+		notes.NewBuilder(provider, nil, console, settings),
 		renderer,
 		fileoutput.New(),
 		searcher,
