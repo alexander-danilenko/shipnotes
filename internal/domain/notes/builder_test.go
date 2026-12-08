@@ -528,17 +528,38 @@ func TestUngroupedCommitHasEmptyGroups(t *testing.T) {
 	}
 }
 
-func TestWarnsWhenJiraReturnsNoTickets(t *testing.T) {
-	reporter := &warnRecorder{}
-
-	_, err := notes.NewBuilder(&fakeProvider{}, nil, reporter, notes.Settings{TicketSubject: jiraKeys}).
-		Build(context.Background(), []commit.Commit{mkCommit("a1", "FE-1: x")}, nil)
-	if err != nil {
-		t.Fatal(err)
+func TestWarnsWhenFilterMatchesNothing(t *testing.T) {
+	tests := []struct {
+		name     string
+		subject  *regexp.Regexp
+		filter   []string
+		wantWarn bool
+	}{
+		{name: "empty filter with Jira on", subject: jiraKeys, filter: []string{}, wantWarn: true},
+		{name: "no filter", subject: jiraKeys, filter: nil, wantWarn: false},
+		{name: "empty filter with Jira off", subject: nil, filter: []string{}, wantWarn: false},
 	}
 
-	if !strings.Contains(strings.Join(reporter.warns, "\n"), "FE-1") {
-		t.Errorf("warnings = %v, want one naming FE-1", reporter.warns)
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			reporter := &warnRecorder{}
+
+			_, err := notes.NewBuilder(&fakeProvider{}, nil, reporter, notes.Settings{TicketSubject: test.subject}).
+				Build(context.Background(), []commit.Commit{mkCommit("a1", "FE-1: x")}, test.filter)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			warnings := strings.Join(reporter.warns, "\n")
+			if strings.Contains(warnings, "credentials") {
+				t.Errorf("credential advice belongs to the Jira client, got: %v", reporter.warns)
+			}
+
+			warned := strings.Contains(warnings, "match_filter: false")
+			if warned != test.wantWarn {
+				t.Errorf("warned about match_filter = %v, want %v (warnings: %v)", warned, test.wantWarn, reporter.warns)
+			}
+		})
 	}
 }
 

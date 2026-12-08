@@ -3,7 +3,6 @@ package notes
 import (
 	"cmp"
 	"context"
-	"fmt"
 	"maps"
 	"regexp"
 	"slices"
@@ -73,8 +72,15 @@ func NewBuilder(issues issue.Provider, github GithubIndex, reporter report.Repor
 // filter is set; a non-nil empty list means the query matched nothing, so every
 // ticket is outside the release.
 func (b *Builder) Build(ctx context.Context, commits []commit.Commit, filterKeys []string) (ReleaseNotes, error) {
+	// With Jira off there is no provider, and an empty key list keeps
+	// loadTickets from ever calling it.
 	if b.settings.TicketSubject == nil {
-		filterKeys = nil // Jira is off: there are no tickets to filter or miss.
+		filterKeys = nil
+	}
+
+	if filterKeys != nil && len(filterKeys) == 0 {
+		// Printed first, so it follows the Jira client's "matched no issues".
+		b.reporter.Warn("   No ticket counts as part of the release; every ticket gets match_filter: false.")
 	}
 
 	keysByCommit := make(map[string][]string, len(commits))
@@ -267,24 +273,12 @@ func (b *Builder) loadTickets(ctx context.Context, rangeKeys, filterKeys []strin
 		return nil, err
 	}
 
-	if len(rangeKeys) > 0 && len(loaded) == 0 {
-		b.warnNoIssuesFound(rangeKeys)
-	}
-
 	byKey := make(map[string]issue.Issue, len(loaded))
 	for _, found := range loaded {
 		byKey[found.Key] = found
 	}
 
 	return byKey, nil
-}
-
-// warnNoIssuesFound explains a common credential mismatch: commits carried
-// ticket keys, but Jira returned none of them.
-func (b *Builder) warnNoIssuesFound(keys []string) {
-	b.reporter.Warn("⚠️  Warning: No JIRA issues were retrieved despite finding JIRA keys in commits.")
-	b.reporter.Warn("   This might indicate an email + API key mismatch in your JIRA credentials.")
-	b.reporter.Warn(fmt.Sprintf("   Expected to find %d issues: %s", len(keys), strings.Join(keys, ", ")))
 }
 
 // matchesFilter reports whether the ticket key is in the filter query's

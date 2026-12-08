@@ -99,13 +99,21 @@ func (c *Client) LoadByKeys(ctx context.Context, issueKeys []string) ([]issue.Is
 		"✓ Loaded %d Jira issues in %s", len(allIssues), plural(len(batches), "batch", "batches"),
 	))
 
+	// Jira answers a search for issues the account cannot see with an empty
+	// result, not an error, so wrong credentials look exactly like this.
+	if len(allIssues) == 0 {
+		c.reporter.Warn("⚠️  Warning: No Jira issues were retrieved for the requested keys.")
+		c.reporter.Warn("   This might indicate an email + API token mismatch in your Jira credentials.")
+		c.reporter.Warn(fmt.Sprintf("   Expected to find %d issues: %s", len(issueKeys), strings.Join(issueKeys, ", ")))
+	}
+
 	return allIssues, nil
 }
 
 // SearchByJQL runs a caller-supplied JQL query and returns the keys of every
 // matching issue, following pagination until Jira stops handing back a token. It
-// implements the application's IssueSearcher port: the --jql flag uses it to turn
-// a query into the release issue list. An empty query returns no keys without
+// implements the application's IssueSearcher port: jira.filter.jql uses it to
+// turn a query into the release issue list. An empty query returns no keys without
 // calling Jira.
 func (c *Client) SearchByJQL(ctx context.Context, jql string) ([]string, error) {
 	if strings.TrimSpace(jql) == "" {
@@ -132,11 +140,10 @@ func (c *Client) SearchByJQL(ctx context.Context, jql string) ([]string, error) 
 	}
 
 	// A successful search that matches nothing is not an error, but it is rarely
-	// what the user intended: the run continues with every ticket outside the
-	// release (see notes.Builder), so warn rather than report a quiet success.
+	// what the user intended, so warn rather than report a quiet success.
+	// notes.Builder adds what the empty result means for the notes.
 	if len(keys) == 0 {
 		c.reporter.Warn("⚠️  JQL query matched no issues.")
-		c.reporter.Warn("   No ticket counts as part of the release; every ticket gets match_filter: false.")
 
 		return keys, nil
 	}

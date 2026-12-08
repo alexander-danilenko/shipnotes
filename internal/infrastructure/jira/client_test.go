@@ -396,6 +396,33 @@ func TestSearchByJQLNoMatchesWarns(t *testing.T) {
 	if !strings.Contains(strings.Join(reporter.warns, "\n"), "matched no issues") {
 		t.Errorf("warning should explain no issues matched, got: %v", reporter.warns)
 	}
+
+	// What an empty result means for the notes is the builder's to say.
+	if strings.Contains(strings.Join(reporter.warns, "\n"), "match_filter") {
+		t.Errorf("the Jira client should not name output fields, got: %v", reporter.warns)
+	}
+}
+
+func TestLoadByKeysWarnsWhenNothingLoads(t *testing.T) {
+	// Keys were asked for but Jira returned none of them: usually a credential
+	// mismatch, since Jira hides issues the account cannot see.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(t, w, searchResponse{Issues: nil})
+	}))
+	defer server.Close()
+
+	reporter := &recordingReporter{}
+
+	if _, err := New(server.URL, "ci@example.com", "token", reporter).LoadByKeys(context.Background(), []string{"FE-1", "FE-2"}); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	warnings := strings.Join(reporter.warns, "\n")
+	for _, want := range []string{"credentials", "FE-1, FE-2"} {
+		if !strings.Contains(warnings, want) {
+			t.Errorf("warnings should mention %q, got: %v", want, reporter.warns)
+		}
+	}
 }
 
 func TestAPIErrorGuidanceByStatus(t *testing.T) {

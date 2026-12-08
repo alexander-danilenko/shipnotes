@@ -84,15 +84,10 @@ func Run(args []string, version string) int {
 		return usageError(console, err)
 	}
 
-	jql := ""
-	if cfg.Jira.Enabled {
-		jql = cfg.Jira.Filter.JQL
-	}
-
 	return generate(ctx, console, service, application.Input{
 		CommitHash: ref,
 		OutputPath: options.outputPath(),
-		JQL:        jql,
+		JQL:        cfg.Jira.Filter.JQL,
 	})
 }
 

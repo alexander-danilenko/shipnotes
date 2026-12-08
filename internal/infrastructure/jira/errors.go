@@ -53,9 +53,10 @@ type APIError struct {
 	RequestURL string
 	// IssueKeys is the key list of a key-lookup request, or nil for a free-form
 	// JQL search. JQL is the query actually sent: the generated key IN (...)
-	// clause for a key lookup, or the user's query for a --jql search. Both are
-	// populated on the key-lookup path; requestContext prefers IssueKeys, so a
-	// key lookup shows the keys and a --jql search shows the query.
+	// clause for a key lookup, or the jira.filter.jql query for a filter
+	// search. Both are populated on the key-lookup path; requestContext prefers
+	// IssueKeys, so a key lookup shows the keys and a filter search shows the
+	// query.
 	IssueKeys []string
 	JQL       string
 	// Messages holds Jira's own explanation, parsed from the response body (e.g.
@@ -234,7 +235,7 @@ func genericGuidance() []string {
 }
 
 // requestContext describes what was asked for, so a failure points at the cause:
-// the issue keys for a key lookup, or the JQL for a --jql search.
+// the issue keys for a key lookup, or the JQL for a jira.filter.jql search.
 func (e *APIError) requestContext() string {
 	if len(e.IssueKeys) > 0 {
 		return "Issue keys requested: " + e.displayKeys()

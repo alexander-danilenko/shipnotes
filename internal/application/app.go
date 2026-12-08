@@ -42,8 +42,8 @@ type Service struct {
 	workingDir string
 }
 
-// New constructs the Service from its ports and configuration. searcher may be
-// nil when Jira is off; the JQL filter is then skipped.
+// New constructs the Service from its ports and configuration. searcher is nil
+// when Jira is off; Run then ignores Input.JQL and makes no search.
 func New(
 	repo commit.Repository,
 	builder *notes.Builder,
@@ -67,7 +67,8 @@ type Input struct {
 	CommitHash string
 	OutputPath string
 	// JQL is the optional jira.filter.jql query that selects the release's
-	// tickets. When empty, no filter applies and every ticket in the commit
+	// tickets, passed as configured. When empty, or when the Service has no
+	// searcher (Jira off), no filter applies and every ticket in the commit
 	// range is kept.
 	JQL string
 }

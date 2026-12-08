@@ -100,7 +100,7 @@ func TestRunSearchesWhenJQLProvided(t *testing.T) {
 	}
 
 	if !searcher.called {
-		t.Error("expected the searcher port to be called when --jql is provided")
+		t.Error("expected the searcher port to be called when a JQL query is given")
 	}
 
 	if searcher.gotJQL != "key IN (PROJ-1)" {
@@ -134,7 +134,27 @@ func TestRunSkipsSearchWhenJQLEmpty(t *testing.T) {
 	}
 
 	if searcher.called {
-		t.Error("searcher must not be called when --jql was not provided")
+		t.Error("searcher must not be called when no JQL query is given")
+	}
+}
+
+func TestRunSkipsSearchWithoutSearcher(t *testing.T) {
+	// Jira off: no searcher is wired, so a configured JQL query is ignored.
+	repo := fakeRepo{valid: true, commits: []commit.Commit{
+		{CanonicalHash: "h1", Hash: "h1", Topic: "PROJ-1: thing", Authors: []string{"Jane"}},
+	}}
+	writer := &fakeWriter{}
+
+	result, err := newService(repo, writer, nil).Run(context.Background(), application.Input{
+		CommitHash: "HEAD~1",
+		JQL:        "key IN (PROJ-1)",
+	})
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+
+	if result.CommitCount != 1 || writer.gotContent != "RENDERED" {
+		t.Errorf("result = %+v, content = %q; want 1 commit and RENDERED", result, writer.gotContent)
 	}
 }
 
