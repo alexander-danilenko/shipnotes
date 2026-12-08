@@ -63,6 +63,8 @@ func New(
 // Input is everything the use case needs from the caller.
 type Input struct {
 	CommitHash string
+	// OutputPath is the file to write; a relative path is placed inside the
+	// repository directory. It must not be empty: the caller names the file.
 	OutputPath string
 	// JQL is the optional jira.filter.jql query that selects the release's
 	// tickets, passed as configured. When empty, or when the Service has no
@@ -128,8 +130,7 @@ func (s *Service) Run(ctx context.Context, in Input) (Result, error) {
 
 // resolveOutputPath turns the requested output path into the path we will
 // actually write to: absolute paths are used as-is, relative paths are placed
-// inside the repository directory. It never picks a file name: the cli names
-// the default file, which depends on the output format.
+// inside the repository directory. It never picks a file name.
 func (s *Service) resolveOutputPath(outputPath string) string {
 	if filepath.IsAbs(outputPath) {
 		return outputPath
