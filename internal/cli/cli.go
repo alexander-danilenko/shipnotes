@@ -10,7 +10,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"net/url"
 	"os"
 	"os/signal"
 	"slices"
@@ -162,20 +161,23 @@ func buildService(
 
 	githubLinks := slices.Contains(cfg.Preprocessors, config.PreprocessorGithubLinks)
 
-	githubBaseURL, err := resolveGithubBaseURL(ctx, console, cfg.Github, githubLinks, repoDir)
+	repository, err := newResolver(repoDir).resolve(ctx, cfg.Github, cfg.Git, opts.ref, githubLinks)
+
+	// The notices print before the error, so a warning that came before a
+	// fatal error is still shown.
+	for _, notice := range repository.notices {
+		if notice.severity == noticeWarning {
+			console.Warn("⚠️  " + notice.text)
+		} else {
+			console.Dim(notice.text)
+		}
+	}
+
 	if err != nil {
 		return nil, "", err
 	}
 
-	shippedRef, err := resolveShippedRef(ctx, console, cfg.Git.ShippedRef, repoDir)
-	if err != nil {
-		return nil, "", err
-	}
-
-	ref, err := resolveRangeStart(ctx, console, opts.ref, cfg.Git, repoDir)
-	if err != nil {
-		return nil, "", err
-	}
+	githubBaseURL := repository.githubBaseURL
 
 	coords := notes.Coordinates{GithubBaseURL: githubBaseURL}
 
@@ -201,7 +203,7 @@ func buildService(
 	}
 
 	service := application.New(
-		git.New(repoDir, console, shippedRef),
+		git.New(repoDir, console, repository.shippedRef),
 		notes.NewBuilder(provider, newGithubIndex(ctx, githubLinks, repoDir, githubBaseURL), console, settings),
 		renderer,
 		fileoutput.New(),
@@ -209,7 +211,7 @@ func buildService(
 		repoDir,
 	)
 
-	return service, ref, nil
+	return service, repository.rangeStart, nil
 }
 
 // newRenderer returns the renderer --format picks: the JSON renderer, or the
@@ -302,150 +304,6 @@ func ruleFrom(configured config.Rule) routing.Rule {
 	}
 
 	return rule
-}
-
-// resolveRangeStart picks where the range starts, in precedence order: the
-// positional <ref>, then git.last_ref, then the newest tag on the remote that
-// HEAD contains (R21). For a tag it returns the object hash, which works even
-// when the tag was never fetched locally under its name.
-func resolveRangeStart(
-	ctx context.Context, console *terminal.Console, ref string, cfg config.Git, repoDir string,
-) (string, error) {
-	if ref != "" {
-		return ref, nil
-	}
-
-	if cfg.LastRef != "" {
-		return cfg.LastRef, nil
-	}
-
-	tag, hash, err := git.NewestReachableTag(ctx, repoDir, cfg.Remote)
-	if err != nil {
-		return "", err
-	}
-
-	console.Dim("Starting after the last release tag, " + tag + ".")
-
-	return hash, nil
-}
-
-// resolveGithubBaseURL determines the GitHub web base URL used to build commit
-// and pull-request links: github.repo when set, else the repository's git
-// remote.
-//
-// An explicit value that cannot be parsed is a fatal error — the user named a
-// specific repository and we should not silently ignore a typo. When nothing
-// resolves, the GitHub repository is simply absent: the function warns and
-// returns an empty string, and the notes are generated without GitHub links.
-//
-// The github_markdown_links preprocessor promises links to pages that exist
-// on GitHub, so with it on, a missing repository or one not on github.com is
-// fatal instead of a warning.
-func resolveGithubBaseURL(
-	ctx context.Context, console *terminal.Console, github config.Github, githubLinks bool, repoDir string,
-) (string, error) {
-	var baseURL string
-
-	if github.Repo != "" {
-		parsed, ok := git.ParseGithubSpec(github.Repo)
-		if !ok {
-			return "", fmt.Errorf(
-				"could not parse github.repo %q: expected a URL, an SSH remote, or \"org/repo\"", github.Repo)
-		}
-
-		baseURL = parsed
-	} else {
-		baseURL = git.InferRemoteBaseURL(ctx, repoDir)
-	}
-
-	if githubLinks {
-		const name = "the github_markdown_links preprocessor"
-
-		if baseURL == "" {
-			return "", fmt.Errorf(
-				"%s needs a GitHub repository, but none was found via github.repo or the git remote", name)
-		}
-
-		if !onGitHub(baseURL) {
-			return "", fmt.Errorf("%s needs a repository on github.com, but %s is not", name, baseURL)
-		}
-
-		return baseURL, nil
-	}
-
-	if baseURL == "" {
-		console.Warn("⚠️  No GitHub repository found via github.repo or the git remote; " +
-			"commit and pull-request links will be omitted.")
-
-		return "", nil
-	}
-
-	warnIfNotGitHub(console, baseURL)
-
-	return baseURL, nil
-}
-
-// onGitHub reports whether a repository base URL is hosted on github.com.
-func onGitHub(baseURL string) bool {
-	parsed, err := url.Parse(baseURL)
-
-	return err == nil && parsed.Hostname() == "github.com"
-}
-
-// resolveShippedRef determines which ref holds already-released work:
-// git.shipped_ref, else the repository's default branch.
-//
-// An explicit value that is not a usable ref name is fatal, for the same reason
-// an unparseable github.repo is: the user named something specific and a typo
-// should not be silently ignored. When nothing resolves the feature is simply
-// unavailable — the function warns and returns an empty string, and the notes
-// are generated without already-shipped detection.
-func resolveShippedRef(
-	ctx context.Context, console *terminal.Console, ref, repoDir string,
-) (string, error) {
-	if ref != "" {
-		if !git.IsValidRefName(ref) {
-			return "", fmt.Errorf(
-				"could not use git.shipped_ref %q: expected a branch or tag name such as \"origin/main\"", ref)
-		}
-
-		console.Dim(fmt.Sprintf("Reading already-released work from %s.", ref))
-
-		return ref, nil
-	}
-
-	ref = git.InferDefaultBranchRef(ctx, repoDir)
-	if ref == "" {
-		console.Warn("⚠️  No release branch found via git.shipped_ref or the git remote; " +
-			"already-shipped detection is off.")
-
-		return "", nil
-	}
-
-	// An inferred ref is a guess, and a wrong guess is silent: the scan simply
-	// finds nothing and every already-released commit reads as new work. Say
-	// which branch was picked so a repository whose releases go out from
-	// somewhere other than its default branch is obvious rather than puzzling.
-	console.Dim(fmt.Sprintf(
-		"Reading already-released work from %s (the repository's default branch; set git.shipped_ref to change it).",
-		ref))
-
-	return ref, nil
-}
-
-// warnIfNotGitHub warns when the resolved repository is not hosted on github.com.
-// The tool builds GitHub-style "/commit/" and "/pull/" link paths, so another
-// host (GitLab, Bitbucket, a self-hosted GitHub Enterprise) may produce links
-// that do not resolve. The notes are still generated either way.
-func warnIfNotGitHub(console *terminal.Console, baseURL string) {
-	parsed, err := url.Parse(baseURL)
-	if err != nil || parsed.Hostname() == "github.com" {
-		return
-	}
-
-	console.Warn(fmt.Sprintf(
-		"⚠️  %s is not on github.com; commit and pull-request links use GitHub's URL format "+
-			"and may not resolve for this host.", baseURL))
 }
 
 // generate runs the use case and presents the outcome, returning the process

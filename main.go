@@ -29,7 +29,7 @@ import (
 // It is the one source of the release version: when a push to main changes it,
 // .github/workflows/release.yml tags v<version> and GoReleaser publishes the
 // release (see "Releases" in CLAUDE.md).
-const version = "1.0.5"
+const version = "1.0.6"
 
 func main() {
 	os.Exit(cli.Run(os.Args[1:], version))
