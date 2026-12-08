@@ -227,6 +227,24 @@ Then review the resulting diff before committing it — the diff *is* the record
 - `feat` → minor (`0.4.2` → `0.5.0`). Every other type → patch (`0.4.0` → `0.4.1`). A breaking change (`!`) → major once past `1.0.0`.
 - A bump reaching `main` is a release: `.github/workflows/release.yml` runs the tests, tags `v<version>`, and GoReleaser (`.goreleaser.yaml`) publishes the GitHub Release. Never tag by hand. Try the config locally with `goreleaser release --snapshot --clean`.
 
+## Ticket management
+
+Work is tracked in the GitHub Project linked to this repository. Each ticket is a GitHub issue on that board. Look the project up at run time rather than writing its number down: `gh repo view --json projectsV2 -q '.projectsV2.Nodes[] | "\(.number) \(.title)"'`.
+
+- **Track everything in the ticket.** Record progress, tradeoffs and every decision made as comments on the ticket, as the work happens.
+- **Respect the ticket's links.** Follow its parent, its references and, above all, its blockers.
+- **Never start implementation on a blocked ticket.** A ticket is blocked while any blocker is in a status other than `In review` or `Done`.
+
+The `Status` field moves through these values, in order:
+
+| Status | Meaning |
+|--------|---------|
+| `Backlog` | An idea: a brief explanation, a few lines of intent, or (preferably) the brief high-level plan from a `/ce-brainstorm` or `/grill-me` session. |
+| `Ready` | Ready to start: usually a full, detailed implementation plan with every tradeoff resolved and every decision made. |
+| `In progress` | Implementation has started: `/ce-work`, `/lfg`, or any other work that changes the code. Move the ticket here when it starts. |
+| `In review` | Waiting for a human review. Do not babysit the PR: no `ce-babysit-pr`, no CI or review watch. |
+| `Done` | The ticket's PR (or PRs) merged into the default branch, `main`. |
+
 ## Git conventions
 
 Follow the repository-wide git commit conventions in [`../CLAUDE.md`](../CLAUDE.md): commits use the Conventional Commits format, agents commit only when explicitly asked, and never push without being asked.
