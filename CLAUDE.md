@@ -249,13 +249,16 @@ When a release carrying a `Done` ticket reaches `main` (the confirmed `develop` 
 
 ## Git conventions
 
-Follow the repository-wide git commit conventions in [`../CLAUDE.md`](../CLAUDE.md): commits use the Conventional Commits format, agents commit only when explicitly asked, and never push without being asked.
-
-Project-specific note: scope the type with the package or area touched when it helps, e.g. `feat(gitlog): …`, `fix(config): …`, `feat(cli): …`.
+- **Conventional Commits.** Write every commit message as `type(scope): description`. Scope the type with the package or area touched when it helps, e.g. `feat(gitlog): …`, `fix(config): …`, `feat(cli): …`.
+- **Commit and push only when asked.** Agents commit only when explicitly asked, and never push without being asked. Never force-push.
+- **Name the files.** Stage and commit files by name; never `git add -A` or `git add .`.
+- **No AI or tool attribution** in commits, PR descriptions or issues: no `Co-Authored-By` lines for a model, no badges, no "Generated with" footers.
 
 ### Branches
 
 - **All development happens on `develop`.** Branch every feature branch from `develop`.
 - **Every PR from a feature branch targets `develop`** (`gh pr create --draft --base develop`), never `main`.
+- **Merge methods are fixed per branch** by repository rulesets: a PR into `develop` is rebase-merged, keeping each commit; the `develop` → `main` release PR is merged with a merge commit, so `develop` stays an ancestor of `main`. Both branches change only through a PR, with no direct pushes.
+- **`develop` is the default branch,** so a `Closes #N` line closes its ticket when the PR lands on `develop`.
 - **`develop` triggers no build.** No workflow runs on it, so merging into it publishes nothing.
 - **Merging `develop` into `main` is a release.** It runs `.github/workflows/release.yml`, which tags and publishes. Do it only after the author explicitly confirms that merge, in the same conversation. Never merge, push to or open a PR into `main` on your own initiative.
