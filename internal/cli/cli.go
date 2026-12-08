@@ -195,18 +195,9 @@ func buildService(
 	settings.Coordinates = coords
 	settings.GeneratedAt = time.Now()
 
-	jsonRenderer := jsonoutput.New(outputSchemaURL(version))
-
-	var renderer notes.Renderer = jsonRenderer
-	if opts.format == formatMarkdown {
-		// The config passed gate 3, so its template parses; an error here
-		// means the built-in template is broken.
-		markdownRenderer, err := markdown.New(cfg.Markdown.Template, jsonRenderer)
-		if err != nil {
-			return nil, "", err
-		}
-
-		renderer = markdownRenderer
+	renderer, err := newRenderer(cfg, opts.format, version)
+	if err != nil {
+		return nil, "", err
 	}
 
 	service := application.New(
@@ -219,6 +210,26 @@ func buildService(
 	)
 
 	return service, ref, nil
+}
+
+// newRenderer returns the renderer --format picks: the JSON renderer, or the
+// Markdown renderer that runs markdown.template on the JSON output.
+//
+//nolint:ireturn // reason: the caller needs the notes.Renderer port, not one of its two adapters.
+func newRenderer(cfg config.Config, format, version string) (notes.Renderer, error) {
+	jsonRenderer := jsonoutput.New(outputSchemaURL(version))
+	if format != formatMarkdown {
+		return jsonRenderer, nil
+	}
+
+	// The config passed gate 3, so its template parses; an error here means
+	// the built-in template is broken.
+	markdownRenderer, err := markdown.New(cfg.Markdown.Template, jsonRenderer)
+	if err != nil {
+		return nil, err
+	}
+
+	return markdownRenderer, nil
 }
 
 // newGithubIndex returns the GitHub index the builder asks which pull requests
