@@ -95,12 +95,12 @@ func (b *Builder) Build(ctx context.Context, commits []commit.Commit, filterKeys
 		}
 	}
 
-	tickets, err := b.loadTickets(ctx, sortedSet(rangeKeys), filterKeys)
+	loaded, err := b.loadTickets(ctx, sortedSet(rangeKeys), filterKeys)
 	if err != nil {
 		return ReleaseNotes{}, err
 	}
 
-	resolved := resolveTickets(rangeKeys, filterKeys, tickets, b.settings.Projects)
+	resolved := resolveTickets(rangeKeys, filterKeys, loaded, b.settings.Projects)
 
 	kept := b.classify(commits, keysByCommit, resolved)
 

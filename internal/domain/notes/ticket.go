@@ -12,22 +12,17 @@ import (
 // out once so that routing, the tickets index, the projects and the missing
 // tickets all read the same answer.
 type resolvedTicket struct {
-	key    string
-	title  string
-	status string
-	// projectKey is Jira's project, or the key's prefix when Jira did not
-	// return the ticket.
-	projectKey string
-	// projectTitle is the configured project title, else Jira's project name,
-	// else the project key.
+	key          string
+	title        string
+	status       string
+	projectKey   string
 	projectTitle string
 	// createdAt is the creation time as RFC 3339, empty when unknown.
 	createdAt string
 	// inFilter reports whether the filter query returned the ticket; with no
 	// filter every ticket is in it.
 	inFilter bool
-	// inRange reports whether a commit in the range carries the ticket.
-	inRange bool
+	inRange  bool
 }
 
 // resolveTickets resolves every ticket the commits carry (rangeKeys) and every
