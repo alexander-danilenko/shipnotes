@@ -1,6 +1,6 @@
 // Package notes is the shipnotes domain: the data model that describes a set
 // of release notes and the builder that assembles it from commits, tickets and
-// the commit parsers' decisions. It depends on the commit, issue and parser
+// the routing rules' decisions. It depends on the commit, issue and routing
 // domains and on the report and renderer ports — never on git, Jira, the
 // filesystem, or the terminal.
 package notes
@@ -15,7 +15,7 @@ type Coordinates struct {
 	JiraBaseURL string
 }
 
-// ReleaseNotes is the whole model: every kept commit, the groups the parsers put
+// ReleaseNotes is the whole model: every kept commit, the groups the routing rules put
 // them in, and the Jira projects and tickets they carry.
 //
 // The model is index-rich so a Markdown template, which sees exactly this JSON,
@@ -38,7 +38,7 @@ type ReleaseNotes struct {
 	// Groups maps a group name to its commits and its own ticket index.
 	Groups      map[string]Group `json:"groups"`
 	GroupsOrder []string         `json:"groups_order"` // config order, then the rest alphabetically
-	// Ungrouped are the hashes of the commits no parser put in a group, oldest first.
+	// Ungrouped are the hashes of the commits no routing rule put in a group, oldest first.
 	Ungrouped []string           `json:"ungrouped"`
 	Projects  map[string]Project `json:"projects"`
 	// ProjectsOrder is the config order, then the rest alphabetically.

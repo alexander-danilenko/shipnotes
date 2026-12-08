@@ -18,7 +18,7 @@
 # - Flag: the dotted key path, always with "=", e.g. --jira.filter.jql="...".
 # - A list key takes a JSON array: "=" replaces the list, "+=" appends to it,
 #   "^=" prepends to it. The environment forms of "+=" and "^=" are the
-#   __APPEND and __PREPEND suffixes, e.g. SHIPNOTES_GIT_COMMIT_PARSERS__PREPEND.
+#   __APPEND and __PREPEND suffixes, e.g. SHIPNOTES_ROUTING__PREPEND.
 #
 # Validation
 # The config is checked three times: the main file alone, main + local, and
@@ -53,9 +53,9 @@ env_files:
   - ~/.env.local
 
 # The groups (sections) of the release notes. Their order here is their order
-# in the output. Parsers add commits to groups by name (add_group). A commit
-# can be in several groups. A commit no parser groups is listed under
-# "Ungrouped", so nothing is hidden silently.
+# in the output. Routing rules add commits to groups by name (add_group). A
+# commit can be in several groups. A commit no routing rule groups is listed
+# under "Ungrouped", so nothing is hidden silently.
 groups:
   - name: Breaking Changes
   - name: Has Deployment Steps
@@ -71,10 +71,136 @@ groups:
   - name: Not done
   - name: Outside Release
 
+# Routing rules sort commits into groups. Each commit runs through the rules
+# top to bottom. A rule is a map of conditions and an `actions` list; the rule
+# matches when every condition in it holds, then runs its actions. A rule with
+# no conditions matches every commit.
+#
+# Conditions on the commit
+# - subject: the regex matches the first line of the message.
+# - body: the regex matches the full message. A squashed pull request's
+#   message holds every commit's text, so expect false positives.
+# - already_shipped: true matches commits that have already shipped (see
+#   git.shipped_ref); false matches commits that have not.
+#
+# Conditions on the commit's tickets (Jira only: an error when jira.enabled is
+# false). Each holds when any of the commit's tickets matches, so a commit with
+# no tickets never matches one. A ticket field Jira did not return never
+# matches.
+# - ticket_status_label: the regex matches a ticket's status, such as "Done".
+# - ticket_title: the regex matches a ticket's summary.
+# - ticket_project_code: the regex matches a ticket's project key, such as FE.
+#   A ticket Jira did not return still has the project its key names.
+# - ticket_project_name: the regex matches a ticket's project name: its
+#   jira.projects name, else the name Jira returns, else its key.
+# - ticket_filter_match: true matches commits carrying a ticket the
+#   jira.filter.jql query returned; false matches commits carrying one it did
+#   not. With no query set, every ticket counts as returned.
+#
+# Combining conditions
+# - Conditions side by side in one map must all hold.
+# - and: [...] holds when every map in the list holds.
+# - or: [...] holds when at least one map in the list holds.
+# - not: {...} holds when the map inside does not hold. "No ticket is done" is
+#   not: {ticket_status_label: /^done$/i}.
+# An empty and, or or not is an error.
+#
+# Regexes
+# A condition takes exactly one regex; write several with or. Write it as
+# /pattern/flags, with the flags i (ignore case), m (^ and $ match at line
+# breaks) and s (. matches a newline). Go's regexp has no lookahead or
+# lookbehind: use not instead of (?!...).
+#
+# Actions
+# - add_group: <name>  adds the commit to that group.
+# - skip               drops the commit from the notes.
+# - break              runs no later rule for this commit.
+#
+# A list override ("+=", "^=") adds or removes whole rules; it cannot reach
+# inside one.
+# Default: []
+routing:
+  - subject: /^merge (branch|pull request|merge request|remote-tracking branch)/i
+    actions: [skip, break]
+
+  - already_shipped: true
+    actions:
+      - add_group: Already shipped
+      - break
+
+  # Commits carrying a ticket outside the jira.filter.jql result. Drop break
+  # to let them join other groups too.
+  - ticket_filter_match: false
+    actions:
+      - add_group: Outside Release
+      - break
+
+  # or: any of the maps holds.
+  - or:
+      - subject: '/^[a-z]+(\([^)]*\))?!:/i'
+      - subject: /breaking change(s)?/i
+    actions:
+      - add_group: Breaking Changes
+
+  - body: /^deployment steps:/im
+    actions:
+      - add_group: Has Deployment Steps
+
+  - subject: /^feat\b/i
+    actions:
+      - add_group: Features
+
+  - subject: /^fix\b/i
+    actions:
+      - add_group: Fixes
+
+  - subject: /^chore\b/i
+    actions:
+      - add_group: Chore
+
+  - subject: /^(ref|refactor)\b/i
+    actions:
+      - add_group: Refactor
+
+  # A revert, by its subject or by the line `git revert` writes in the body.
+  - or:
+      - subject: /^revert\b/i
+      - body: /this reverts commit/i
+    actions:
+      - add_group: Reverted
+
+  - subject: /^reapply\b/i
+    actions:
+      - add_group: Reapplied
+
+  # "Not done": at least one ticket with a status, and no ticket done.
+  - ticket_status_label: /./
+    not:
+      ticket_status_label: /^(ready for release|done)$/i
+    actions:
+      - add_group: Not done
+
+# Steps that rewrite each commit's topic and body after routing and before the
+# output is built, so routing rules always match the original text. Listing a
+# name turns it on; the order does not matter. The JSON output then holds
+# Markdown too.
+# - github_markdown_links: "(#123)" and short commit hashes (for example
+#   "This reverts commit abc1234.") become Markdown links, but only for pull
+#   requests that exist on GitHub (checked with `git ls-remote`) and commits
+#   the GitHub remote already has (as fetched). Needs a github.com repository:
+#   shipnotes stops when none is found.
+# - jira_markdown_links: the ticket keys jira.commit_subject_regex and
+#   jira.commit_body_regex found become links to the tickets:
+#   "PROJ-123" -> "[PROJ-123](<base_url>/browse/PROJ-123)". Only the commit's
+#   own keys are linked, and nothing checks that the ticket exists. Jira only.
+# Default: [] (both off). To turn both on:
+#   preprocessors: [github_markdown_links, jira_markdown_links]
+preprocessors: []
+
 jira:
   # Jira is off unless this is true. When it is off, no other jira key is used,
-  # no request is made, and ticket conditions (ticket_status_label*, ticket_title*) are an
-  # error. Default: false
+  # no request is made, and the ticket_* routing conditions and the
+  # jira_markdown_links preprocessor are an error. Default: false
   enabled: true
 
   # The Jira site. Required when enabled.
@@ -98,14 +224,6 @@ jira:
   # Default: null (off)
   commit_body_regex: null
 
-  # Rewrite each ticket key the regexes above found in a commit's topic and
-  # body into a Markdown link: "PROJ-123" -> "[PROJ-123](<base_url>/browse/PROJ-123)".
-  # Only the commit's own keys are linked, and nothing checks that the ticket
-  # exists. The JSON output then holds Markdown too; parsers still match the
-  # original text. An error when Jira is off.
-  # Default: false
-  replace_ticket_link: false
-
   # Project display names and their order in the output, as KEY: Name entries.
   # Projects not listed follow alphabetically, with the names Jira returns.
   # Default: []
@@ -118,7 +236,7 @@ jira:
     # The query. Empty means no filter: every ticket matches.
     # Every ticket stays in the notes either way, with match_filter saying
     # whether the query returned it; route the commits that carry a ticket
-    # outside the result with a ticket_filter_mismatch parser (below).
+    # outside the result with a `ticket_filter_match: false` routing rule.
     # Tickets it returns that no commit carries are missing tickets: they stay
     # in the notes with missing_in_range: true, and missing_tickets lists their keys.
     jql: fixVersion = earliestUnreleasedVersion(PROJ)
@@ -135,105 +253,9 @@ git:
   # The branch holding already-released work. shipnotes reads its
   # `cherry-pick -x` trailers to flag commits in the range that have already
   # shipped. Commits that landed twice inside the range (by -x trailer or an
-  # identical patch) are flagged too. Route them with an already_shipped parser.
+  # identical patch) are flagged too. Route them with already_shipped.
   # Default: the repository's default branch (origin/HEAD).
   # shipped_ref: origin/main
-
-  # Commit parsers sort commits into groups. Each commit runs through the
-  # parsers top to bottom. A parser matches when every condition it sets holds;
-  # it then applies its actions.
-  #
-  # Conditions
-  # - subject: any of the regexes matches the first line of the message.
-  # - body: any of the regexes matches the full message. A squashed pull
-  #   request's message holds every commit's text, so expect false positives.
-  # - ticket_status_label: any of the commit's tickets has a status that any of
-  #   the regexes matches. Jira only.
-  # - ticket_title: any of the commit's tickets has a title that any of the
-  #   regexes matches. Jira only.
-  # - subject_not, body_not, ticket_status_label_not, ticket_title_not: none of
-  #   the regexes matches. A commit with no tickets always satisfies
-  #   ticket_status_label_not and ticket_title_not; pair them with
-  #   ticket_status_label: /./ to require a ticket.
-  # - already_shipped: true matches commits that have already shipped (see
-  #   shipped_ref); false matches commits that have not.
-  # - ticket_filter_mismatch: true matches commits carrying at least one ticket
-  #   the jira.filter.jql query did not return; false matches the rest (also
-  #   every commit when no query is set). Jira only.
-  #
-  # Regexes
-  # A condition takes one regex or a list of them (a list means any). Write
-  # each as /pattern/flags, with the flags i (ignore case), m (^ and $ match at
-  # line breaks) and s (. matches a newline). Go's regexp has no lookahead or
-  # lookbehind: use a *_not condition instead of (?!...).
-  #
-  # Actions
-  # - add_group: <name>  adds the commit to that group.
-  # - skip               drops the commit from the notes.
-  # - break              runs no later parser for this commit.
-  commit_parsers:
-    - subject: /^merge (branch|pull request|merge request|remote-tracking branch)/i
-      actions: [skip, break]
-
-    - already_shipped: true
-      actions:
-        - add_group: Already shipped
-        - break
-
-    # Commits carrying a ticket outside the jira.filter.jql result. Drop break
-    # to let them join other groups too.
-    - ticket_filter_mismatch: true
-      actions:
-        - add_group: Outside Release
-        - break
-
-    # A list of regexes means any of them.
-    - subject:
-        - '/^[a-z]+(\([^)]*\))?!:/i'
-        - /breaking change(s)?/i
-      actions:
-        - add_group: Breaking Changes
-
-    - body: /^deployment steps:/im
-      actions:
-        - add_group: Has Deployment Steps
-
-    - subject: /^feat\b/i
-      actions:
-        - add_group: Features
-
-    - subject: /^fix\b/i
-      actions:
-        - add_group: Fixes
-
-    - subject: /^chore\b/i
-      actions:
-        - add_group: Chore
-
-    - subject: /^(ref|refactor)\b/i
-      actions:
-        - add_group: Refactor
-
-    - subject: /^revert\b/i
-      actions:
-        - add_group: Reverted
-
-    # body scans the whole commit message.
-    - body: /this reverts commit/i
-      actions:
-        - add_group: Reverted
-
-    - subject: /^reapply\b/i
-      actions:
-        - add_group: Reapplied
-
-    # "Not done": at least one ticket with a status, and no ticket done.
-    - ticket_status_label: /./
-      ticket_status_label_not:
-        - /^ready for release$/i
-        - /^done$/i
-      actions:
-        - add_group: Not done
 
 github:
   # The repository for commit and pull-request links: a URL, an SSH remote, or
@@ -241,20 +263,6 @@ github:
   # custom SSH host alias is resolved with `ssh -G`. When none is found,
   # shipnotes warns and writes the notes without links.
   repo: acme/widgets
-
-  # Rewrite each "(#123)" in a commit's topic and body into a Markdown link to
-  # that pull request. Only pull requests that exist on GitHub are linked
-  # (checked with `git ls-remote`). The JSON output then holds Markdown too.
-  # Needs a github.com repository: shipnotes stops when none is found.
-  # Default: false
-  replace_pr_links: false
-
-  # Rewrite each short commit hash in a commit's topic and body (for example
-  # "This reverts commit abc1234.") into a Markdown link to that commit. Only
-  # commits the GitHub remote already has (as fetched) are linked. Needs a
-  # github.com repository: shipnotes stops when none is found.
-  # Default: false
-  replace_hash_links: false
 
 # The Markdown output, the default format (--format=json writes JSON instead).
 markdown:

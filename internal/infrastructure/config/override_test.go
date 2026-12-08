@@ -73,26 +73,26 @@ func TestApplyOverrides_FlagBeatsEnvBeatsFile(t *testing.T) {
 
 // Covers AE2.
 func TestApplyOverrides_ArrayOperators(t *testing.T) {
-	root := parseRoot(t, "git:\n  commit_parsers:\n"+
-		"    - subject: /^feat/\n      actions: [{add_group: Features}]\n"+
-		"    - subject: /^fix/\n      actions: [{add_group: Fixes}]\n")
+	root := parseRoot(t, "routing:\n"+
+		"  - subject: /^feat/\n    actions: [{add_group: Features}]\n"+
+		"  - subject: /^fix/\n    actions: [{add_group: Fixes}]\n")
 	wip := `[{"subject":"/^wip/i","actions":["skip","break"]}]`
 
 	tests := map[string]struct {
 		flag string
 		want []string
 	}{
-		"prepend": {"--git.commit_parsers^=" + wip, []string{"/^wip/i", "/^feat/", "/^fix/"}},
-		"append":  {"--git.commit_parsers+=" + wip, []string{"/^feat/", "/^fix/", "/^wip/i"}},
-		"replace": {"--git.commit_parsers=" + wip, []string{"/^wip/i"}},
+		"prepend": {"--routing^=" + wip, []string{"/^wip/i", "/^feat/", "/^fix/"}},
+		"append":  {"--routing+=" + wip, []string{"/^feat/", "/^fix/", "/^wip/i"}},
+		"replace": {"--routing=" + wip, []string{"/^wip/i"}},
 	}
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
-			parsers := applyAndDecode(t, root, nil, test.flag).Git.CommitParsers
+			rules := applyAndDecode(t, root, nil, test.flag).Routing
 
-			var subjects []string
-			for _, parser := range parsers {
-				subjects = append(subjects, parser.Subject...)
+			subjects := make([]string, 0, len(rules))
+			for _, rule := range rules {
+				subjects = append(subjects, rule.When[0].Regex)
 			}
 
 			if !reflect.DeepEqual(subjects, test.want) {
@@ -101,7 +101,7 @@ func TestApplyOverrides_ArrayOperators(t *testing.T) {
 		})
 	}
 
-	if got := applyAndDecode(t, root, nil, "--git.commit_parsers^="+wip).Git.CommitParsers[0].Actions; !reflect.DeepEqual(got, []Action{{Kind: ActionSkip}, {Kind: ActionBreak}}) {
+	if got := applyAndDecode(t, root, nil, "--routing^="+wip).Routing[0].Actions; !reflect.DeepEqual(got, []Action{{Kind: ActionSkip}, {Kind: ActionBreak}}) {
 		t.Errorf("prepended actions = %+v, want skip, break", got)
 	}
 }
@@ -137,19 +137,22 @@ func TestApplyOverrides_ValuesReadByKeyKind(t *testing.T) {
 	}
 }
 
-func TestApplyOverrides_GithubReplaceFlags(t *testing.T) {
-	config := applyAndDecode(t, parseRoot(t, "{}"), nil,
-		"--github.replace_pr_links=true", "--github.replace_hash_links=true")
+func TestApplyOverrides_PreprocessorsFlagAppends(t *testing.T) {
+	config := applyAndDecode(t, parseRoot(t, "preprocessors: [github_markdown_links]\n"), nil,
+		`--preprocessors+=["jira_markdown_links"]`)
 
-	if !config.Github.ReplacePullRequestLinks || !config.Github.ReplaceHashLinks {
-		t.Errorf("github = %+v, want both replace flags on", config.Github)
+	want := []Preprocessor{PreprocessorGithubLinks, PreprocessorJiraLinks}
+	if !reflect.DeepEqual(config.Preprocessors, want) {
+		t.Errorf("preprocessors = %v, want %v", config.Preprocessors, want)
 	}
 }
 
-func TestEnvOverrides_GithubReplaceHashLinks(t *testing.T) {
-	config := applyAndDecode(t, parseRoot(t, "{}"), map[string]string{"SHIPNOTES_GITHUB_REPLACE_HASH_LINKS": "true"})
-	if !config.Github.ReplaceHashLinks {
-		t.Errorf("github.replace_hash_links = false, want true from the environment")
+func TestEnvOverrides_PreprocessorsReplaced(t *testing.T) {
+	config := applyAndDecode(t, parseRoot(t, "preprocessors: [jira_markdown_links]\n"),
+		map[string]string{"SHIPNOTES_PREPROCESSORS": `["github_markdown_links"]`})
+
+	if want := []Preprocessor{PreprocessorGithubLinks}; !reflect.DeepEqual(config.Preprocessors, want) {
+		t.Errorf("preprocessors = %v, want %v from the environment", config.Preprocessors, want)
 	}
 }
 
@@ -186,10 +189,10 @@ func TestApplyOverrides_Problems(t *testing.T) {
 }
 
 func TestApplyOverrides_DoesNotModifyInput(t *testing.T) {
-	root := parseRoot(t, "git:\n  remote: origin\n  commit_parsers:\n    - subject: /^feat/\n")
+	root := parseRoot(t, "git:\n  remote: origin\nrouting:\n  - subject: /^feat/\n")
 	before, _ := yaml.Marshal(root)
 
-	applyOverrides(root, []Override{mustFlag(t, "--git.remote=upstream"), mustFlag(t, `--git.commit_parsers+=[{"subject":"/x/"}]`)})
+	applyOverrides(root, []Override{mustFlag(t, "--git.remote=upstream"), mustFlag(t, `--routing+=[{"subject":"/x/"}]`)})
 
 	if after, _ := yaml.Marshal(root); string(after) != string(before) {
 		t.Errorf("root changed:\n%s\nwant:\n%s", after, before)

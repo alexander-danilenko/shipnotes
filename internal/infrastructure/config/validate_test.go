@@ -34,8 +34,8 @@ func gateError(t *testing.T, err error, gate Gate) *ValidationError {
 	return validationErr
 }
 
-// The removed jira.filter.group key points at the parser that replaced it.
-func TestGate1_RemovedFilterGroupPointsAtParser(t *testing.T) {
+// The removed jira.filter.group key points at the routing rule that replaced it.
+func TestGate1_RemovedFilterGroupPointsAtRoutingRule(t *testing.T) {
 	dir := writeFiles(t, map[string]string{
 		".shipnotes.yml": "jira:\n  filter:\n    jql: fixVersion = earliestUnreleasedVersion(PROJ)\n    group: Outside\n",
 	})
@@ -44,33 +44,101 @@ func TestGate1_RemovedFilterGroupPointsAtParser(t *testing.T) {
 
 	problems := gateError(t, err, GatePrimary).Problems
 	if len(problems) != 1 || problems[0].Path != "jira.filter.group" || problems[0].Line != 4 ||
-		!strings.Contains(problems[0].Message, "ticket_filter_mismatch") {
-		t.Errorf("problems = %+v, want one on jira.filter.group line 4 naming ticket_filter_mismatch", problems)
+		!strings.Contains(problems[0].Message, "ticket_filter_match: false") {
+		t.Errorf("problems = %+v, want one on jira.filter.group line 4 naming ticket_filter_match: false", problems)
 	}
 }
 
-func TestGate3_RemovedFilterGroupFlagPointsAtParser(t *testing.T) {
+func TestGate3_RemovedFilterGroupFlagPointsAtRoutingRule(t *testing.T) {
 	files := mustLoad(t, map[string]string{".shipnotes.yml": "jira:\n  filter:\n    jql: x\n"})
 
 	_, err := Finalize(files, []Override{mustFlag(t, "--jira.filter.group=Outside")})
 
 	problems := gateError(t, err, GateOverrides).Problems
 	if len(problems) != 1 || problems[0].Path != "jira.filter.group" ||
-		!strings.Contains(problems[0].Message, "ticket_filter_mismatch") {
-		t.Errorf("problems = %+v, want one on jira.filter.group naming ticket_filter_mismatch", problems)
+		!strings.Contains(problems[0].Message, "ticket_filter_match: false") {
+		t.Errorf("problems = %+v, want one on jira.filter.group naming ticket_filter_match: false", problems)
 	}
 }
 
-func TestGate3_TicketFilterMismatchNeedsJira(t *testing.T) {
-	files := mustLoad(t, map[string]string{
-		".shipnotes.yml": "git:\n  commit_parsers:\n    - ticket_filter_mismatch: true\n      actions: [skip]\n",
-	})
+// Each key routing and preprocessors replaced is unknown, with a pointer.
+func TestGate1_RemovedKeysPointAtReplacement(t *testing.T) {
+	tests := map[string]struct {
+		content string
+		path    string
+		pointer string
+	}{
+		"commit parsers": {"git:\n  commit_parsers: []\n", "git.commit_parsers", "`routing:`"},
+		"pr links":       {"github:\n  replace_pr_links: true\n", "github.replace_pr_links", "github_markdown_links"},
+		"hash links":     {"github:\n  replace_hash_links: true\n", "github.replace_hash_links", "github_markdown_links"},
+		"ticket links":   {"jira:\n  replace_ticket_link: true\n", "jira.replace_ticket_link", "jira_markdown_links"},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			_, err := LoadFiles(writeFiles(t, map[string]string{".shipnotes.yml": test.content}))
 
-	_, err := Finalize(files, nil)
+			problems := gateError(t, err, GatePrimary).Problems
+			if len(problems) != 1 || problems[0].Path != test.path ||
+				!strings.HasPrefix(problems[0].Message, "unknown key") || !strings.Contains(problems[0].Message, test.pointer) {
+				t.Errorf("problems = %+v, want an unknown key at %s naming %s", problems, test.path, test.pointer)
+			}
+		})
+	}
+}
 
-	problems := gateError(t, err, GateOverrides).Problems
-	if len(problems) != 1 || problems[0].Path != "git.commit_parsers[0].ticket_filter_mismatch" {
-		t.Errorf("problems = %+v, want one on git.commit_parsers[0].ticket_filter_mismatch", problems)
+func TestGate1_RoutingShapeProblems(t *testing.T) {
+	tests := map[string]struct {
+		rule     string
+		path     string
+		fragment string
+	}{
+		"a list where one regex belongs": {"subject: [/a/, /b/]", "routing[0].subject", "one regex"},
+		"an empty or":                    {"or: []", "routing[0].or", "non-empty list"},
+		"an and that is not a list":      {"and: {subject: /a/}", "routing[0].and", "non-empty list"},
+		"an empty not":                   {"not: {}", "routing[0].not", "at least one condition"},
+		"a non-bool flag":                {"already_shipped: yes please", "routing[0].already_shipped", "true or false"},
+		"an unknown key deep inside":     {"not: {or: [{subjet: /a/}]}", "routing[0].not.or[0].subjet", "unknown key"},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			_, err := LoadFiles(writeFiles(t, map[string]string{
+				".shipnotes.yml": "routing:\n  - " + test.rule + "\n    actions: [skip]\n",
+			}))
+
+			problems := gateError(t, err, GatePrimary).Problems
+			if len(problems) != 1 || problems[0].Path != test.path || problems[0].Line != 2 ||
+				!strings.Contains(problems[0].Message, test.fragment) {
+				t.Errorf("problems = %+v, want one at line 2, %s containing %q", problems, test.path, test.fragment)
+			}
+		})
+	}
+}
+
+func TestGate1_UnknownPreprocessor(t *testing.T) {
+	_, err := LoadFiles(writeFiles(t, map[string]string{".shipnotes.yml": "preprocessors: [github_links]\n"}))
+
+	problems := gateError(t, err, GatePrimary).Problems
+	if len(problems) != 1 || problems[0].Path != "preprocessors[0]" || !strings.Contains(problems[0].Message, "github_links") {
+		t.Errorf("problems = %+v, want one on preprocessors[0] naming github_links", problems)
+	}
+}
+
+// The Jira templates set an empty JQL and still route ticket_filter_match.
+func TestGate3_FilterMatchWithEmptyJQLIsValid(t *testing.T) {
+	files := mustLoad(t, map[string]string{".shipnotes.yml": `jira:
+  enabled: true
+  base_url: https://acme.atlassian.net
+  email: me@acme.com
+  token: secret
+  filter:
+    jql: ""
+routing:
+  - ticket_filter_match: false
+    actions: [{add_group: Outside}]
+`})
+
+	if _, err := Finalize(files, nil); err != nil {
+		t.Errorf("Finalize: %v", err)
 	}
 }
 
@@ -109,26 +177,36 @@ func TestGates_TokenInLocalFile(t *testing.T) {
 }
 
 // Covers AE5.
-func TestGate3_TicketConditionWithJiraOffNamesParserIndex(t *testing.T) {
-	files := mustLoad(t, map[string]string{".shipnotes.yml": `git:
-  commit_parsers:
-    - subject: /^feat/
-      actions: [{add_group: Features}]
-    - ticket_status_label: /^done/i
-      actions: [{add_group: Done}]
-    - ticket_title_not: /hotfix/i
-      actions: [{add_group: Other}]
+func TestGate3_TicketConditionWithJiraOffNamesRuleIndex(t *testing.T) {
+	files := mustLoad(t, map[string]string{".shipnotes.yml": `routing:
+  - subject: /^feat/
+    actions: [{add_group: Features}]
+  - ticket_status_label: /^done/i
+    actions: [{add_group: Done}]
+  - not:
+      ticket_title: /hotfix/i
+    actions: [{add_group: Other}]
+  - ticket_filter_match: false
+    actions: [skip]
+preprocessors: [jira_markdown_links]
 `})
 
 	_, err := Finalize(files, nil)
 
 	problems := gateError(t, err, GateOverrides).Problems
-	if len(problems) != 2 || problems[1].Path != "git.commit_parsers[2].ticket_title_not" {
-		t.Errorf("problems = %+v, want a second one on git.commit_parsers[2].ticket_title_not", problems)
+
+	paths := make([]string, 0, len(problems))
+	for _, problem := range problems {
+		paths = append(paths, problem.Path)
 	}
 
-	if len(problems) < 1 || problems[0].Path != "git.commit_parsers[1].ticket_status_label" || problems[0].Line != 5 {
-		t.Errorf("problems = %+v, want one on git.commit_parsers[1].ticket_status_label at line 5", problems)
+	want := "routing[1].ticket_status_label,routing[2].not.ticket_title,routing[3].ticket_filter_match,preprocessors[0]"
+	if got := strings.Join(paths, ","); got != want {
+		t.Errorf("paths = %s, want %s", got, want)
+	}
+
+	if len(problems) < 1 || problems[0].Line != 4 {
+		t.Errorf("problems = %+v, want the first at line 4", problems)
 	}
 }
 
@@ -143,16 +221,16 @@ func TestGate1_RegexProblems(t *testing.T) {
 	}
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
-			parsers := strings.Repeat("    - actions: [skip]\n", 3)
+			rules := strings.Repeat("  - actions: [skip]\n", 3)
 
 			_, err := LoadFiles(writeFiles(t, map[string]string{
-				".shipnotes.yml": "git:\n  commit_parsers:\n" + parsers + "    - subject: '" + test.literal + "'\n      actions: [skip]\n",
+				".shipnotes.yml": "routing:\n" + rules + "  - or:\n      - subject: '" + test.literal + "'\n    actions: [skip]\n",
 			}))
 
 			problems := gateError(t, err, GatePrimary).Problems
-			if len(problems) != 1 || problems[0].Path != "git.commit_parsers[3].subject" ||
+			if len(problems) != 1 || problems[0].Path != "routing[3].or[0].subject" ||
 				!strings.Contains(problems[0].Message, test.fragment) {
-				t.Errorf("problems = %+v, want git.commit_parsers[3].subject containing %q", problems, test.fragment)
+				t.Errorf("problems = %+v, want routing[3].or[0].subject containing %q", problems, test.fragment)
 			}
 		})
 	}
@@ -196,13 +274,13 @@ func TestGate3_OverrideTypeErrorNamesOverride(t *testing.T) {
 
 	_, err := Finalize(files, []Override{
 		mustFlag(t, "--jira.enabled=hunter2"),
-		mustFlag(t, `--git.commit_parsers=[{"subjet": "/x/", "actions": ["skip"]}]`),
+		mustFlag(t, `--routing=[{"subjet": "/x/", "actions": ["skip"]}]`),
 	})
 
 	problems := gateError(t, err, GateOverrides).Problems
 	if len(problems) != 2 ||
 		problems[0].Source != "flag --jira.enabled=" || problems[0].Line != 0 ||
-		problems[1].Source != "flag --git.commit_parsers=" || problems[1].Path != "git.commit_parsers[0].subjet" {
+		problems[1].Source != "flag --routing=" || problems[1].Path != "routing[0].subjet" {
 		t.Errorf("problems = %+v, want a type error from each flag", problems)
 	}
 
@@ -215,11 +293,10 @@ func TestGate1_ReportsEveryProblemTogether(t *testing.T) {
 	_, err := LoadFiles(writeFiles(t, map[string]string{".shipnotes.yml": `jira:
   filter:
     jql: x
-git:
-  commit_parsers:
-    - subject: /(/
-      actions: []
-    - actions: [{add_group: ""}]
+routing:
+  - subject: /(/
+    actions: []
+  - actions: [{add_group: ""}]
 `}))
 
 	problems := gateError(t, err, GatePrimary).Problems
@@ -229,7 +306,7 @@ git:
 		paths = append(paths, problem.Path)
 	}
 
-	want := "git.commit_parsers[0].subject,git.commit_parsers[0].actions,git.commit_parsers[1].actions[0]"
+	want := "routing[0].subject,routing[0].actions,routing[1].actions[0]"
 	if got := strings.Join(paths, ","); got != want {
 		t.Errorf("paths = %s, want %s", got, want)
 	}
@@ -250,13 +327,13 @@ func TestGate2_ProblemFromLocalFileNamesLocalFile(t *testing.T) {
 }
 
 func TestNodeAt(t *testing.T) {
-	root := parseRoot(t, "git:\n  commit_parsers:\n    - subject: [/a/, /b/]\n")
+	root := parseRoot(t, "routing:\n  - or: [{subject: /a/}, {subject: /b/}]\n")
 
-	if node := nodeAt(root, "git.commit_parsers[0].subject[1]"); node == nil || node.Value != "/b/" {
+	if node := nodeAt(root, "routing[0].or[1].subject"); node == nil || node.Value != "/b/" {
 		t.Errorf("nodeAt = %+v, want /b/", node)
 	}
 
-	for _, path := range []string{"git.commit_parsers[1]", "git.remote", "git.commit_parsers[x]", "git.commit_parsers.subject"} {
+	for _, path := range []string{"routing[1]", "git.remote", "routing[x]", "routing.subject"} {
 		if node := nodeAt(root, path); node != nil {
 			t.Errorf("nodeAt(%q) = %+v, want nil", path, node)
 		}
@@ -326,13 +403,13 @@ func TestGate2_LocalMarkdownTemplateReplacesMain(t *testing.T) {
 	}
 }
 
-func TestGate3_ReplaceTicketLinkNeedsJira(t *testing.T) {
-	files := mustLoad(t, map[string]string{".shipnotes.yml": "jira:\n  replace_ticket_link: true\n"})
+func TestGate3_JiraLinksPreprocessorNeedsJira(t *testing.T) {
+	files := mustLoad(t, map[string]string{".shipnotes.yml": "preprocessors: [jira_markdown_links]\n"})
 
 	_, err := Finalize(files, nil)
 
 	problems := gateError(t, err, GateOverrides).Problems
-	if len(problems) != 1 || problems[0].Path != "jira.replace_ticket_link" {
-		t.Errorf("problems = %+v, want one on jira.replace_ticket_link", problems)
+	if len(problems) != 1 || problems[0].Path != "preprocessors[0]" {
+		t.Errorf("problems = %+v, want one on preprocessors[0]", problems)
 	}
 }

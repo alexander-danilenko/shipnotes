@@ -37,17 +37,21 @@ jira:
     - FE: Frontend
   filter:
     jql: fixVersion = earliestUnreleasedVersion(PROJ)
+routing:
+  - subject: /^merge/i
+    actions: [skip, break]
+  - or:
+      - subject: /^fix/i
+      - subject: /^hotfix/i
+    not:
+      body: /wip/
+    already_shipped: true
+    actions:
+      - add_group: Fixes
+preprocessors: [github_markdown_links]
 git:
   remote: origin
   last_ref: v1.2.0
-  commit_parsers:
-    - subject: /^merge/i
-      actions: [skip, break]
-    - subject: [/^fix/i, /^hotfix/i]
-      body_not: /wip/
-      already_shipped: true
-      actions:
-        - add_group: Fixes
 github:
   repo: acme/widgets
 `
@@ -72,20 +76,26 @@ func TestLoadFiles_MainOnlyDecodesIntoStructs(t *testing.T) {
 			Projects:           []Project{{Key: "FE", Name: "Frontend"}},
 			Filter:             Filter{JQL: "fixVersion = earliestUnreleasedVersion(PROJ)"},
 		},
-		Git: Git{
-			Remote:  "origin",
-			LastRef: "v1.2.0",
-			CommitParsers: []Parser{
-				{Subject: Patterns{"/^merge/i"}, Actions: []Action{{Kind: ActionSkip}, {Kind: ActionBreak}}},
-				{
-					Subject:        Patterns{"/^fix/i", "/^hotfix/i"},
-					BodyNot:        Patterns{"/wip/"},
-					AlreadyShipped: new(true),
-					Actions:        []Action{{Kind: ActionAddGroup, Group: "Fixes"}},
+		Routing: []Rule{
+			{
+				When:    Conditions{{Key: "subject", Regex: "/^merge/i"}},
+				Actions: []Action{{Kind: ActionSkip}, {Kind: ActionBreak}},
+			},
+			{
+				When: Conditions{
+					{Key: "or", Groups: []Conditions{
+						{{Key: "subject", Regex: "/^fix/i"}},
+						{{Key: "subject", Regex: "/^hotfix/i"}},
+					}},
+					{Key: "not", Groups: []Conditions{{{Key: "body", Regex: "/wip/"}}}},
+					{Key: "already_shipped", Bool: true},
 				},
+				Actions: []Action{{Kind: ActionAddGroup, Group: "Fixes"}},
 			},
 		},
-		Github: Github{Repo: "acme/widgets"},
+		Preprocessors: []Preprocessor{PreprocessorGithubLinks},
+		Git:           Git{Remote: "origin", LastRef: "v1.2.0"},
+		Github:        Github{Repo: "acme/widgets"},
 	}
 
 	if !reflect.DeepEqual(files.Config, want) {
@@ -151,7 +161,7 @@ func TestLoadFiles_NoConfigIsNotFound(t *testing.T) {
 
 func TestLoadFiles_UnknownKeyNamesKeyAndLine(t *testing.T) {
 	dir := writeFiles(t, map[string]string{
-		".shipnotes.yml": "jira:\n  base_url: https://x\n  enabeld: true\ngit:\n  commit_parsers:\n    - subjet: /x/\n",
+		".shipnotes.yml": "jira:\n  base_url: https://x\n  enabeld: true\nrouting:\n  - or:\n      - subjet: /x/\n    actions: [skip]\n",
 	})
 
 	_, err := LoadFiles(dir)
@@ -165,7 +175,7 @@ func TestLoadFiles_UnknownKeyNamesKeyAndLine(t *testing.T) {
 
 	want := []Problem{
 		{Gate: GatePrimary, Path: "jira.enabeld", Source: path, Line: 3, Message: "unknown key"},
-		{Gate: GatePrimary, Path: "git.commit_parsers[0].subjet", Source: path, Line: 6, Message: "unknown key"},
+		{Gate: GatePrimary, Path: "routing[0].or[0].subjet", Source: path, Line: 6, Message: "unknown key"},
 	}
 	if !reflect.DeepEqual(validationErr.Problems, want) {
 		t.Errorf("problems = %+v, want %+v", validationErr.Problems, want)
@@ -195,7 +205,7 @@ func TestLoadFiles_LocalFileProblemNamesLocalFile(t *testing.T) {
 	}
 }
 
-func TestLoadFiles_ParserActions(t *testing.T) {
+func TestLoadFiles_RoutingActions(t *testing.T) {
 	tests := []struct {
 		name    string
 		actions string
@@ -216,7 +226,7 @@ func TestLoadFiles_ParserActions(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			dir := writeFiles(t, map[string]string{
-				".shipnotes.yml": "git:\n  commit_parsers:\n    - actions: " + test.actions + "\n",
+				".shipnotes.yml": "routing:\n  - actions: " + test.actions + "\n",
 			})
 
 			files, err := LoadFiles(dir)
@@ -232,7 +242,7 @@ func TestLoadFiles_ParserActions(t *testing.T) {
 				t.Fatalf("LoadFiles: %v", err)
 			}
 
-			if got := files.Config.Git.CommitParsers[0].Actions; !reflect.DeepEqual(got, test.want) {
+			if got := files.Config.Routing[0].Actions; !reflect.DeepEqual(got, test.want) {
 				t.Errorf("actions = %+v, want %+v", got, test.want)
 			}
 		})
@@ -287,15 +297,15 @@ func TestLoadFiles_ShapeProblems(t *testing.T) {
 		{
 			name:    "add_group name is a list",
 			file:    ".shipnotes.yml",
-			content: "git:\n  commit_parsers:\n    - actions: [{add_group: [a]}]\n",
+			content: "routing:\n  - actions: [{add_group: [a]}]\n",
 			want:    []string{"an action must be"},
 		},
 		{
 			// A bad action must not hide the file's other type problems.
 			name:    "every problem is reported",
 			file:    ".shipnotes.yml",
-			content: "jira:\n  enabled: maybe\ngit:\n  commit_parsers:\n    - actions: [stop]\n",
-			want:    []string{"line 2", `line 5: unknown action "stop"`},
+			content: "jira:\n  enabled: maybe\nrouting:\n  - actions: [stop]\n",
+			want:    []string{"line 2", `line 4: unknown action "stop"`},
 		},
 	}
 

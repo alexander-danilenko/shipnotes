@@ -13,8 +13,8 @@ import (
 
 	"github.com/alexander-danilenko/shipnotes/internal/domain/commit"
 	"github.com/alexander-danilenko/shipnotes/internal/domain/issue"
-	"github.com/alexander-danilenko/shipnotes/internal/domain/parser"
 	"github.com/alexander-danilenko/shipnotes/internal/domain/report"
+	"github.com/alexander-danilenko/shipnotes/internal/domain/routing"
 )
 
 // Settings are the configured rules the builder follows. The caller translates
@@ -25,8 +25,8 @@ type Settings struct {
 	TicketSubject *regexp.Regexp
 	// TicketBody, when set, also finds ticket keys in the full commit message.
 	TicketBody *regexp.Regexp
-	// Rules are the commit parsers, in config order.
-	Rules []parser.Rule
+	// Rules are the routing rules, in config order.
+	Rules []routing.Rule
 	// Groups are the configured group names; their order is the output order.
 	Groups []string
 	// Projects are the configured Jira projects; their order is the output order.
@@ -36,12 +36,10 @@ type Settings struct {
 	// GeneratedAt is the time written as the notes' generation time; zero
 	// leaves it empty.
 	GeneratedAt time.Time
-	// ReplacePullRequestLinks turns each "(#123)" in a commit's topic and body
-	// into a Markdown link, when the GitHub index knows that pull request.
-	ReplacePullRequestLinks bool
-	// ReplaceHashLinks turns each short commit hash in a commit's topic and
-	// body into a Markdown link, when the GitHub index knows that commit.
-	ReplaceHashLinks bool
+	// GithubLinks turns each "(#123)" and short commit hash in a commit's
+	// topic and body into a Markdown link, when the GitHub index knows that
+	// pull request or commit.
+	GithubLinks bool
 	// ReplaceTicketLinks turns each of a commit's own ticket keys in its topic
 	// and body into a Markdown link to the ticket. No request checks that the
 	// ticket exists.
@@ -132,7 +130,7 @@ func (b *Builder) Build(ctx context.Context, commits []commit.Commit, filterKeys
 	return model, nil
 }
 
-// keptCommit is a commit the parsers kept, with the groups it joined and all
+// keptCommit is a commit the routing rules kept, with the groups it joined and all
 // of its ticket keys (never nil).
 type keptCommit struct {
 	commit commit.Commit
@@ -140,7 +138,7 @@ type keptCommit struct {
 	keys   []string
 }
 
-// classify runs every commit through the parsers, and returns the commits that
+// classify runs every commit through the routing rules, and returns the commits that
 // are not skipped, in order. They are collected before
 // any is added to the model so the GitHub index is asked once for the range.
 func (b *Builder) classify(
@@ -148,19 +146,29 @@ func (b *Builder) classify(
 ) []keptCommit {
 	var kept []keptCommit
 
+	configured := configuredTitles(b.settings.Projects)
+
 	for _, c := range commits {
 		keys := keysByCommit[c.CanonicalHash]
 
-		result := parser.Classify(b.settings.Rules, parser.Input{
-			Subject:        c.Topic,
-			Body:           c.Message,
-			TicketStatuses: statuses(keys, tickets),
-			TicketTitles:   titles(keys, tickets),
-			AlreadyShipped: c.IsAlreadyShipped,
-			TicketFilterMismatch: slices.ContainsFunc(keys, func(key string) bool {
-				return !matchesFilter(key, inFilter)
-			}),
-		})
+		routed := routing.Commit{Subject: c.Topic, Body: c.Message, AlreadyShipped: c.IsAlreadyShipped}
+
+		// Every ticket the commit carries counts, inside the filter or not, and
+		// its project is the one the notes show for it.
+		for _, key := range keys {
+			found := tickets[key]
+			project := projectKey(key, found)
+
+			routed.Tickets = append(routed.Tickets, routing.Ticket{
+				Status:      found.Status,
+				Title:       found.Title,
+				ProjectKey:  project,
+				ProjectName: projectTitle(project, configured, found),
+				InFilter:    matchesFilter(key, inFilter),
+			})
+		}
+
+		result := routing.Classify(b.settings.Rules, routed)
 		if result.Skipped {
 			continue
 		}
@@ -173,15 +181,16 @@ func (b *Builder) classify(
 }
 
 // githubLinks asks the GitHub index which pull requests and commits named in
-// the texts exist, for each replace setting that is on. Turned off (or with no
-// index) it returns a linker that changes nothing and asks nothing.
+// the texts exist, when the github_markdown_links preprocessor is on. Turned
+// off (or with no index) it returns a linker that changes nothing and asks
+// nothing.
 func (b *Builder) githubLinks(ctx context.Context, texts []string) (linker, error) {
 	links := linker{baseURL: b.settings.Coordinates.GithubBaseURL}
-	if b.github == nil {
+	if b.github == nil || !b.settings.GithubLinks {
 		return links, nil
 	}
 
-	if b.settings.ReplacePullRequestLinks && hasPullRequestReference(texts) {
+	if hasPullRequestReference(texts) {
 		found, err := b.github.PullRequests(ctx)
 		if err != nil {
 			return linker{}, err
@@ -190,15 +199,13 @@ func (b *Builder) githubLinks(ctx context.Context, texts []string) (linker, erro
 		links.pullRequests = found
 	}
 
-	if b.settings.ReplaceHashLinks {
-		if candidates := hashCandidates(texts); len(candidates) > 0 {
-			found, err := b.github.Commits(ctx, candidates)
-			if err != nil {
-				return linker{}, err
-			}
-
-			links.commits = found
+	if candidates := hashCandidates(texts); len(candidates) > 0 {
+		found, err := b.github.Commits(ctx, candidates)
+		if err != nil {
+			return linker{}, err
 		}
+
+		links.commits = found
 	}
 
 	return links, nil
@@ -284,35 +291,6 @@ func (b *Builder) warnNoIssuesFound(keys []string) {
 // result. With no filter (a nil set) every ticket matches.
 func matchesFilter(key string, inFilter map[string]bool) bool {
 	return inFilter == nil || inFilter[key]
-}
-
-// statuses returns the known statuses of the given tickets, for the parsers'
-// ticket_status_label conditions. Every ticket the commit carries counts, inside
-// the filter or not: the status is a fact about the commit's work.
-func statuses(keys []string, tickets map[string]issue.Issue) []string {
-	var found []string
-
-	for _, key := range keys {
-		if status := tickets[key].Status; status != "" {
-			found = append(found, status)
-		}
-	}
-
-	return found
-}
-
-// titles returns the known titles of the given tickets, for the parsers'
-// ticket_title conditions. Like statuses, every ticket the commit carries counts.
-func titles(keys []string, tickets map[string]issue.Issue) []string {
-	var found []string
-
-	for _, key := range keys {
-		if title := tickets[key].Title; title != "" {
-			found = append(found, title)
-		}
-	}
-
-	return found
 }
 
 // newModel returns a model with no commits, whose lists and maps are all
@@ -443,10 +421,7 @@ func projectKey(key string, found issue.Issue) string {
 // be ordered. A project's title is the configured one, else Jira's project name,
 // else its key.
 func (m *ReleaseNotes) addProjects(configured []ProjectName, tickets map[string]issue.Issue) {
-	titles := map[string]string{}
-	for _, project := range configured {
-		titles[project.Key] = project.Title
-	}
+	titles := configuredTitles(configured)
 
 	for _, key := range m.TicketsOrder {
 		projectKey := m.Tickets[key].Project
@@ -466,6 +441,16 @@ func (m *ReleaseNotes) addProjects(configured []ProjectName, tickets map[string]
 	}
 
 	m.ProjectsOrder = orderNames(m.Projects, declared)
+}
+
+// configuredTitles maps each configured project key to its display title.
+func configuredTitles(configured []ProjectName) map[string]string {
+	titles := make(map[string]string, len(configured))
+	for _, project := range configured {
+		titles[project.Key] = project.Title
+	}
+
+	return titles
 }
 
 // projectTitle picks a project's display title.
@@ -524,7 +509,7 @@ func orderTickets(tickets map[string]Ticket) []string {
 
 // addMissingTickets adds the filter's tickets that no commit in the range
 // carries to the tickets index, and lists their keys, oldest first, as the
-// missing tickets. rangeKeys holds every commit's keys from before any parser
+// missing tickets. rangeKeys holds every commit's keys from before any routing rule
 // skipped a commit, so a ticket whose commits were all skipped is not missing:
 // its work is in the range, the config just hides it.
 func (m *ReleaseNotes) addMissingTickets(

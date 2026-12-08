@@ -19,14 +19,13 @@ const testConfig = `groups:
   - name: Features
   - name: Fixes
   - name: Chore
-git:
-  commit_parsers:
-    - subject: /^feat/i
-      actions: [{add_group: Features}]
-    - subject: /^fix/i
-      actions: [{add_group: Fixes}]
-    - subject: /^chore/i
-      actions: [{add_group: Chore}]
+routing:
+  - subject: /^feat/i
+    actions: [{add_group: Features}]
+  - subject: /^fix/i
+    actions: [{add_group: Fixes}]
+  - subject: /^chore/i
+    actions: [{add_group: Chore}]
 `
 
 // isolateEnv keeps the developer's own shipnotes and git settings out of a
@@ -165,12 +164,12 @@ func TestRunEndToEndJSON(t *testing.T) {
 	}
 }
 
-// A prepended flag parser runs first and drops the chore commit.
-func TestRunEndToEndPrependedParserSkips(t *testing.T) {
+// A prepended flag rule runs first and drops the chore commit.
+func TestRunEndToEndPrependedRuleSkips(t *testing.T) {
 	repoDir := releaseRepo(t)
 
 	notes := runJSON(t, repoDir,
-		`--git.commit_parsers^=[{"subject":"/^chore/i","actions":["skip","break"]}]`)
+		`--routing^=[{"subject":"/^chore/i","actions":["skip","break"]}]`)
 
 	if want := []string{"feat: a", "fix: b"}; !slices.Equal(notes.topics(), want) {
 		t.Errorf("commits = %v, want %v", notes.topics(), want)
@@ -277,12 +276,12 @@ func pullRequestRepo(t *testing.T) (repoDir string) {
 	return repoDir
 }
 
-// With github.replace_pr_links on, a "(#1)" whose pull request exists becomes
+// With the github_markdown_links preprocessor on, a "(#1)" whose pull request exists becomes
 // a Markdown link in the notes.
 func TestRunEndToEndReplacesPullRequestLinks(t *testing.T) {
 	repoDir := pullRequestRepo(t)
 
-	notes := runJSON(t, repoDir, "--github.repo=acme/widgets", "--github.replace_pr_links=true")
+	notes := runJSON(t, repoDir, "--github.repo=acme/widgets", githubLinksOn)
 
 	want := "feat: d [(#1)](https://github.com/acme/widgets/pull/1)"
 	if !slices.Contains(notes.topics(), want) {
@@ -290,16 +289,17 @@ func TestRunEndToEndReplacesPullRequestLinks(t *testing.T) {
 	}
 }
 
-// A replace setting needs a github.com repository: on another host it stops
-// the run, while with the settings off the same repository only warns.
-func TestRunReplaceLinksNeedsGitHub(t *testing.T) {
+// githubLinksOn turns the github_markdown_links preprocessor on for one run.
+const githubLinksOn = `--preprocessors=["github_markdown_links"]`
+
+// GitHub links need a github.com repository: on another host they stop the
+// run, while with the preprocessor off the same repository only warns.
+func TestRunGithubLinksNeedGitHub(t *testing.T) {
 	repoDir := releaseRepo(t)
 	gitlab := "--github.repo=https://gitlab.com/acme/widgets"
 
-	for _, flag := range []string{"--github.replace_pr_links=true", "--github.replace_hash_links=true"} {
-		if code := Run([]string{"--repo-dir", repoDir, gitlab, flag}, "test"); code == 0 {
-			t.Errorf("%s on gitlab.com: exit code = 0, want a failure", flag)
-		}
+	if code := Run([]string{"--repo-dir", repoDir, gitlab, githubLinksOn}, "test"); code == 0 {
+		t.Error("github_markdown_links on gitlab.com: exit code = 0, want a failure")
 	}
 
 	if _, err := os.Stat(filepath.Join(repoDir, "SHIPNOTES.md")); err == nil {
@@ -307,29 +307,29 @@ func TestRunReplaceLinksNeedsGitHub(t *testing.T) {
 	}
 
 	if code := Run([]string{"--repo-dir", repoDir, gitlab}, "test"); code != 0 {
-		t.Errorf("gitlab.com with the replace settings off: exit code = %d, want 0", code)
+		t.Errorf("gitlab.com with the preprocessor off: exit code = %d, want 0", code)
 	}
 }
 
-// With no github.repo and a remote that is not a GitHub URL, a replace setting
-// stops the run.
-func TestRunReplaceLinksWithoutAnyRepository(t *testing.T) {
+// With no github.repo and a remote that is not a GitHub URL, GitHub links stop
+// the run.
+func TestRunGithubLinksWithoutAnyRepository(t *testing.T) {
 	repoDir := releaseRepo(t)
 
-	if code := Run([]string{"--repo-dir", repoDir, "--github.replace_hash_links=true"}, "test"); code == 0 {
+	if code := Run([]string{"--repo-dir", repoDir, githubLinksOn}, "test"); code == 0 {
 		t.Error("exit code = 0, want a failure when no GitHub repository is found")
 	}
 }
 
 // When the pull requests cannot be read, the run fails rather than writing
 // notes without links.
-func TestRunReplaceLinksUnreachableRemote(t *testing.T) {
+func TestRunGithubLinksUnreachableRemote(t *testing.T) {
 	repoDir := pullRequestRepo(t)
 	missing := filepath.Join(t.TempDir(), "no-such-repo")
 	gitRun(t, repoDir, "config", "--unset-all", "url."+filepath.Join(filepath.Dir(repoDir), "remote.git")+".insteadOf")
 	gitRun(t, repoDir, "config", "url."+missing+".insteadOf", "https://github.com/acme/widgets")
 
-	args := []string{"--repo-dir", repoDir, "--github.repo=acme/widgets", "--github.replace_pr_links=true"}
+	args := []string{"--repo-dir", repoDir, "--github.repo=acme/widgets", githubLinksOn}
 	if code := Run(args, "test"); code == 0 {
 		t.Fatal("exit code = 0, want a failure")
 	}

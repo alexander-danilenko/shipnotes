@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/alexander-danilenko/shipnotes/internal/domain/routing/conditions"
 )
 
 // DefaultCommitSubjectRegex is the ticket-key pattern used when the config sets
@@ -15,12 +17,14 @@ const DefaultCommitSubjectRegex = "/^[a-z]+-[0-9]+/i"
 // .shipnotes.local.yml. Its yaml tags are the config keys a user writes, so do
 // not rename them: they are the file format.
 type Config struct {
-	EnvFiles []string `yaml:"env_files"`
-	Groups   []Group  `yaml:"groups"`
-	Jira     Jira     `yaml:"jira"`
-	Git      Git      `yaml:"git"`
-	Github   Github   `yaml:"github"`
-	Markdown Markdown `yaml:"markdown"`
+	EnvFiles      []string       `yaml:"env_files"`
+	Groups        []Group        `yaml:"groups"`
+	Routing       []Rule         `yaml:"routing"`
+	Preprocessors []Preprocessor `yaml:"preprocessors"`
+	Jira          Jira           `yaml:"jira"`
+	Git           Git            `yaml:"git"`
+	Github        Github         `yaml:"github"`
+	Markdown      Markdown       `yaml:"markdown"`
 }
 
 // Markdown holds how the Markdown output is written.
@@ -39,9 +43,6 @@ type Group struct {
 
 // Jira holds the Jira connection and how commits are tied to tickets. Nothing in
 // it is used unless Enabled is true.
-//
-// ReplaceTicketLink rewrites each commit's topic and body so that the ticket
-// keys the commit regexes found become Markdown links to the tickets.
 type Jira struct {
 	Enabled            bool      `yaml:"enabled"`
 	BaseURL            string    `yaml:"base_url"`
@@ -51,13 +52,12 @@ type Jira struct {
 	CommitBodyRegex    string    `yaml:"commit_body_regex"`
 	Projects           []Project `yaml:"projects"`
 	Filter             Filter    `yaml:"filter"`
-	ReplaceTicketLink  bool      `yaml:"replace_ticket_link"`
 }
 
 // Filter limits the release to the tickets a JQL query returns. It runs when JQL
 // is non-empty; there is no separate on/off switch. Tickets outside the result
-// stay in the notes, marked as not matching; a ticket_filter_mismatch parser
-// routes their commits.
+// stay in the notes, marked as not matching; a `ticket_filter_match: false`
+// routing rule routes their commits.
 type Filter struct {
 	JQL string `yaml:"jql"`
 }
@@ -81,77 +81,157 @@ func (p *Project) UnmarshalYAML(node *yaml.Node) error {
 	return nil
 }
 
-// Git holds where the release range starts and how its commits are classified.
+// Git holds where the release range starts and which ref holds shipped work.
 type Git struct {
-	Remote        string   `yaml:"remote"`
-	LastRef       string   `yaml:"last_ref"`
-	ShippedRef    string   `yaml:"shipped_ref"`
-	CommitParsers []Parser `yaml:"commit_parsers"`
+	Remote     string `yaml:"remote"`
+	LastRef    string `yaml:"last_ref"`
+	ShippedRef string `yaml:"shipped_ref"`
 }
 
 // Github holds the repository used for commit and pull-request links: a URL,
 // an SSH remote, or the `org/repo` shorthand. Empty means "infer from the remote".
-//
-// ReplacePullRequestLinks and ReplaceHashLinks rewrite each commit's topic and
-// body so that "(#123)" and short commit hashes become Markdown links, but only
-// for pull requests and commits that exist on GitHub. Both need a GitHub
-// repository.
 type Github struct {
-	Repo                    string `yaml:"repo"`
-	ReplacePullRequestLinks bool   `yaml:"replace_pr_links"`
-	ReplaceHashLinks        bool   `yaml:"replace_hash_links"`
+	Repo string `yaml:"repo"`
 }
 
-// Parser is one commit parser: conditions that must all match a commit, and the
-// actions to apply when they do. Parsers run in config order.
-type Parser struct {
-	Subject              Patterns `yaml:"subject"`
-	SubjectNot           Patterns `yaml:"subject_not"`
-	Body                 Patterns `yaml:"body"`
-	BodyNot              Patterns `yaml:"body_not"`
-	TicketStatusLabel    Patterns `yaml:"ticket_status_label"`
-	TicketStatusLabelNot Patterns `yaml:"ticket_status_label_not"`
-	TicketTitle          Patterns `yaml:"ticket_title"`
-	TicketTitleNot       Patterns `yaml:"ticket_title_not"`
-	AlreadyShipped       *bool    `yaml:"already_shipped"` // nil: no condition; false: only commits not yet shipped
-	// nil: no condition; true: the commit carries a ticket outside jira.filter.jql.
-	TicketFilterMismatch *bool    `yaml:"ticket_filter_mismatch"`
-	Actions              []Action `yaml:"actions"`
+// Preprocessor names one step that rewrites the commit text after routing and
+// before the output is built. Listing a name turns the step on.
+type Preprocessor string
+
+// The preprocessors.
+const (
+	// PreprocessorGithubLinks turns "(#123)" and short commit hashes into
+	// Markdown links, for pull requests and commits that exist on GitHub.
+	PreprocessorGithubLinks Preprocessor = "github_markdown_links"
+	// PreprocessorJiraLinks turns a commit's own ticket keys into Markdown
+	// links to the tickets.
+	PreprocessorJiraLinks Preprocessor = "jira_markdown_links"
+)
+
+// The combinator keys of a routing condition. Every other condition key is a
+// leaf condition from the routing conditions registry.
+const (
+	CombinatorAnd = "and"
+	CombinatorOr  = "or"
+	CombinatorNot = "not"
+)
+
+// keyActions is the one key of a routing rule that is not a condition.
+const keyActions = "actions"
+
+// Rule is one routing rule: conditions that must all hold, and the actions to
+// apply when they do. Rules run in config order. In YAML it is one map: the
+// `actions` key, and any number of condition keys.
+type Rule struct {
+	When    Conditions
+	Actions []Action
 }
 
-// Patterns is a list of `/pattern/flags` regex literals. YAML may give a single
-// string or a list of strings; both decode to a list.
-type Patterns []string
+// Conditions is one YAML map of condition keys. Every condition in it must
+// hold; an empty map holds for every commit.
+type Conditions []Condition
 
-// UnmarshalYAML accepts either one string or a list of strings.
-func (p *Patterns) UnmarshalYAML(node *yaml.Node) error {
-	if node.Kind == yaml.ScalarNode {
-		*p = Patterns{node.Value}
+// Condition is one key of a condition map. Key is a combinator (and, or, not)
+// or a registered condition key. A combinator holds its nested maps in Groups:
+// one per list item for and/or, exactly one for not. A leaf holds its value in
+// Regex or Bool, matching its registered value kind.
+type Condition struct {
+	Key    string
+	Regex  string
+	Bool   bool
+	Groups []Conditions
+}
 
+// UnmarshalYAML reads a rule map. It only builds values: every shape problem
+// (an unknown key, a list where one regex belongs, an empty `or`) is reported
+// by checkKeys, which knows the key's full path.
+func (r *Rule) UnmarshalYAML(node *yaml.Node) error {
+	if node.Kind != yaml.MappingNode {
 		return nil
 	}
 
-	var list []string
-	if err := node.Decode(&list); err != nil {
-		return err
-	}
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		key, value := node.Content[i].Value, node.Content[i+1]
 
-	*p = list
+		if key == keyActions {
+			if err := value.Decode(&r.Actions); err != nil {
+				return err
+			}
+
+			continue
+		}
+
+		r.When = append(r.When, conditionFrom(key, value)...)
+	}
 
 	return nil
 }
 
-// ActionKind names what a parser action does.
+// conditionsFrom reads one condition map, skipping what is not one.
+func conditionsFrom(node *yaml.Node) Conditions {
+	var all Conditions
+
+	if node.Kind != yaml.MappingNode {
+		return all
+	}
+
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		all = append(all, conditionFrom(node.Content[i].Value, node.Content[i+1])...)
+	}
+
+	return all
+}
+
+// conditionFrom reads one condition key and its value. It returns no
+// condition for a key or value checkKeys reports.
+func conditionFrom(key string, value *yaml.Node) []Condition {
+	condition := Condition{Key: key}
+
+	switch key {
+	case CombinatorAnd, CombinatorOr:
+		if value.Kind != yaml.SequenceNode {
+			return nil
+		}
+
+		for _, item := range value.Content {
+			condition.Groups = append(condition.Groups, conditionsFrom(item))
+		}
+
+		return []Condition{condition}
+	case CombinatorNot:
+		condition.Groups = []Conditions{conditionsFrom(value)}
+
+		return []Condition{condition}
+	}
+
+	definition, ok := conditions.Lookup(key)
+	if !ok || value.Kind != yaml.ScalarNode {
+		return nil
+	}
+
+	switch definition.Value {
+	case conditions.Regex:
+		condition.Regex = value.Value
+	case conditions.Bool:
+		if value.Decode(&condition.Bool) != nil {
+			return nil
+		}
+	}
+
+	return []Condition{condition}
+}
+
+// ActionKind names what a routing action does.
 type ActionKind string
 
-// The parser actions. AddGroup carries a group name; Skip and Break are bare words.
+// The routing actions. AddGroup carries a group name; Skip and Break are bare words.
 const (
 	ActionAddGroup ActionKind = "add_group"
 	ActionSkip     ActionKind = "skip"
 	ActionBreak    ActionKind = "break"
 )
 
-// Action is one parser action. In YAML it is either a bare word (`skip`,
+// Action is one routing action. In YAML it is either a bare word (`skip`,
 // `break`) or a one-entry map (`add_group: Fixes`).
 type Action struct {
 	Kind  ActionKind

@@ -28,10 +28,10 @@ func TestLoadFiles_LocalScalarOverridesKeyByKey(t *testing.T) {
 
 func TestLoadFiles_LocalArrayReplacesWhole(t *testing.T) {
 	dir := writeFiles(t, map[string]string{
-		".shipnotes.yml": "git:\n  remote: origin\n  commit_parsers:\n" +
-			"    - subject: /^feat/\n      actions: [{add_group: Features}]\n" +
-			"    - subject: /^fix/\n      actions: [{add_group: Fixes}]\n",
-		".shipnotes.local.yml": "git:\n  commit_parsers:\n    - subject: /^chore/\n      actions: [skip]\n",
+		".shipnotes.yml": "git:\n  remote: origin\nrouting:\n" +
+			"  - subject: /^feat/\n    actions: [{add_group: Features}]\n" +
+			"  - subject: /^fix/\n    actions: [{add_group: Fixes}]\n",
+		".shipnotes.local.yml": "routing:\n  - subject: /^chore/\n    actions: [skip]\n",
 	})
 
 	files, err := LoadFiles(dir)
@@ -39,12 +39,13 @@ func TestLoadFiles_LocalArrayReplacesWhole(t *testing.T) {
 		t.Fatalf("LoadFiles: %v", err)
 	}
 
-	want := Git{
-		Remote:        "origin",
-		CommitParsers: []Parser{{Subject: Patterns{"/^chore/"}, Actions: []Action{{Kind: ActionSkip}}}},
+	want := []Rule{{When: Conditions{{Key: "subject", Regex: "/^chore/"}}, Actions: []Action{{Kind: ActionSkip}}}}
+	if !reflect.DeepEqual(files.Config.Routing, want) {
+		t.Errorf("routing = %+v, want %+v", files.Config.Routing, want)
 	}
-	if !reflect.DeepEqual(files.Config.Git, want) {
-		t.Errorf("git = %+v, want %+v", files.Config.Git, want)
+
+	if files.Config.Git.Remote != "origin" {
+		t.Errorf("git.remote = %q, want origin from the main file", files.Config.Git.Remote)
 	}
 }
 

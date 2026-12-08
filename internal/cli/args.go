@@ -63,7 +63,7 @@ func registerFlags(fs *flag.FlagSet, opts *options) {
 const usageText = `shipnotes — generate release notes from git history.
 
 It reads the commits from <ref> (exclusive) up to HEAD, sorts them into groups
-with the commit parsers in .shipnotes.yml, optionally looks their tickets up in
+with the routing rules in .shipnotes.yml, optionally looks their tickets up in
 Jira, and writes the notes as Markdown or JSON.
 
 Usage:
@@ -116,7 +116,7 @@ Configuration:
 
   A scalar key takes the text as is. A list key takes a JSON array: "=" replaces
   the list, "+=" appends to it and "^=" prepends to it, for example
-    --git.commit_parsers^='[{"subject":"/^chore/i","actions":["skip","break"]}]'
+    --routing^='[{"subject":"/^chore/i","actions":["skip","break"]}]'
   The environment form of "+=" and "^=" is a __APPEND or __PREPEND suffix.
 
 Examples:

@@ -10,7 +10,8 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/alexander-danilenko/shipnotes/internal/domain/parser"
+	"github.com/alexander-danilenko/shipnotes/internal/domain/routing"
+	"github.com/alexander-danilenko/shipnotes/internal/domain/routing/conditions"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/markdown"
 )
 
@@ -37,7 +38,7 @@ func (g Gate) String() string {
 }
 
 // Problem is one thing wrong with the config. Path is the dotted key path,
-// such as `git.commit_parsers[3].subject`. Source says where the value came
+// such as `routing[3].subject`. Source says where the value came
 // from: a config file (with Line set), `env SHIPNOTES_…`, or `flag --…`.
 type Problem struct {
 	Gate    Gate
@@ -161,6 +162,7 @@ func (c *checker) run() Config {
 
 	c.patterns(config)
 	c.actions(config)
+	c.preprocessors(config)
 	c.markdownTemplate(config.Markdown.Template)
 
 	if c.gate == GateOverrides {
@@ -219,32 +221,12 @@ func (c *checker) sourceOf(path string) (source string, line int, ok bool) {
 // is rejected too: it matches every commit, which is never what a condition
 // means.
 func (c *checker) patterns(config Config) {
-	for i, p := range config.Git.CommitParsers {
-		conditions := []struct {
-			key  string
-			list Patterns
-		}{
-			{"subject", p.Subject},
-			{"subject_not", p.SubjectNot},
-			{"body", p.Body},
-			{"body_not", p.BodyNot},
-			{"ticket_status_label", p.TicketStatusLabel},
-			{"ticket_status_label_not", p.TicketStatusLabelNot},
-			{"ticket_title", p.TicketTitle},
-			{"ticket_title_not", p.TicketTitleNot},
-		}
-
-		for _, condition := range conditions {
-			path := fmt.Sprintf("git.commit_parsers[%d].%s", i, condition.key)
-
-			for j, literal := range condition.list {
-				if len(condition.list) > 1 {
-					c.pattern(fmt.Sprintf("%s[%d]", path, j), literal)
-				} else {
-					c.pattern(path, literal)
-				}
+	for i, rule := range config.Routing {
+		walkConditions(fmt.Sprintf("routing[%d]", i), rule.When, func(path string, condition Condition) {
+			if definition, ok := conditions.Lookup(condition.Key); ok && definition.Value == conditions.Regex {
+				c.pattern(path, condition.Regex)
 			}
-		}
+		})
 	}
 
 	if literal := config.Jira.CommitSubjectRegex; literal != "" {
@@ -256,9 +238,30 @@ func (c *checker) patterns(config Config) {
 	}
 }
 
+// walkConditions calls visit with the path of every leaf condition in a
+// condition map, however deeply it sits inside and, or and not.
+func walkConditions(path string, all Conditions, visit func(path string, condition Condition)) {
+	for _, condition := range all {
+		conditionPath := path + "." + condition.Key
+
+		switch condition.Key {
+		case CombinatorAnd, CombinatorOr:
+			for i, group := range condition.Groups {
+				walkConditions(fmt.Sprintf("%s[%d]", conditionPath, i), group, visit)
+			}
+		case CombinatorNot:
+			for _, group := range condition.Groups {
+				walkConditions(conditionPath, group, visit)
+			}
+		default:
+			visit(conditionPath, condition)
+		}
+	}
+}
+
 // pattern checks one regex literal.
 func (c *checker) pattern(path, literal string) {
-	if _, err := parser.ParseRegex(literal); err != nil {
+	if _, err := routing.ParseRegex(literal); err != nil {
 		c.add(path, err.Error())
 
 		return
@@ -300,17 +303,17 @@ func (c *checker) markdownTemplate(text string) {
 	}
 }
 
-// actions checks that every parser does something. The action words themselves
-// are checked when the YAML is decoded.
+// actions checks that every routing rule does something. The action words
+// themselves are checked when the YAML is decoded.
 func (c *checker) actions(config Config) {
-	for i, p := range config.Git.CommitParsers {
-		path := fmt.Sprintf("git.commit_parsers[%d].actions", i)
+	for i, rule := range config.Routing {
+		path := fmt.Sprintf("routing[%d].actions", i)
 
-		if len(p.Actions) == 0 {
-			c.add(path, "a parser needs at least one action", fmt.Sprintf("git.commit_parsers[%d]", i))
+		if len(rule.Actions) == 0 {
+			c.add(path, "a routing rule needs at least one action", fmt.Sprintf("routing[%d]", i))
 		}
 
-		for j, action := range p.Actions {
+		for j, action := range rule.Actions {
 			if action.Kind == ActionAddGroup && action.Group == "" {
 				c.add(fmt.Sprintf("%s[%d]", path, j), "add_group needs a group name")
 			}
@@ -324,19 +327,7 @@ func (c *checker) required(config Config) {
 	jira := config.Jira
 
 	if !jira.Enabled {
-		for i, p := range config.Git.CommitParsers {
-			c.needsJira(fmt.Sprintf("git.commit_parsers[%d].ticket_status_label", i), p.TicketStatusLabel)
-			c.needsJira(fmt.Sprintf("git.commit_parsers[%d].ticket_status_label_not", i), p.TicketStatusLabelNot)
-			c.needsJira(fmt.Sprintf("git.commit_parsers[%d].ticket_title", i), p.TicketTitle)
-			c.needsJira(fmt.Sprintf("git.commit_parsers[%d].ticket_title_not", i), p.TicketTitleNot)
-
-			c.needsJiraIf(fmt.Sprintf("git.commit_parsers[%d].ticket_filter_mismatch", i), p.TicketFilterMismatch != nil)
-		}
-
-		if jira.ReplaceTicketLink {
-			c.add("jira.replace_ticket_link", "ticket links need Jira; set jira.enabled to true or turn it off",
-				"jira.enabled")
-		}
+		c.jiraOff(config)
 
 		return
 	}
@@ -362,16 +353,33 @@ func (c *checker) required(config Config) {
 	}
 }
 
-// needsJira reports a ticket condition used while Jira is off (R15).
-func (c *checker) needsJira(path string, list Patterns) {
-	c.needsJiraIf(path, len(list) > 0)
+// jiraOff reports what needs Jira while it is off: the ticket conditions and
+// the jira_markdown_links preprocessor.
+func (c *checker) jiraOff(config Config) {
+	for i, rule := range config.Routing {
+		walkConditions(fmt.Sprintf("routing[%d]", i), rule.When, func(path string, condition Condition) {
+			if definition, ok := conditions.Lookup(condition.Key); ok && definition.NeedsJira {
+				c.add(path, "ticket conditions need Jira; set jira.enabled to true or remove the condition",
+					"jira.enabled")
+			}
+		})
+	}
+
+	for i, preprocessor := range config.Preprocessors {
+		if preprocessor == PreprocessorJiraLinks {
+			c.add(fmt.Sprintf("preprocessors[%d]", i),
+				"jira_markdown_links needs Jira; set jira.enabled to true or remove it", "jira.enabled")
+		}
+	}
 }
 
-// needsJiraIf reports the ticket condition at path when it is set while Jira
-// is off.
-func (c *checker) needsJiraIf(path string, set bool) {
-	if set {
-		c.add(path, "ticket conditions need Jira; set jira.enabled to true or remove the condition", "jira.enabled")
+// preprocessors checks that every listed preprocessor exists.
+func (c *checker) preprocessors(config Config) {
+	for i, preprocessor := range config.Preprocessors {
+		if preprocessor != PreprocessorGithubLinks && preprocessor != PreprocessorJiraLinks {
+			c.add(fmt.Sprintf("preprocessors[%d]", i), fmt.Sprintf(
+				"unknown preprocessor %q (want %s or %s)", preprocessor, PreprocessorGithubLinks, PreprocessorJiraLinks))
+		}
 	}
 }
 
@@ -404,7 +412,7 @@ func (s sources) owners() map[*yaml.Node]*Document {
 	return owners
 }
 
-// nodeAt returns the node at a key path such as `git.commit_parsers[3].subject`,
+// nodeAt returns the node at a key path such as `routing[3].or[0].subject`,
 // or nil when the path is not in the tree. Each part may end in one [index].
 func nodeAt(node *yaml.Node, path string) *yaml.Node {
 	for part := range strings.SplitSeq(path, ".") {

@@ -3,13 +3,12 @@ package notes_test
 import (
 	"context"
 	"errors"
-	"regexp"
 	"slices"
 	"testing"
 
 	"github.com/alexander-danilenko/shipnotes/internal/domain/commit"
 	"github.com/alexander-danilenko/shipnotes/internal/domain/notes"
-	"github.com/alexander-danilenko/shipnotes/internal/domain/parser"
+	"github.com/alexander-danilenko/shipnotes/internal/domain/routing"
 )
 
 const repoURL = "https://github.com/acme/widgets"
@@ -45,12 +44,8 @@ func (f *fakeIndex) Commits(_ context.Context, shortHashes []string) (map[string
 	return found, f.err
 }
 
-func linkSettings(pullRequests, hashes bool) notes.Settings {
-	return notes.Settings{
-		Coordinates:             notes.Coordinates{GithubBaseURL: repoURL},
-		ReplacePullRequestLinks: pullRequests,
-		ReplaceHashLinks:        hashes,
-	}
+func linkSettings(githubLinks bool) notes.Settings {
+	return notes.Settings{Coordinates: notes.Coordinates{GithubBaseURL: repoURL}, GithubLinks: githubLinks}
 }
 
 func buildWithIndex(
@@ -71,7 +66,7 @@ const fullHash = "abc1234def5678901234567890abcdef12345678"
 func TestReplacesExistingPullRequestReferencesOnly(t *testing.T) {
 	index := &fakeIndex{pullRequests: map[int]bool{1234: true}}
 
-	model := buildWithIndex(t, index, linkSettings(true, false), mkCommit("a1", "fix: login timeout (#1234) (#12)"))
+	model := buildWithIndex(t, index, linkSettings(true), mkCommit("a1", "fix: login timeout (#1234) (#12)"))
 
 	want := "fix: login timeout [(#1234)](" + repoURL + "/pull/1234) (#12)"
 	assertEqual(t, "topic", model.Commits["a1"].Topic, want)
@@ -87,7 +82,7 @@ func TestReplacesHashesThatExistOnTheRemoteOnly(t *testing.T) {
 	c := mkCommit("a1", `Revert "feat: x"`)
 	c.Message = c.Topic + "\n\nThis reverts commit abc1234. Not a hash: deadbeef."
 
-	model := buildWithIndex(t, index, linkSettings(false, true), c)
+	model := buildWithIndex(t, index, linkSettings(true), c)
 
 	want := c.Topic + "\n\nThis reverts commit [abc1234](" + repoURL + "/commit/" + fullHash + "). Not a hash: deadbeef."
 	assertEqual(t, "body", model.Commits["a1"].Body, want)
@@ -99,7 +94,7 @@ func TestFullHashKeepsItsWrittenText(t *testing.T) {
 	c := mkCommit("a1", "fix: y")
 	c.Message = "fix: y\n\n(cherry picked from commit " + fullHash + ")"
 
-	model := buildWithIndex(t, index, linkSettings(false, true), c)
+	model := buildWithIndex(t, index, linkSettings(true), c)
 
 	want := "fix: y\n\n(cherry picked from commit [" + fullHash + "](" + repoURL + "/commit/" + fullHash + "))"
 	assertEqual(t, "body", model.Commits["a1"].Body, want)
@@ -110,7 +105,7 @@ func TestLeavesURLsAndExistingLinksAlone(t *testing.T) {
 	c := mkCommit("a1", "docs: links")
 	c.Message = "docs: links\n\nSee https://github.com/acme/widgets/commit/abc1234 and [(#7)](https://x.test/7)."
 
-	model := buildWithIndex(t, index, linkSettings(true, true), c)
+	model := buildWithIndex(t, index, linkSettings(true), c)
 
 	assertEqual(t, "body", model.Commits["a1"].Body, c.Message)
 }
@@ -119,39 +114,38 @@ func TestPullRequestLinkIsNotRelinkedAsAHash(t *testing.T) {
 	// A seven-digit pull-request number is also a valid short hash.
 	index := &fakeIndex{pullRequests: map[int]bool{1234567: true}, commits: map[string]string{"1234567": fullHash}}
 
-	model := buildWithIndex(t, index, linkSettings(true, true), mkCommit("a1", "feat: z (#1234567)"))
+	model := buildWithIndex(t, index, linkSettings(true), mkCommit("a1", "feat: z (#1234567)"))
 
 	assertEqual(t, "topic", model.Commits["a1"].Topic, "feat: z [(#1234567)]("+repoURL+"/pull/1234567)")
 }
 
-func TestParsersMatchTheOriginalText(t *testing.T) {
+// Covers the preprocessors-run-after-routing example.
+func TestRoutingMatchesTheOriginalText(t *testing.T) {
 	index := &fakeIndex{pullRequests: map[int]bool{1234: true}}
-	settings := linkSettings(true, false)
+	settings := linkSettings(true)
 	settings.Groups = []string{"Merged PRs"}
-	settings.Rules = []parser.Rule{{
-		Subject: []*regexp.Regexp{mustRegex(t, `/\(#\d+\)$/`)},
-		Actions: []parser.Action{{Kind: parser.AddGroup, Group: "Merged PRs"}},
-	}}
+	settings.Rules = []routing.Rule{{When: when(t, "subject", `/\(#\d+\)$/`), Actions: addTo("Merged PRs")}}
 
 	model := buildWithIndex(t, index, settings, mkCommit("a1", "feat: w (#1234)"))
 
 	assertEqual(t, "groups", model.Commits["a1"].Groups, []string{"Merged PRs"})
+	assertEqual(t, "topic", model.Commits["a1"].Topic, "feat: w [(#1234)]("+repoURL+"/pull/1234)")
 }
 
 func TestIndexIsAskedOnceForTheWholeRange(t *testing.T) {
 	index := &fakeIndex{pullRequests: map[int]bool{1: true, 2: true}}
 
-	buildWithIndex(t, index, linkSettings(true, true),
+	buildWithIndex(t, index, linkSettings(true),
 		mkCommit("a1", "feat: a (#1)"), mkCommit("b2", "feat: b (#2)"))
 
 	assertEqual(t, "pull request calls", index.pullRequestCalls, 1)
 	assertEqual(t, "hash calls", len(index.askedHashes), 0) // no hash-like words in the range
 }
 
-func TestNoIndexCallsWhenFlagsAreOff(t *testing.T) {
+func TestNoIndexCallsWhenGithubLinksAreOff(t *testing.T) {
 	index := &fakeIndex{pullRequests: map[int]bool{1: true}, commits: map[string]string{"abc1234": fullHash}}
 
-	model := buildWithIndex(t, index, linkSettings(false, false), mkCommit("a1", "feat: a (#1) abc1234"))
+	model := buildWithIndex(t, index, linkSettings(false), mkCommit("a1", "feat: a (#1) abc1234"))
 
 	assertEqual(t, "topic", model.Commits["a1"].Topic, "feat: a (#1) abc1234")
 	assertEqual(t, "calls", index.pullRequestCalls+len(index.askedHashes), 0)
@@ -159,8 +153,8 @@ func TestNoIndexCallsWhenFlagsAreOff(t *testing.T) {
 
 func TestSkippedCommitsAreNotLookedUp(t *testing.T) {
 	index := &fakeIndex{}
-	settings := linkSettings(false, true)
-	settings.Rules = []parser.Rule{skipRule(t, "/^chore/")}
+	settings := linkSettings(true)
+	settings.Rules = []routing.Rule{skipRule(t, "/^chore/")}
 
 	buildWithIndex(t, index, settings, mkCommit("a1", "chore: bump abc1234"), mkCommit("b2", "feat: x cafe1234"))
 
@@ -172,7 +166,7 @@ func TestSkippedCommitsAreNotLookedUp(t *testing.T) {
 func TestIndexErrorIsReturned(t *testing.T) {
 	index := &fakeIndex{err: errors.New("ls-remote failed")}
 
-	_, err := notes.NewBuilder(nil, index, &warnRecorder{}, linkSettings(true, false)).
+	_, err := notes.NewBuilder(nil, index, &warnRecorder{}, linkSettings(true)).
 		Build(context.Background(), []commit.Commit{mkCommit("a1", "feat: a (#1)")}, nil)
 	if err == nil || err.Error() != "ls-remote failed" {
 		t.Errorf("err = %v, want the index error", err)

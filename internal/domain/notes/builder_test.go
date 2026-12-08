@@ -14,7 +14,8 @@ import (
 	"github.com/alexander-danilenko/shipnotes/internal/domain/commit"
 	"github.com/alexander-danilenko/shipnotes/internal/domain/issue"
 	"github.com/alexander-danilenko/shipnotes/internal/domain/notes"
-	"github.com/alexander-danilenko/shipnotes/internal/domain/parser"
+	"github.com/alexander-danilenko/shipnotes/internal/domain/routing"
+	"github.com/alexander-danilenko/shipnotes/internal/domain/routing/conditions"
 )
 
 // fakeProvider answers like Jira: it returns the known issues among the keys
@@ -54,7 +55,7 @@ var jiraKeys = regexp.MustCompile(`(?i)^[a-z]+-[0-9]+`)
 func mustRegex(t *testing.T, literal string) *regexp.Regexp {
 	t.Helper()
 
-	re, err := parser.ParseRegex(literal)
+	re, err := routing.ParseRegex(literal)
 	if err != nil {
 		t.Fatalf("ParseRegex(%q): %v", literal, err)
 	}
@@ -62,23 +63,45 @@ func mustRegex(t *testing.T, literal string) *regexp.Regexp {
 	return re
 }
 
-// rule builds a parser that adds group when the subject matches literal.
-func rule(t *testing.T, literal, group string) parser.Rule {
+// when builds the registered condition key with a regex literal or a bool.
+//
+//nolint:ireturn // reason: each registry entry builds its own concrete condition type.
+func when(t *testing.T, key string, value any) routing.Condition {
 	t.Helper()
 
-	return parser.Rule{
-		Subject: []*regexp.Regexp{mustRegex(t, literal)},
-		Actions: []parser.Action{{Kind: parser.AddGroup, Group: group}},
+	definition, ok := conditions.Lookup(key)
+	if !ok {
+		t.Fatalf("no condition %q", key)
 	}
+
+	if literal, isRegex := value.(string); isRegex {
+		return definition.Regex(mustRegex(t, literal))
+	}
+
+	want, _ := value.(bool)
+
+	return definition.Bool(want)
 }
 
-// skipRule builds a parser that skips commits whose subject matches literal.
-func skipRule(t *testing.T, literal string) parser.Rule {
+// addTo is the action list that adds a commit to group.
+func addTo(group string) []routing.Action {
+	return []routing.Action{{Kind: routing.AddGroup, Group: group}}
+}
+
+// rule builds a routing rule that adds group when the subject matches literal.
+func rule(t *testing.T, literal, group string) routing.Rule {
 	t.Helper()
 
-	return parser.Rule{
-		Subject: []*regexp.Regexp{mustRegex(t, literal)},
-		Actions: []parser.Action{{Kind: parser.Skip}, {Kind: parser.Break}},
+	return routing.Rule{When: when(t, "subject", literal), Actions: addTo(group)}
+}
+
+// skipRule builds a routing rule that skips commits whose subject matches literal.
+func skipRule(t *testing.T, literal string) routing.Rule {
+	t.Helper()
+
+	return routing.Rule{
+		When:    when(t, "subject", literal),
+		Actions: []routing.Action{{Kind: routing.Skip}, {Kind: routing.Break}},
 	}
 }
 
@@ -131,7 +154,7 @@ func TestGroupsOrderIsConfigOrderThenAlphabetical(t *testing.T) {
 		mkCommit("a1", "zeta: x"), mkCommit("b2", "fix: y"), mkCommit("c3", "feat: z"), mkCommit("d4", "alpha: w"),
 	}
 	settings := notes.Settings{
-		Rules: []parser.Rule{
+		Rules: []routing.Rule{
 			rule(t, "/^zeta/", "Zeta"), rule(t, "/^fix/", "Fixes"), rule(t, "/^feat/", "Features"), rule(t, "/^alpha/", "Alpha"),
 		},
 		Groups: []string{"Features", "Fixes", "Docs"}, // Docs has no commits: left out
@@ -182,11 +205,11 @@ func TestTicketsOrderByCreationThenKey(t *testing.T) {
 		notes.Ticket{Key: "FE-77", Project: "FE", MatchFilter: true, Commits: []string{"d4"}})
 }
 
-// mismatchRule adds a commit carrying a ticket outside the filter to group.
-func mismatchRule(group string) parser.Rule {
-	mismatch := true
+// outsideRule adds a commit carrying a ticket outside the filter to group.
+func outsideRule(t *testing.T, group string) routing.Rule {
+	t.Helper()
 
-	return parser.Rule{TicketFilterMismatch: &mismatch, Actions: []parser.Action{{Kind: parser.AddGroup, Group: group}}}
+	return routing.Rule{When: when(t, "ticket_filter_match", false), Actions: addTo(group)}
 }
 
 // Covers AE1 and AE5.
@@ -196,7 +219,7 @@ func TestFilterKeepsOutsideTicketsAndFlagsThem(t *testing.T) {
 	settings := notes.Settings{
 		TicketSubject: jiraKeys,
 		TicketBody:    regexp.MustCompile(`FE-[0-9]+`),
-		Rules:         []parser.Rule{mismatchRule("Outside Release"), {Actions: []parser.Action{{Kind: parser.AddGroup, Group: "All"}}}},
+		Rules:         []routing.Rule{outsideRule(t, "Outside Release"), {Actions: addTo("All")}},
 	}
 
 	model := build(t, provider, settings, commits, []string{"FE-1"})
@@ -216,10 +239,9 @@ func TestFilterKeepsOutsideTicketsAndFlagsThem(t *testing.T) {
 func TestNoFilterEveryTicketMatches(t *testing.T) {
 	commits := []commit.Commit{mkCommit("a1", "FE-9: x"), mkCommit("b2", "no ticket")}
 	provider := &fakeProvider{issues: []issue.Issue{mkIssue("FE-9", "Done", day(1))}}
-	notMismatch := false
-	settings := notes.Settings{TicketSubject: jiraKeys, Rules: []parser.Rule{
-		mismatchRule("Outside"),
-		{TicketFilterMismatch: &notMismatch, Actions: []parser.Action{{Kind: parser.AddGroup, Group: "Release"}}},
+	settings := notes.Settings{TicketSubject: jiraKeys, Rules: []routing.Rule{
+		outsideRule(t, "Outside"),
+		{When: routing.Not{Of: when(t, "ticket_filter_match", false)}, Actions: addTo("Release")},
 	}}
 
 	model := build(t, provider, settings, commits, nil)
@@ -230,7 +252,7 @@ func TestNoFilterEveryTicketMatches(t *testing.T) {
 
 func TestFilterThatMatchedNothingPutsEveryTicketOutside(t *testing.T) {
 	commits := []commit.Commit{mkCommit("a1", "FE-1: x"), mkCommit("b2", "no ticket")}
-	settings := notes.Settings{TicketSubject: jiraKeys, Rules: []parser.Rule{mismatchRule("Outside")}}
+	settings := notes.Settings{TicketSubject: jiraKeys, Rules: []routing.Rule{outsideRule(t, "Outside")}}
 
 	model := build(t, &fakeProvider{}, settings, commits, []string{})
 
@@ -259,7 +281,7 @@ func TestMissingTickets(t *testing.T) {
 	t.Run("a missing ticket brings its project", func(t *testing.T) {
 		withBackend := &fakeProvider{issues: []issue.Issue{mkIssue("FE-1", "Done", day(1)), mkIssue("BE-2", "To Do", day(2))}}
 		grouping := settings
-		grouping.Rules = []parser.Rule{rule(t, "/^FE/", "Frontend")}
+		grouping.Rules = []routing.Rule{rule(t, "/^FE/", "Frontend")}
 
 		model := build(t, withBackend, grouping, []commit.Commit{mkCommit("a1", "FE-1: x")}, []string{"FE-1", "BE-2"})
 
@@ -284,7 +306,7 @@ func TestMissingTickets(t *testing.T) {
 
 	t.Run("a ticket whose only commit is skipped is not missing", func(t *testing.T) {
 		skipping := settings
-		skipping.Rules = []parser.Rule{skipRule(t, "/^FE-1/")}
+		skipping.Rules = []routing.Rule{skipRule(t, "/^FE-1/")}
 
 		model := build(t, provider, skipping, []commit.Commit{mkCommit("a1", "FE-1: x")}, []string{"FE-1"})
 
@@ -296,7 +318,7 @@ func TestMissingTickets(t *testing.T) {
 // Covers AE5.
 func TestJiraOffGroupsBySubjectOnly(t *testing.T) {
 	provider := &fakeProvider{err: errors.New("jira must not be called")}
-	settings := notes.Settings{Rules: []parser.Rule{rule(t, "/^feat/i", "Features")}}
+	settings := notes.Settings{Rules: []routing.Rule{rule(t, "/^feat/i", "Features")}}
 
 	model := build(t, provider, settings, []commit.Commit{mkCommit("a1", "feat: FE-1 thing")}, []string{"FE-1"})
 
@@ -316,7 +338,7 @@ func TestSkippedCommitAppearsNowhere(t *testing.T) {
 	provider := &fakeProvider{issues: []issue.Issue{mkIssue("FE-1", "Done", day(1)), mkIssue("FE-2", "Done", day(2))}}
 	settings := notes.Settings{
 		TicketSubject: jiraKeys,
-		Rules:         []parser.Rule{skipRule(t, "/merge/i"), rule(t, "/./", "All")},
+		Rules:         []routing.Rule{skipRule(t, "/merge/i"), rule(t, "/./", "All")},
 	}
 
 	model := build(t, provider, settings, commits, nil)
@@ -342,19 +364,18 @@ func TestBodyRegexLinksASecondTicket(t *testing.T) {
 	assertEqual(t, "tickets.FE-2.commits", model.Tickets["FE-2"].Commits, []string{"a1"})
 }
 
-func TestParsersSeeTicketStatusesAndAlreadyShipped(t *testing.T) {
+func TestRoutingSeesTicketStatusesAndAlreadyShipped(t *testing.T) {
 	shipped := mkCommit("b2", "FE-2: picked")
 	shipped.IsAlreadyShipped = true
-	yes := true
 	provider := &fakeProvider{issues: []issue.Issue{mkIssue("FE-1", "In Review", day(1)), mkIssue("FE-2", "Done", day(2))}}
 	settings := notes.Settings{
 		TicketSubject: jiraKeys,
-		Rules: []parser.Rule{
-			{AlreadyShipped: &yes, Actions: []parser.Action{{Kind: parser.AddGroup, Group: "Shipped"}, {Kind: parser.Break}}},
+		Rules: []routing.Rule{
 			{
-				TicketStatus: []*regexp.Regexp{mustRegex(t, "/^in review/i")},
-				Actions:      []parser.Action{{Kind: parser.AddGroup, Group: "Review"}},
+				When:    when(t, "already_shipped", true),
+				Actions: []routing.Action{{Kind: routing.AddGroup, Group: "Shipped"}, {Kind: routing.Break}},
 			},
+			{When: when(t, "ticket_status_label", "/^in review/i"), Actions: addTo("Review")},
 		},
 	}
 
@@ -363,21 +384,55 @@ func TestParsersSeeTicketStatusesAndAlreadyShipped(t *testing.T) {
 	assertEqual(t, "groups", groupCommits(model), map[string][]string{"Review": {"a1"}, "Shipped": {"b2"}})
 }
 
-func TestParsersSeeTicketTitles(t *testing.T) {
+func TestRoutingSeesTicketTitles(t *testing.T) {
 	hotfix := mkIssue("FE-1", "Done", day(1))
 	hotfix.Title = "Hotfix: login crash"
 	provider := &fakeProvider{issues: []issue.Issue{hotfix, mkIssue("FE-2", "Done", day(2))}}
 	settings := notes.Settings{
 		TicketSubject: jiraKeys,
-		Rules: []parser.Rule{{
-			TicketTitle: []*regexp.Regexp{mustRegex(t, "/^hotfix/i")},
-			Actions:     []parser.Action{{Kind: parser.AddGroup, Group: "Hotfixes"}},
-		}},
+		Rules:         []routing.Rule{{When: when(t, "ticket_title", "/^hotfix/i"), Actions: addTo("Hotfixes")}},
 	}
 
 	model := build(t, provider, settings, []commit.Commit{mkCommit("a1", "FE-1: x"), mkCommit("b2", "FE-2: y")}, nil)
 
 	assertEqual(t, "groups", groupCommits(model), map[string][]string{"Hotfixes": {"a1"}})
+}
+
+// A ticket Jira did not return still has the project its key names, so it
+// routes the same way the notes show it.
+func TestRoutingSeesTheProjectOfAnUnreturnedTicket(t *testing.T) {
+	settings := notes.Settings{
+		TicketSubject: jiraKeys,
+		Rules:         []routing.Rule{{When: when(t, "ticket_project_code", "/^FE$/"), Actions: addTo("Frontend")}},
+	}
+
+	model := build(t, &fakeProvider{}, settings, []commit.Commit{mkCommit("a1", "FE-12: x"), mkCommit("b2", "BE-1: y")}, nil)
+
+	assertEqual(t, "groups", groupCommits(model), map[string][]string{"Frontend": {"a1"}})
+}
+
+func TestRoutingSeesTheConfiguredProjectName(t *testing.T) {
+	settings := notes.Settings{
+		TicketSubject: jiraKeys,
+		Projects:      []notes.ProjectName{{Key: "FE", Title: "Consumer"}},
+		Rules:         []routing.Rule{{When: when(t, "ticket_project_name", "/^Consumer$/"), Actions: addTo("Consumer")}},
+	}
+
+	model := build(t, &fakeProvider{}, settings, []commit.Commit{mkCommit("a1", "FE-12: x"), mkCommit("b2", "BE-1: y")}, nil)
+
+	assertEqual(t, "groups", groupCommits(model), map[string][]string{"Consumer": {"a1"}})
+}
+
+// Covers the revert example: and + not over the subject.
+func TestRoutingCombinesConditions(t *testing.T) {
+	settings := notes.Settings{Rules: []routing.Rule{{
+		When:    routing.All{when(t, "subject", `/^revert\b/i`), routing.Not{Of: when(t, "subject", `/^reapply\b/i`)}},
+		Actions: addTo("Reverted"),
+	}}}
+
+	model := build(t, &fakeProvider{}, settings, []commit.Commit{mkCommit("a1", "revert: x"), mkCommit("b2", "reapply: y")}, nil)
+
+	assertEqual(t, "groups", groupCommits(model), map[string][]string{"Reverted": {"a1"}})
 }
 
 // groupCommits maps each group name to its commits' hashes.
@@ -398,7 +453,7 @@ func TestGroupIndexesItsTicketsWithOnlyItsOwnCommits(t *testing.T) {
 	provider := &fakeProvider{issues: []issue.Issue{mkIssue("FE-1", "Done", day(1)), mkIssue("FE-2", "Done", day(2))}}
 	settings := notes.Settings{
 		TicketSubject: mustRegex(t, "/^[a-z]+-[0-9]+/i"),
-		Rules:         []parser.Rule{rule(t, "/feat/", "Features"), rule(t, "/fix|chore/", "Fixes")},
+		Rules:         []routing.Rule{rule(t, "/feat/", "Features"), rule(t, "/fix|chore/", "Fixes")},
 	}
 
 	model := build(t, provider, settings, commits, nil)
@@ -417,7 +472,7 @@ func TestGroupIndexesItsTicketsWithOnlyItsOwnCommits(t *testing.T) {
 
 func TestUngroupedListsCommitsInNoGroup(t *testing.T) {
 	commits := []commit.Commit{mkCommit("a1", "chore: x"), mkCommit("b2", "feat: y"), mkCommit("c3", "docs: z")}
-	settings := notes.Settings{Rules: []parser.Rule{rule(t, "/^feat/", "Features")}}
+	settings := notes.Settings{Rules: []routing.Rule{rule(t, "/^feat/", "Features")}}
 
 	model := build(t, &fakeProvider{}, settings, commits, nil)
 

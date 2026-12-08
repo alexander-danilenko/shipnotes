@@ -13,14 +13,15 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
-	"regexp"
+	"slices"
 	"syscall"
 	"time"
 
 	"github.com/alexander-danilenko/shipnotes/internal/application"
 	"github.com/alexander-danilenko/shipnotes/internal/domain/issue"
 	"github.com/alexander-danilenko/shipnotes/internal/domain/notes"
-	"github.com/alexander-danilenko/shipnotes/internal/domain/parser"
+	"github.com/alexander-danilenko/shipnotes/internal/domain/routing"
+	"github.com/alexander-danilenko/shipnotes/internal/domain/routing/conditions"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/config"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/fileoutput"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/git"
@@ -165,7 +166,7 @@ func buildService(
 		return nil, "", err
 	}
 
-	githubBaseURL, err := resolveGithubBaseURL(ctx, console, cfg.Github, repoDir)
+	githubBaseURL, err := resolveGithubBaseURL(ctx, console, cfg.Github, settings.GithubLinks, repoDir)
 	if err != nil {
 		return nil, "", err
 	}
@@ -214,7 +215,7 @@ func buildService(
 
 	service := application.New(
 		git.New(repoDir, console, shippedRef),
-		notes.NewBuilder(provider, newGithubIndex(ctx, cfg.Github, repoDir, githubBaseURL), console, settings),
+		notes.NewBuilder(provider, newGithubIndex(ctx, settings.GithubLinks, repoDir, githubBaseURL), console, settings),
 		renderer,
 		fileoutput.New(),
 		searcher,
@@ -225,12 +226,12 @@ func buildService(
 }
 
 // newGithubIndex returns the GitHub index the builder asks which pull requests
-// and commits exist, or untyped nil when neither replace setting is on, so a
-// run without them asks the remote nothing more.
+// and commits exist, or untyped nil when the github_markdown_links
+// preprocessor is off, so a run without it asks the remote nothing more.
 //
 //nolint:ireturn // reason: an untyped nil is needed; a nil *git.GithubIndex in the interface would not equal nil.
-func newGithubIndex(ctx context.Context, github config.Github, repoDir, baseURL string) notes.GithubIndex {
-	if !github.ReplacePullRequestLinks && !github.ReplaceHashLinks {
+func newGithubIndex(ctx context.Context, githubLinks bool, repoDir, baseURL string) notes.GithubIndex {
+	if !githubLinks {
 		return nil
 	}
 
@@ -241,19 +242,16 @@ func newGithubIndex(ctx context.Context, github config.Github, repoDir, baseURL 
 // config has already passed gate 3, so its regexes compile; an error here
 // would mean validation missed one, and is returned rather than panicking.
 func builderSettings(cfg config.Config) (notes.Settings, error) {
-	settings := notes.Settings{
-		ReplacePullRequestLinks: cfg.Github.ReplacePullRequestLinks,
-		ReplaceHashLinks:        cfg.Github.ReplaceHashLinks,
-	}
+	settings := notes.Settings{GithubLinks: slices.Contains(cfg.Preprocessors, config.PreprocessorGithubLinks)}
 
 	for _, group := range cfg.Groups {
 		settings.Groups = append(settings.Groups, group.Name)
 	}
 
-	for i, p := range cfg.Git.CommitParsers {
-		rule, err := ruleFrom(p)
+	for i, configured := range cfg.Routing {
+		rule, err := ruleFrom(configured)
 		if err != nil {
-			return notes.Settings{}, fmt.Errorf("git.commit_parsers[%d]: %w", i, err)
+			return notes.Settings{}, fmt.Errorf("routing[%d]: %w", i, err)
 		}
 
 		settings.Rules = append(settings.Rules, rule)
@@ -266,17 +264,17 @@ func builderSettings(cfg config.Config) (notes.Settings, error) {
 
 	var err error
 
-	if settings.TicketSubject, err = parser.ParseRegex(cfg.Jira.CommitSubjectRegex); err != nil {
+	if settings.TicketSubject, err = routing.ParseRegex(cfg.Jira.CommitSubjectRegex); err != nil {
 		return notes.Settings{}, err
 	}
 
 	if cfg.Jira.CommitBodyRegex != "" {
-		if settings.TicketBody, err = parser.ParseRegex(cfg.Jira.CommitBodyRegex); err != nil {
+		if settings.TicketBody, err = routing.ParseRegex(cfg.Jira.CommitBodyRegex); err != nil {
 			return notes.Settings{}, err
 		}
 	}
 
-	settings.ReplaceTicketLinks = cfg.Jira.ReplaceTicketLink
+	settings.ReplaceTicketLinks = slices.Contains(cfg.Preprocessors, config.PreprocessorJiraLinks)
 
 	for _, project := range cfg.Jira.Projects {
 		settings.Projects = append(settings.Projects, notes.ProjectName{Key: project.Key, Title: project.Name})
@@ -285,46 +283,85 @@ func builderSettings(cfg config.Config) (notes.Settings, error) {
 	return settings, nil
 }
 
-// ruleFrom compiles one configured parser into a domain rule.
-func ruleFrom(p config.Parser) (parser.Rule, error) {
-	rule := parser.Rule{AlreadyShipped: p.AlreadyShipped, TicketFilterMismatch: p.TicketFilterMismatch}
-
-	conditions := []struct {
-		into *[]*regexp.Regexp
-		from config.Patterns
-	}{
-		{&rule.Subject, p.Subject},
-		{&rule.SubjectNot, p.SubjectNot},
-		{&rule.Body, p.Body},
-		{&rule.BodyNot, p.BodyNot},
-		{&rule.TicketStatus, p.TicketStatusLabel},
-		{&rule.TicketStatusNot, p.TicketStatusLabelNot},
-		{&rule.TicketTitle, p.TicketTitle},
-		{&rule.TicketTitleNot, p.TicketTitleNot},
+// ruleFrom compiles one configured routing rule into a domain rule.
+func ruleFrom(configured config.Rule) (routing.Rule, error) {
+	when, err := conditionFrom(configured.When)
+	if err != nil {
+		return routing.Rule{}, err
 	}
 
-	for _, condition := range conditions {
-		for _, literal := range condition.from {
-			re, err := parser.ParseRegex(literal)
-			if err != nil {
-				return parser.Rule{}, err
-			}
-
-			*condition.into = append(*condition.into, re)
-		}
+	kinds := map[config.ActionKind]routing.ActionKind{
+		config.ActionAddGroup: routing.AddGroup,
+		config.ActionSkip:     routing.Skip,
+		config.ActionBreak:    routing.Break,
 	}
 
-	kinds := map[config.ActionKind]parser.ActionKind{
-		config.ActionAddGroup: parser.AddGroup,
-		config.ActionSkip:     parser.Skip,
-		config.ActionBreak:    parser.Break,
-	}
+	rule := routing.Rule{When: when}
 
-	for _, action := range p.Actions {
-		rule.Actions = append(rule.Actions, parser.Action{Kind: kinds[action.Kind], Group: action.Group})
+	for _, action := range configured.Actions {
+		rule.Actions = append(rule.Actions, routing.Action{Kind: kinds[action.Kind], Group: action.Group})
 	}
 
 	return rule, nil
+}
+
+// conditionFrom builds one condition map: every condition in it must hold.
+// The combinators nest maps; every other key comes from the conditions
+// registry, so a new condition needs no change here.
+func conditionFrom(configured config.Conditions) (routing.All, error) {
+	all := make(routing.All, 0, len(configured))
+
+	for _, condition := range configured {
+		built, err := oneCondition(condition)
+		if err != nil {
+			return nil, err
+		}
+
+		all = append(all, built)
+	}
+
+	return all, nil
+}
+
+// oneCondition builds one key of a condition map.
+//
+//nolint:ireturn // reason: a condition is any of the combinators or a registry entry's own type.
+func oneCondition(condition config.Condition) (routing.Condition, error) {
+	groups := make([]routing.Condition, 0, len(condition.Groups))
+
+	for _, group := range condition.Groups {
+		built, err := conditionFrom(group)
+		if err != nil {
+			return nil, err
+		}
+
+		groups = append(groups, built)
+	}
+
+	switch condition.Key {
+	case config.CombinatorAnd:
+		return routing.All(groups), nil
+	case config.CombinatorOr:
+		return routing.Any(groups), nil
+	case config.CombinatorNot:
+		return routing.Not{Of: routing.All(groups)}, nil
+	}
+
+	definition, ok := conditions.Lookup(condition.Key)
+	if !ok {
+		return nil, fmt.Errorf("unknown condition %q", condition.Key)
+	}
+
+	if definition.Value == conditions.Bool {
+		return definition.Bool(condition.Bool), nil
+	}
+
+	re, err := routing.ParseRegex(condition.Regex)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", condition.Key, err)
+	}
+
+	return definition.Regex(re), nil
 }
 
 // resolveRangeStart picks where the range starts, in precedence order: the
@@ -361,11 +398,11 @@ func resolveRangeStart(
 // resolves, the GitHub repository is simply absent: the function warns and
 // returns an empty string, and the notes are generated without GitHub links.
 //
-// github.replace_pr_links and github.replace_hash_links promise links to pages
-// that exist on GitHub, so with either on, a missing repository or one not on
-// github.com is fatal instead of a warning.
+// The github_markdown_links preprocessor promises links to pages that exist
+// on GitHub, so with it on, a missing repository or one not on github.com is
+// fatal instead of a warning.
 func resolveGithubBaseURL(
-	ctx context.Context, console *terminal.Console, github config.Github, repoDir string,
+	ctx context.Context, console *terminal.Console, github config.Github, githubLinks bool, repoDir string,
 ) (string, error) {
 	var baseURL string
 
@@ -381,14 +418,16 @@ func resolveGithubBaseURL(
 		baseURL = git.InferRemoteBaseURL(ctx, repoDir)
 	}
 
-	if flag := replaceFlagOn(github); flag != "" {
+	if githubLinks {
+		const name = "the github_markdown_links preprocessor"
+
 		if baseURL == "" {
 			return "", fmt.Errorf(
-				"%s needs a GitHub repository, but none was found via github.repo or the git remote", flag)
+				"%s needs a GitHub repository, but none was found via github.repo or the git remote", name)
 		}
 
 		if !onGitHub(baseURL) {
-			return "", fmt.Errorf("%s needs a repository on github.com, but %s is not", flag, baseURL)
+			return "", fmt.Errorf("%s needs a repository on github.com, but %s is not", name, baseURL)
 		}
 
 		return baseURL, nil
@@ -404,19 +443,6 @@ func resolveGithubBaseURL(
 	warnIfNotGitHub(console, baseURL)
 
 	return baseURL, nil
-}
-
-// replaceFlagOn names the first github replace setting that is on, or returns
-// "" when neither is.
-func replaceFlagOn(github config.Github) string {
-	switch {
-	case github.ReplacePullRequestLinks:
-		return "github.replace_pr_links"
-	case github.ReplaceHashLinks:
-		return "github.replace_hash_links"
-	default:
-		return ""
-	}
 }
 
 // onGitHub reports whether a repository base URL is hosted on github.com.

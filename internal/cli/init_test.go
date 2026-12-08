@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alexander-danilenko/shipnotes/internal/domain/parser"
+	"github.com/alexander-danilenko/shipnotes/internal/domain/routing"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/config"
 	"github.com/alexander-danilenko/shipnotes/templates"
 )
@@ -149,7 +149,7 @@ func TestConventionalTemplatesGroupConventionalCommits(t *testing.T) {
 	}
 
 	for _, tc := range tests {
-		got := parser.Classify(settings.Rules, parser.Input{Subject: tc.subject, Body: tc.body})
+		got := routing.Classify(settings.Rules, routing.Commit{Subject: tc.subject, Body: tc.body})
 		if got.Skipped != tc.skipped || !slices.Equal(got.Groups, tc.want) {
 			t.Errorf("%q: got %+v, want groups %v skipped %v", tc.subject, got, tc.want, tc.skipped)
 		}
@@ -185,6 +185,38 @@ func TestJiraTemplatesFindTicketKeys(t *testing.T) {
 
 		if got != tc.want {
 			t.Errorf("%s %q: key %q, want %q", tc.template, tc.subject, got, tc.want)
+		}
+	}
+}
+
+// A rule read from YAML combines and + not, as the revert example does.
+func TestRoutingRuleFromYAML(t *testing.T) {
+	dir := t.TempDir()
+
+	rules := "routing:\n  - and:\n      - subject: /^revert\\b/i\n      - not: {subject: /^reapply\\b/i}\n" +
+		"    actions: [{add_group: Reverted}]\n"
+	if err := os.WriteFile(filepath.Join(dir, ".shipnotes.yml"), []byte(rules), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	files, err := config.LoadFiles(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := config.Finalize(files, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	settings, err := builderSettings(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for subject, want := range map[string][]string{"revert: x": {"Reverted"}, "reapply: revert x": nil} {
+		if got := routing.Classify(settings.Rules, routing.Commit{Subject: subject}); !slices.Equal(got.Groups, want) {
+			t.Errorf("%q: groups %v, want %v", subject, got.Groups, want)
 		}
 	}
 }

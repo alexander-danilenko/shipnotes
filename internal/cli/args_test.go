@@ -29,11 +29,11 @@ func TestParseArgs(t *testing.T) {
 		{name: "json format keeps an explicit output", args: []string{"--format", "json", "-o", "x.json"}, wantOutput: "x.json", wantFormat: "json"},
 		{
 			name:          "config overrides around the ref",
-			args:          []string{"--jira.filter.jql=fixVersion = earliestUnreleasedVersion(PROJ)", "HEAD", "--git.commit_parsers^=[]", "--groups+=[]"},
+			args:          []string{"--jira.filter.jql=fixVersion = earliestUnreleasedVersion(PROJ)", "HEAD", "--routing^=[]", "--groups+=[]"},
 			wantRef:       "HEAD",
 			wantOutput:    "SHIPNOTES.md",
 			wantFormat:    "markdown",
-			wantOverrides: []string{"jira.filter.jql", "git.commit_parsers", "groups"},
+			wantOverrides: []string{"jira.filter.jql", "routing", "groups"},
 		},
 		{name: "terminator before ref", args: []string{"-o", "x.md", "--", "abc1234"}, wantRef: "abc1234", wantOutput: "x.md", wantFormat: "markdown"},
 		{name: "init", args: []string{"init", "conventional"}, wantInit: true, wantOutput: "SHIPNOTES.md", wantFormat: "markdown"},

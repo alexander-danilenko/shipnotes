@@ -20,7 +20,8 @@ func TestConfigKeys_Kinds(t *testing.T) {
 
 	tests := map[string]keyKind{
 		"groups":                    kindArray,
-		"git.commit_parsers":        kindArray,
+		"routing":                   kindArray,
+		"preprocessors":             kindArray,
 		"jira.projects":             kindArray,
 		"jira.enabled":              kindScalar,
 		"jira.filter.jql":           kindString,
