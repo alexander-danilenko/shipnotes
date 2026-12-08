@@ -16,7 +16,7 @@ The release list is a claim about intent; the range is evidence about fact. The 
 
 ### Missing tickets
 
-Tickets on the release list that no commit in the range carries — expected to ship, but nothing in the range delivers them.
+Tickets on the release list that no commit in the range carries — expected to ship, but nothing in the range delivers them. They stay in the notes like any other ticket, with no commits and `missing_in_range: true`.
 
 ### Outside release
 

@@ -37,7 +37,7 @@ A Markdown template (`markdown.template`) reads exactly the `--format=json` docu
 
 Every Go `text/template` this project ships or documents — the built-in Markdown template, the `markdown.template` in `templates/`, and examples in docs — is written for a reader who has never used Go templates:
 
-- Name every variable in full. A collection is plural (`$commits`, `$tickets`), an item is the singular of its collection: `range $commit_hash := .commits_order`, `range $ticket := .missing_tickets`, `range $group_name := .groups_order`. Never `$t`, `$c`, `$i`, `$item`, `$this`, and never a bare `.` as the loop item: every `range` binds a named variable.
+- Name every variable in full. A collection is plural (`$commits`, `$tickets`), an item is the singular of its collection: `range $commit_hash := .commits_order`, `range $ticket_key := .missing_tickets`, `range $group_name := .groups_order`. Never `$t`, `$c`, `$i`, `$item`, `$this`, and never a bare `.` as the loop item: every `range` binds a named variable.
 - Give a looked-up object its own variable (`{{ $commit := index $.commits $commit_hash }}`) rather than nesting `(index …)` inside an output line.
 - Put each action on its own line and trim with `{{-` / `-}}`, so the blank lines in the output are visible in the template. A line used in several places is one `define` block.
 - Use only Go's own functions plus `join`. A new template function needs the same justification as a new dependency.

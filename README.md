@@ -201,6 +201,7 @@ markdown:
 
 - Links are ready to print: `$commit.url`, `$ticket.url` and each of `$commit.pull_requests` carry a complete URL, empty when the site is unknown.
 - Each group indexes its own tickets (`tickets` and `tickets_order`), so "ticket, then its commits" per group is a plain loop.
+- Missing tickets (the Jira filter returned them, no commit in the range carries them) are in `tickets` too, with `missing_in_range: true` and no commits; `missing_tickets` lists their keys, oldest first.
 - A key the data does not have is an error, so a typo never prints `<no value>`. A template that does not parse fails validation, naming its line in the config file.
 - `join` is the one function added to Go's own: `{{ $commit.authors | join ", " }}`.
 - `template: |` keeps the final newline; `|-` drops it. Every rule is in [`templates/example.config_template.yml`](templates/example.config_template.yml).
