@@ -20,7 +20,7 @@ Tickets on the release list that no commit in the range carries — expected to 
 
 ### Outside release
 
-A commit carrying a ticket that is not on the release list — delivered, but not expected. It joins the filter group (`jira.filter.group`) before any parser runs. The counterpart of Missing tickets; v1 called it Extra.
+A commit carrying a ticket that is not on the release list — delivered, but not expected. Its tickets stay in the notes with `match_filter: false`, and a `ticket_filter_mismatch: true` parser routes the commit like any other rule. The counterpart of Missing tickets; v1 called it Extra.
 
 ## Classification
 

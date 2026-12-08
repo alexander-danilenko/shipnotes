@@ -128,7 +128,7 @@ func (c *Client) SearchByJQL(ctx context.Context, jql string) ([]string, error) 
 	// release (see notes.Builder), so warn rather than report a quiet success.
 	if len(keys) == 0 {
 		c.reporter.Warn("⚠️  JQL query matched no issues.")
-		c.reporter.Warn("   No ticket counts as part of the release; commits with tickets go to the filter group.")
+		c.reporter.Warn("   No ticket counts as part of the release; every ticket gets match_filter: false.")
 
 		return keys, nil
 	}
