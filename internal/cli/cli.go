@@ -160,7 +160,9 @@ func buildService(
 		return nil, "", err
 	}
 
-	githubBaseURL, err := resolveGithubBaseURL(ctx, console, cfg.Github, settings.GithubLinks, repoDir)
+	githubLinks := slices.Contains(cfg.Preprocessors, config.PreprocessorGithubLinks)
+
+	githubBaseURL, err := resolveGithubBaseURL(ctx, console, cfg.Github, githubLinks, repoDir)
 	if err != nil {
 		return nil, "", err
 	}
@@ -209,7 +211,7 @@ func buildService(
 
 	service := application.New(
 		git.New(repoDir, console, shippedRef),
-		notes.NewBuilder(provider, newGithubIndex(ctx, settings.GithubLinks, repoDir, githubBaseURL), console, settings),
+		notes.NewBuilder(provider, newGithubIndex(ctx, githubLinks, repoDir, githubBaseURL), console, settings),
 		renderer,
 		fileoutput.New(),
 		searcher,
@@ -237,7 +239,7 @@ func newGithubIndex(ctx context.Context, githubLinks bool, repoDir, baseURL stri
 // its Jira regexes compile; an error here would mean validation missed one,
 // and is returned rather than panicking.
 func builderSettings(cfg config.Config) (notes.Settings, error) {
-	settings := notes.Settings{GithubLinks: slices.Contains(cfg.Preprocessors, config.PreprocessorGithubLinks)}
+	var settings notes.Settings
 
 	for _, group := range cfg.Groups {
 		settings.Groups = append(settings.Groups, group.Name)

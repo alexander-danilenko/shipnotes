@@ -35,10 +35,6 @@ type Settings struct {
 	// GeneratedAt is the time written as the notes' generation time; zero
 	// leaves it empty.
 	GeneratedAt time.Time
-	// GithubLinks turns each "(#123)" and short commit hash in a commit's
-	// topic and body into a Markdown link, when the GitHub index knows that
-	// pull request or commit.
-	GithubLinks bool
 	// ReplaceTicketLinks turns each of a commit's own ticket keys in its topic
 	// and body into a Markdown link to the ticket. No request checks that the
 	// ticket exists.
@@ -61,7 +57,9 @@ type Builder struct {
 
 // NewBuilder wires the builder with its ticket provider, GitHub index, progress
 // reporter and settings. The provider may be nil when Jira is off
-// (TicketSubject is nil); the index may be nil when neither replace setting is on.
+// (TicketSubject is nil). A nil index turns the github_markdown_links
+// preprocessor off: "(#123)" and short hashes stay plain text. It must be an
+// untyped nil, since a nil pointer stored in the interface does not equal nil.
 func NewBuilder(issues issue.Provider, github GithubIndex, reporter report.Reporter, settings Settings) *Builder {
 	return &Builder{issues: issues, github: github, reporter: reporter, settings: settings}
 }
@@ -109,13 +107,9 @@ func (b *Builder) Build(ctx context.Context, commits []commit.Commit, filterKeys
 		texts = append(texts, k.commit.Topic, k.commit.Message)
 	}
 
-	links, err := b.githubLinks(ctx, texts)
+	links, err := b.newLinker(ctx, texts)
 	if err != nil {
 		return ReleaseNotes{}, err
-	}
-
-	if b.settings.ReplaceTicketLinks {
-		links.jiraBaseURL = b.settings.Coordinates.JiraBaseURL
 	}
 
 	model := newModel(b.settings)
@@ -172,13 +166,17 @@ func (b *Builder) classify(
 	return kept
 }
 
-// githubLinks asks the GitHub index which pull requests and commits named in
-// the texts exist, when the github_markdown_links preprocessor is on. Turned
-// off (or with no index) it returns a linker that changes nothing and asks
-// nothing.
-func (b *Builder) githubLinks(ctx context.Context, texts []string) (linker, error) {
+// newLinker builds the linker that rewrites the kept commits' texts. With a
+// GitHub index it asks which pull requests and commits named in the texts
+// exist; with no index it asks nothing and links none of them. With
+// ReplaceTicketLinks on it also links each commit's own ticket keys.
+func (b *Builder) newLinker(ctx context.Context, texts []string) (linker, error) {
 	links := linker{baseURL: b.settings.Coordinates.GithubBaseURL}
-	if b.github == nil || !b.settings.GithubLinks {
+	if b.settings.ReplaceTicketLinks {
+		links.jiraBaseURL = b.settings.Coordinates.JiraBaseURL
+	}
+
+	if b.github == nil {
 		return links, nil
 	}
 
