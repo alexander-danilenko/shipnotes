@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -37,16 +38,12 @@ func InferRemoteBaseURL(ctx context.Context, dir string) string {
 // does, as when github.repo names a different repository than the clone's.
 func MatchingRemote(ctx context.Context, dir, baseURL string) string {
 	for _, remote := range []string{"origin", "upstream"} {
-		//nolint:gosec // G204: fixed git subcommand; the remote name is a hardcoded literal.
-		cmd := exec.CommandContext(ctx, "git", "remote", "get-url", remote)
-		cmd.Dir = dir
-
-		out, err := cmd.Output()
+		out, err := gitIn(ctx, dir, "remote", "get-url", remote)
 		if err != nil {
 			continue
 		}
 
-		if found := baseURLFromRemote(ctx, string(out)); found != "" && strings.EqualFold(found, baseURL) {
+		if found := baseURLFromRemote(ctx, out); found != "" && strings.EqualFold(found, baseURL) {
 			return remote
 		}
 	}
@@ -212,9 +209,19 @@ func firstRemote(ctx context.Context, dir string) string {
 
 // gitIn runs `git <args...>` in dir and returns its stdout.
 func gitIn(ctx context.Context, dir string, args ...string) (string, error) {
+	return gitWithEnv(ctx, dir, nil, args...)
+}
+
+// gitWithEnv runs `git <args...>` in dir with extra environment variables
+// (NAME=value) added to this process's own, and returns its stdout.
+func gitWithEnv(ctx context.Context, dir string, env []string, args ...string) (string, error) {
 	//nolint:gosec // G204: the program is always "git"; callers format-check every ref and remote argument.
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = dir
+
+	if env != nil {
+		cmd.Env = append(os.Environ(), env...)
+	}
 
 	out, err := cmd.Output()
 

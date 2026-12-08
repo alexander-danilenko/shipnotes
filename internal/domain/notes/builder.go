@@ -113,7 +113,7 @@ func (b *Builder) Build(ctx context.Context, commits []commit.Commit, filterKeys
 
 	model := newModel(b.settings)
 	for _, k := range kept {
-		model.addCommit(k.commit, k.groups, k.keys, tickets, b.settings.Coordinates, links)
+		model.addCommit(k, tickets, b.settings.Coordinates, links)
 	}
 
 	model.GroupsOrder = orderNames(model.Groups, b.settings.Groups)
@@ -349,9 +349,8 @@ func newModel(settings Settings) ReleaseNotes {
 }
 
 // addCommit records one kept commit in the commits, groups and tickets.
-func (m *ReleaseNotes) addCommit(
-	c commit.Commit, groups, keys []string, tickets map[string]issue.Issue, coords Coordinates, links linker,
-) {
+func (m *ReleaseNotes) addCommit(kept keptCommit, tickets map[string]issue.Issue, coords Coordinates, links linker) {
+	c, groups, keys := kept.commit, kept.groups, kept.keys
 	hash := c.CanonicalHash
 
 	m.Commits[hash] = Commit{

@@ -136,19 +136,25 @@ func outsideLinks(text string, change func(string) string) string {
 	return out.String()
 }
 
+// partsOutsideLinks returns the pieces of text that are not already a link or
+// a URL, in order.
+func partsOutsideLinks(text string) []string {
+	var parts []string
+
+	start := 0
+	for _, span := range alreadyLinked.FindAllStringIndex(text, -1) {
+		parts = append(parts, text[start:span[0]])
+		start = span[1]
+	}
+
+	return append(parts, text[start:])
+}
+
 // hasPullRequestReference reports whether any text holds a "(#123)" outside an
 // existing link, so a range without one does not ask GitHub at all.
 func hasPullRequestReference(texts []string) bool {
 	for _, text := range texts {
-		found := false
-
-		outsideLinks(text, func(part string) string {
-			found = found || pullRequestReference.MatchString(part)
-
-			return part
-		})
-
-		if found {
+		if slices.ContainsFunc(partsOutsideLinks(text), pullRequestReference.MatchString) {
 			return true
 		}
 	}
@@ -162,15 +168,13 @@ func hashCandidates(texts []string) []string {
 	var candidates []string
 
 	for _, text := range texts {
-		outsideLinks(text, func(part string) string {
+		for _, part := range partsOutsideLinks(text) {
 			for _, hash := range shortHash.FindAllString(part, -1) {
 				if !slices.Contains(candidates, hash) {
 					candidates = append(candidates, hash)
 				}
 			}
-
-			return part
-		})
+		}
 	}
 
 	return candidates

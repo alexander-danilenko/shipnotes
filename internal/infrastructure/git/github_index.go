@@ -3,8 +3,6 @@ package git
 import (
 	"context"
 	"fmt"
-	"os"
-	"os/exec"
 	"regexp"
 	"strconv"
 	"strings"
@@ -111,13 +109,5 @@ func (g *GithubIndex) Commits(ctx context.Context, shortHashes []string) (map[st
 // prompts turned off, so a remote that asks for a password fails at once
 // instead of waiting for input nobody will type.
 func gitNoPrompt(ctx context.Context, dir string, args ...string) (string, error) {
-	//nolint:gosec // G204: the program is always "git"; callers check every remote argument.
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir = dir
-
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-
-	out, err := cmd.Output()
-
-	return string(out), err
+	return gitWithEnv(ctx, dir, []string{"GIT_TERMINAL_PROMPT=0"}, args...)
 }

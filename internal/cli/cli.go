@@ -470,7 +470,8 @@ func resolveShippedRef(
 // host (GitLab, Bitbucket, a self-hosted GitHub Enterprise) may produce links
 // that do not resolve. The notes are still generated either way.
 func warnIfNotGitHub(console *terminal.Console, baseURL string) {
-	if onGitHub(baseURL) {
+	parsed, err := url.Parse(baseURL)
+	if err != nil || parsed.Hostname() == "github.com" {
 		return
 	}
 
