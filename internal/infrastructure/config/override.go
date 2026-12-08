@@ -110,7 +110,7 @@ func applyOverrides(root *yaml.Node, overrides []Override) (*yaml.Node, []Proble
 				// The line is in the override's own text, not in a file, and
 				// yaml's message quotes the value, which may be a secret.
 				problem.Source, problem.Line = override.Source, 0
-				if !strings.HasPrefix(problem.Message, unknownKey) {
+				if !isUnknownKey(problem.Message) {
 					problem.Message = "wrong type of value for this key"
 				}
 

@@ -226,6 +226,12 @@ func unknownKeyMessage(keyPath string) string {
 	return unknownKey
 }
 
+// isUnknownKey reports whether a problem message is an unknown-key message,
+// with or without a removed key's pointer.
+func isUnknownKey(message string) bool {
+	return strings.HasPrefix(message, unknownKey)
+}
+
 // unmarshalerType is the interface of types that read their own YAML shape
 // (Patterns, Action, Project); checkKeys leaves their insides to them.
 var unmarshalerType = reflect.TypeFor[yaml.Unmarshaler]()

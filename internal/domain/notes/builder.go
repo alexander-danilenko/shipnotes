@@ -121,8 +121,8 @@ func (b *Builder) Build(ctx context.Context, commits []commit.Commit, filterKeys
 	return model, nil
 }
 
-// keptCommit is a commit the parsers kept, with the groups it joined and the
-// ticket keys it keeps in the notes.
+// keptCommit is a commit the parsers kept, with the groups it joined and all
+// of its ticket keys (never nil).
 type keptCommit struct {
 	commit commit.Commit
 	groups []string
@@ -354,8 +354,7 @@ func (m *ReleaseNotes) addCommit(
 	for _, key := range keys {
 		ticket, ok := m.Tickets[key]
 		if !ok {
-			ticket = newTicket(key, tickets, coords)
-			ticket.MatchFilter = matchesFilter(key, inFilter)
+			ticket = newTicket(key, tickets, coords, matchesFilter(key, inFilter))
 		}
 
 		ticket.Commits = append(ticket.Commits, hash)
@@ -380,7 +379,7 @@ func (m *ReleaseNotes) setTicketsOrder() {
 }
 
 // newTicket builds a ticket from what Jira returned for key, with no commits.
-func newTicket(key string, tickets map[string]issue.Issue, coords Coordinates) Ticket {
+func newTicket(key string, tickets map[string]issue.Issue, coords Coordinates, matchFilter bool) Ticket {
 	found := tickets[key]
 
 	createdAt := ""
@@ -389,13 +388,14 @@ func newTicket(key string, tickets map[string]issue.Issue, coords Coordinates) T
 	}
 
 	return Ticket{
-		Key:       key,
-		Project:   projectKey(key, found),
-		Title:     found.Title,
-		Status:    found.Status,
-		CreatedAt: createdAt,
-		URL:       ticketURL(coords.JiraBaseURL, key),
-		Commits:   []string{},
+		Key:         key,
+		Project:     projectKey(key, found),
+		Title:       found.Title,
+		Status:      found.Status,
+		CreatedAt:   createdAt,
+		URL:         ticketURL(coords.JiraBaseURL, key),
+		MatchFilter: matchFilter,
+		Commits:     []string{},
 	}
 }
 
@@ -507,9 +507,7 @@ func missingTickets(
 
 	for _, key := range filterKeys {
 		if !rangeKeys[key] && !slices.ContainsFunc(missing, func(t Ticket) bool { return t.Key == key }) {
-			ticket := newTicket(key, tickets, coords)
-			ticket.MatchFilter = true // the filter returned it
-			missing = append(missing, ticket)
+			missing = append(missing, newTicket(key, tickets, coords, true)) // the filter returned it
 		}
 	}
 

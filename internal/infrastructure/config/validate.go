@@ -326,10 +326,7 @@ func (c *checker) required(config Config) {
 			c.needsJira(fmt.Sprintf("git.commit_parsers[%d].ticket_status_label", i), p.TicketStatusLabel)
 			c.needsJira(fmt.Sprintf("git.commit_parsers[%d].ticket_status_label_not", i), p.TicketStatusLabelNot)
 
-			if p.TicketFilterMismatch != nil {
-				c.add(fmt.Sprintf("git.commit_parsers[%d].ticket_filter_mismatch", i),
-					"ticket conditions need Jira; set jira.enabled to true or remove the condition", "jira.enabled")
-			}
+			c.needsJiraIf(fmt.Sprintf("git.commit_parsers[%d].ticket_filter_mismatch", i), p.TicketFilterMismatch != nil)
 		}
 
 		return
@@ -358,7 +355,13 @@ func (c *checker) required(config Config) {
 
 // needsJira reports a ticket condition used while Jira is off (R15).
 func (c *checker) needsJira(path string, list Patterns) {
-	if len(list) > 0 {
+	c.needsJiraIf(path, len(list) > 0)
+}
+
+// needsJiraIf reports the ticket condition at path when it is set while Jira
+// is off.
+func (c *checker) needsJiraIf(path string, set bool) {
+	if set {
 		c.add(path, "ticket conditions need Jira; set jira.enabled to true or remove the condition", "jira.enabled")
 	}
 }
