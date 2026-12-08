@@ -141,18 +141,90 @@
   },
   "$defs": {
     "rule": {
+      "description": "One routing rule: conditions, which must all hold, and the actions to run when they do. A rule with no conditions matches every commit.",
       "type": "object",
+      "$ref": "#/$defs/condition_keys",
       "required": ["actions"],
       "properties": {
         "actions": {
+          "description": "What to do with a matching commit, in order.",
           "type": "array",
           "minItems": 1,
           "items": { "$ref": "#/$defs/action" }
         }
+      },
+      "unevaluatedProperties": false
+    },
+    "conditions": {
+      "description": "A map of conditions that must all hold.",
+      "type": "object",
+      "$ref": "#/$defs/condition_keys",
+      "minProperties": 1,
+      "unevaluatedProperties": false
+    },
+    "condition_keys": {
+      "properties": {
+        "and": {
+          "description": "Holds when every map in the list holds.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/conditions" }
+        },
+        "or": {
+          "description": "Holds when at least one map in the list holds; later maps are not checked.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/conditions" }
+        },
+        "not": {
+          "description": "Holds when the map inside does not hold.",
+          "$ref": "#/$defs/conditions"
+        },
+        "subject": {
+          "description": "The first line of the commit message matches the regex.",
+          "$ref": "#/$defs/regex"
+        },
+        "body": {
+          "description": "The whole commit message matches the regex; use the m flag to anchor ^ and $ at each line.",
+          "$ref": "#/$defs/regex"
+        },
+        "already_shipped": {
+          "description": "true: the change already shipped in an earlier release (see git.shipped_ref); false: it did not.",
+          "type": "boolean"
+        },
+        "ticket_filter_match": {
+          "description": "true: any of the commit's tickets was returned by jira.filter.jql; false: any of them was not. With no JQL set, every ticket counts as returned. Needs jira.enabled.",
+          "type": "boolean"
+        },
+        "ticket_status_label": {
+          "description": "Any of the commit's tickets has a status the regex matches, such as /^done$/i. Needs jira.enabled.",
+          "$ref": "#/$defs/regex"
+        },
+        "ticket_title": {
+          "description": "Any of the commit's tickets has a summary the regex matches. Needs jira.enabled.",
+          "$ref": "#/$defs/regex"
+        },
+        "ticket_project_code": {
+          "description": "Any of the commit's tickets is in a project whose key the regex matches, such as /^FE$/. Needs jira.enabled.",
+          "$ref": "#/$defs/regex"
+        },
+        "ticket_project_name": {
+          "description": "Any of the commit's tickets is in a project whose name (jira.projects, then Jira's own name) the regex matches. Needs jira.enabled.",
+          "$ref": "#/$defs/regex"
+        }
       }
     },
     "preprocessor": {
-      "enum": ["github_markdown_links", "jira_markdown_links"]
+      "oneOf": [
+        {
+          "description": "Turns \"(#123)\" and short commit hashes into Markdown links, for pull requests and commits that exist on GitHub. Needs a github.com repository.",
+          "const": "github_markdown_links"
+        },
+        {
+          "description": "Turns the commit's own ticket keys into Markdown links to the tickets. Needs jira.enabled.",
+          "const": "jira_markdown_links"
+        }
+      ]
     },
     "regex": {
       "description": "A regex written as /pattern/flags. Flags: i, m, s. Go's regexp syntax: no lookahead or lookbehind.",

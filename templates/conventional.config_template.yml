@@ -66,7 +66,7 @@ routing:
     actions:
       - add_group: Reverts
 
-git:
+# git:
   # The remote whose tags mark releases. Default: the first remote.
   # remote: origin
 
@@ -79,7 +79,7 @@ git:
   # group them. Default: the repository's default branch.
   # shipped_ref: origin/main
 
-github:
+# github:
   # The repository for commit and pull-request links: a URL, an SSH remote or
   # org/repo. Default: inferred from the git remote.
   # repo: acme/widgets

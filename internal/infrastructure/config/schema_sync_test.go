@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/alexander-danilenko/shipnotes/internal/domain/routing/conditions"
 )
 
 // schemaPath is the published JSON Schema, relative to this package's folder
@@ -40,7 +42,7 @@ func TestSchema_MatchesConfigKeys(t *testing.T) {
 	compareKeys(t, "config keys", goKeys, schemaKeys)
 
 	// The registry stops at lists, so compare the fields of list items
-	// (groups[], git.commit_parsers[]) on their own. Items with a custom YAML
+	// (groups[], routing[]) on their own. Items with a custom YAML
 	// form (projects, actions) have no yaml tags and are skipped.
 	for path, kind := range configKeys() {
 		if kind != kindArray {
@@ -149,6 +151,69 @@ func compareKeys(t *testing.T, what string, goKeys, schemaKeys map[string]bool) 
 	for key := range schemaKeys {
 		if !goKeys[key] {
 			t.Errorf("%s: %q is in %s but not in the Go config", what, key, schemaPath)
+		}
+	}
+}
+
+// conditionSchema is the part of a condition's schema the registry sync test
+// reads: a regex condition refers to the regex definition, a bool condition
+// has type boolean.
+type conditionSchema struct {
+	Ref  string `json:"$ref"`
+	Type string `json:"type"`
+}
+
+// TestSchema_MatchesConditionRegistry fails when the schema's routing
+// conditions and the conditions registry disagree on a key or its value type,
+// in either direction. A new condition file therefore needs its schema entry.
+func TestSchema_MatchesConditionRegistry(t *testing.T) {
+	data, err := os.ReadFile(schemaPath)
+	if err != nil {
+		t.Fatalf("read schema: %v", err)
+	}
+
+	var schema struct {
+		Defs struct {
+			ConditionKeys struct {
+				Properties map[string]conditionSchema `json:"properties"`
+			} `json:"condition_keys"`
+		} `json:"$defs"`
+	}
+	if err := json.Unmarshal(data, &schema); err != nil {
+		t.Fatalf("parse schema: %v", err)
+	}
+
+	kinds := map[conditions.ValueKind]string{conditions.Regex: "regex", conditions.Bool: "bool"}
+
+	goKinds := map[string]string{}
+	for _, definition := range conditions.Registry {
+		goKinds[definition.Key] = kinds[definition.Value]
+	}
+
+	schemaKinds := map[string]string{}
+
+	for key, property := range schema.Defs.ConditionKeys.Properties {
+		switch {
+		case key == CombinatorAnd || key == CombinatorOr || key == CombinatorNot:
+			continue
+		case property.Ref == "#/$defs/regex":
+			schemaKinds[key] = "regex"
+		case property.Type == "boolean":
+			schemaKinds[key] = "bool"
+		default:
+			schemaKinds[key] = "neither a regex nor a boolean"
+		}
+	}
+
+	for key, kind := range goKinds {
+		if schemaKinds[key] != kind {
+			t.Errorf("condition %q: the registry takes a %s, the schema has %q", key, kind, schemaKinds[key])
+		}
+	}
+
+	for key := range schemaKinds {
+		if _, ok := goKinds[key]; !ok {
+			t.Errorf("condition %q is in %s but not in the conditions registry", key, schemaPath)
 		}
 	}
 }
