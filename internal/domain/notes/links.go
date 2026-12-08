@@ -86,8 +86,10 @@ type linker struct {
 }
 
 // rewrite returns text with every confirmed "(#123)" and short hash, and each
-// of keys (the commit's own ticket keys), turned into a Markdown link. Each
-// pass skips the links the passes before it added, so nothing is linked twice.
+// of keys (the commit's own ticket keys), turned into a Markdown link. The
+// passes always run in this order, pull requests, then hashes, then ticket
+// keys, whatever order the preprocessors are listed in. Each pass skips the
+// links the passes before it added, so nothing is linked twice.
 func (l linker) rewrite(text string, keys []string) string {
 	if len(l.pullRequests) > 0 {
 		text = outsideLinks(text, func(part string) string {
@@ -158,30 +160,22 @@ func outsideLinks(text string, change func(string) string) string {
 	return out.String()
 }
 
-// partsOutsideLinks returns the pieces of text that are not already a link or
-// a URL, in order.
-func partsOutsideLinks(text string) []string {
-	var parts []string
-
-	start := 0
-	for _, span := range alreadyLinked.FindAllStringIndex(text, -1) {
-		parts = append(parts, text[start:span[0]])
-		start = span[1]
-	}
-
-	return append(parts, text[start:])
-}
-
 // hasPullRequestReference reports whether any text holds a "(#123)" outside an
 // existing link, so a range without one does not ask GitHub at all.
 func hasPullRequestReference(texts []string) bool {
+	found := false
+
 	for _, text := range texts {
-		if slices.ContainsFunc(partsOutsideLinks(text), pullRequestReference.MatchString) {
-			return true
-		}
+		// outsideLinks is the one place that knows what is already a link;
+		// this change only looks at each part and returns it unchanged.
+		outsideLinks(text, func(part string) string {
+			found = found || pullRequestReference.MatchString(part)
+
+			return part
+		})
 	}
 
-	return false
+	return found
 }
 
 // hashCandidates returns every distinct hash-like word in the texts outside an
@@ -190,13 +184,17 @@ func hashCandidates(texts []string) []string {
 	var candidates []string
 
 	for _, text := range texts {
-		for _, part := range partsOutsideLinks(text) {
+		// outsideLinks is the one place that knows what is already a link;
+		// this change only collects each part's hashes and returns it unchanged.
+		outsideLinks(text, func(part string) string {
 			for _, hash := range shortHash.FindAllString(part, -1) {
 				if !slices.Contains(candidates, hash) {
 					candidates = append(candidates, hash)
 				}
 			}
-		}
+
+			return part
+		})
 	}
 
 	return candidates
