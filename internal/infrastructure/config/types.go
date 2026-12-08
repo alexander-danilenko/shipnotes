@@ -87,8 +87,15 @@ type Git struct {
 
 // Github holds the repository used for commit and pull-request links: a URL,
 // an SSH remote, or the `org/repo` shorthand. Empty means "infer from the remote".
+//
+// ReplacePullRequestLinks and ReplaceHashLinks rewrite each commit's topic and
+// body so that "(#123)" and short commit hashes become Markdown links, but only
+// for pull requests and commits that exist on GitHub. Both need a GitHub
+// repository.
 type Github struct {
-	Repo string `yaml:"repo"`
+	Repo                    string `yaml:"repo"`
+	ReplacePullRequestLinks bool   `yaml:"replace_pr_links"`
+	ReplaceHashLinks        bool   `yaml:"replace_hash_links"`
 }
 
 // Parser is one commit parser: conditions that must all match a commit, and the

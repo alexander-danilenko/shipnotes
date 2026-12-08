@@ -80,8 +80,8 @@
         "hash": { "description": "Full 40-character hash.", "type": "string" },
         "short_hash": { "description": "7-character hash.", "type": "string" },
         "url": { "description": "The commit's GitHub page. \"\" when no repository resolved.", "type": "string", "examples": ["https://github.com/acme/widgets/commit/0123456789abcdef0123456789abcdef01234567"] },
-        "topic": { "description": "First line of the commit message.", "type": "string", "examples": ["FE-123: fix login redirect"] },
-        "body": { "description": "Full commit message, topic included.", "type": "string" },
+        "topic": { "description": "First line of the commit message. With github.replace_pr_links or github.replace_hash_links on, pull-request references and commit hashes in it are Markdown links.", "type": "string", "examples": ["FE-123: fix login redirect"] },
+        "body": { "description": "Full commit message, topic included. With github.replace_pr_links or github.replace_hash_links on, pull-request references and commit hashes in it are Markdown links.", "type": "string" },
         "authors": {
           "description": "The commit author, then any co-authors.",
           "type": "array",

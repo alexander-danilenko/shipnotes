@@ -143,6 +143,16 @@
         "repo": {
           "description": "A URL, an SSH remote, or org/repo. Empty means infer it from the git remote.",
           "type": "string"
+        },
+        "replace_pr_links": {
+          "description": "Rewrite each \"(#123)\" in a commit's topic and body into a Markdown link to that pull request, when the pull request exists on GitHub. Needs a github.com repository.",
+          "type": "boolean",
+          "default": false
+        },
+        "replace_hash_links": {
+          "description": "Rewrite each short commit hash in a commit's topic and body into a Markdown link to that commit, when the commit exists on the GitHub remote. Needs a github.com repository.",
+          "type": "boolean",
+          "default": false
         }
       }
     },

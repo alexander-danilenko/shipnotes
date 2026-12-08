@@ -221,6 +221,20 @@ github:
   # shipnotes warns and writes the notes without links.
   repo: acme/widgets
 
+  # Rewrite each "(#123)" in a commit's topic and body into a Markdown link to
+  # that pull request. Only pull requests that exist on GitHub are linked
+  # (checked with `git ls-remote`). The JSON output then holds Markdown too.
+  # Needs a github.com repository: shipnotes stops when none is found.
+  # Default: false
+  replace_pr_links: false
+
+  # Rewrite each short commit hash in a commit's topic and body (for example
+  # "This reverts commit abc1234.") into a Markdown link to that commit. Only
+  # commits the GitHub remote already has (as fetched) are linked. Needs a
+  # github.com repository: shipnotes stops when none is found.
+  # Default: false
+  replace_hash_links: false
+
 # The Markdown output, the default format (--format=json writes JSON instead).
 markdown:
   # A Go text/template (https://pkg.go.dev/text/template) the notes are

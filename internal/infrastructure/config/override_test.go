@@ -137,6 +137,22 @@ func TestApplyOverrides_ValuesReadByKeyKind(t *testing.T) {
 	}
 }
 
+func TestApplyOverrides_GithubReplaceFlags(t *testing.T) {
+	config := applyAndDecode(t, parseRoot(t, "{}"), nil,
+		"--github.replace_pr_links=true", "--github.replace_hash_links=true")
+
+	if !config.Github.ReplacePullRequestLinks || !config.Github.ReplaceHashLinks {
+		t.Errorf("github = %+v, want both replace flags on", config.Github)
+	}
+}
+
+func TestEnvOverrides_GithubReplaceHashLinks(t *testing.T) {
+	config := applyAndDecode(t, parseRoot(t, "{}"), map[string]string{"SHIPNOTES_GITHUB_REPLACE_HASH_LINKS": "true"})
+	if !config.Github.ReplaceHashLinks {
+		t.Errorf("github.replace_hash_links = false, want true from the environment")
+	}
+}
+
 func TestApplyOverrides_Problems(t *testing.T) {
 	tests := map[string]struct {
 		override Override
