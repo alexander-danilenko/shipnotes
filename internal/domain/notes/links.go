@@ -163,19 +163,22 @@ func outsideLinks(text string, change func(string) string) string {
 // hasPullRequestReference reports whether any text holds a "(#123)" outside an
 // existing link, so a range without one does not ask GitHub at all.
 func hasPullRequestReference(texts []string) bool {
-	found := false
-
 	for _, text := range texts {
-		// outsideLinks is the one place that knows what is already a link;
-		// this change only looks at each part and returns it unchanged.
+		found := false
+
+		// Reuses outsideLinks's split only to read the parts; each comes back unchanged.
 		outsideLinks(text, func(part string) string {
 			found = found || pullRequestReference.MatchString(part)
 
 			return part
 		})
+
+		if found {
+			return true
+		}
 	}
 
-	return found
+	return false
 }
 
 // hashCandidates returns every distinct hash-like word in the texts outside an
@@ -184,8 +187,7 @@ func hashCandidates(texts []string) []string {
 	var candidates []string
 
 	for _, text := range texts {
-		// outsideLinks is the one place that knows what is already a link;
-		// this change only collects each part's hashes and returns it unchanged.
+		// Reuses outsideLinks's split only to read the parts; each comes back unchanged.
 		outsideLinks(text, func(part string) string {
 			for _, hash := range shortHash.FindAllString(part, -1) {
 				if !slices.Contains(candidates, hash) {
