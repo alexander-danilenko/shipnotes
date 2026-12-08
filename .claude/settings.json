@@ -1,7 +1,5 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
-  "autoMemoryEnabled": true,
-  "plansDirectory": "docs/claude-plans",
   "env": {
     "DISABLE_ERROR_REPORTING": "1",
     "DISABLE_FEEDBACK_COMMAND": "1",
@@ -13,25 +11,6 @@
     "commit": "",
     "pr": "",
     "sessionUrl": false
-  },
-
-  "enabledPlugins": {
-    "ponytail@ponytail": true,
-    "compound-engineering@compound-engineering-plugin": true
-  },
-  "extraKnownMarketplaces": {
-    "ponytail": {
-      "source": {
-        "source": "github",
-        "repo": "DietrichGebert/ponytail"
-      }
-    },
-    "compound-engineering-plugin": {
-      "source": {
-        "source": "github",
-        "repo": "EveryInc/compound-engineering-plugin"
-      }
-    }
   },
   "hooks": {
     "PostToolUse": [
@@ -45,5 +24,27 @@
         ]
       }
     ]
-  }
+  },
+  "enabledPlugins": {
+    "ponytail@ponytail": true,
+    "compound-engineering@compound-engineering-plugin": true
+  },
+  "extraKnownMarketplaces": {
+    "ponytail": {
+      "source": {
+        "source": "github",
+        "repo": "DietrichGebert/ponytail"
+      },
+      "autoUpdate": true
+    },
+    "compound-engineering-plugin": {
+      "source": {
+        "source": "github",
+        "repo": "EveryInc/compound-engineering-plugin"
+      },
+      "autoUpdate": true
+    }
+  },
+  "plansDirectory": "docs/claude-plans",
+  "autoMemoryEnabled": true
 }
