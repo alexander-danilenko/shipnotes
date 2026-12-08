@@ -411,6 +411,33 @@ func TestRoutingSeesTheProjectOfAnUnreturnedTicket(t *testing.T) {
 	assertEqual(t, "groups", groupCommits(model), map[string][]string{"Frontend": {"a1"}})
 }
 
+// Routing sees each ticket's own project title, while a project's title in
+// the notes comes from its first ticket in tickets_order. A ticket Jira did not
+// return sorts last, so the returned ticket names the project.
+func TestProjectTitleComesFromItsFirstTicketWhileRoutingSeesEachTicketsOwn(t *testing.T) {
+	returned := mkIssue("FE-2", "Done", day(1))
+	returned.ProjectName = "Frontend"
+	settings := notes.Settings{
+		TicketSubject: jiraKeys,
+		Rules:         []routing.Rule{{When: when(t, "ticket_project_name", "/^FE$/"), Actions: addTo("Bare key")}},
+	}
+	commits := []commit.Commit{mkCommit("a1", "FE-1: not returned"), mkCommit("b2", "FE-2: returned")}
+
+	model := build(t, &fakeProvider{issues: []issue.Issue{returned}}, settings, commits, nil)
+
+	assertEqual(t, "groups", groupCommits(model), map[string][]string{"Bare key": {"a1"}})
+	assertEqual(t, "projects.FE.title", model.Projects["FE"].Title, "Frontend")
+}
+
+// A custom ticket pattern may find a key with no dash; that key is its own project.
+func TestKeyWithNoDashIsItsOwnProject(t *testing.T) {
+	settings := notes.Settings{TicketSubject: regexp.MustCompile(`^HOTFIX`)}
+
+	model := build(t, &fakeProvider{}, settings, []commit.Commit{mkCommit("a1", "HOTFIX: x")}, nil)
+
+	assertEqual(t, "tickets.HOTFIX.project", model.Tickets["HOTFIX"].Project, "HOTFIX")
+}
+
 func TestRoutingSeesTheConfiguredProjectName(t *testing.T) {
 	settings := notes.Settings{
 		TicketSubject: jiraKeys,

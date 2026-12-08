@@ -122,6 +122,7 @@ shipnotes/
 │   │   │             links.go        #   Commit, pull-request and ticket URLs; GitHub link rewriting.
 │   │   │             github_index.go #   Port: which pull requests and commits exist on GitHub.
 │   │   │             builder.go      #   Domain service: commits + tickets + routing rules → model.
+│   │   │             ticket.go       #   Resolves each ticket once: project, title, filter, dates.
 │   │   │             renderer.go     #   Port: render the model to text.
 │   │   ├── routing/  regex.go        #   /pattern/flags regex literals → Go regexp.
 │   │   │             condition.go    #   Condition interface, Commit/Ticket view, All/Any/Not.
