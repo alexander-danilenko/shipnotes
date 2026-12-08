@@ -8,7 +8,7 @@
 
 > *Ship notes, not sh\*t notes* — one well-formed release-notes file beats a wall of raw `git log`.
 
-`shipnotes` turns your git history into a release-notes file: JSON today, Markdown later (TBD). It reads the commits since your last release, sorts them into the groups you define with ordered **commit parsers**, and, when you turn Jira on, links each commit to its Jira tickets and their status.
+`shipnotes` turns your git history into a release-notes file: Markdown laid out by a template you control, or JSON for other tools. It reads the commits since your last release, sorts them into the groups you define with ordered **commit parsers**, and, when you turn Jira on, links each commit to its Jira tickets and their status.
 
 It is **agnostic of your git workflow and commit conventions**: Conventional Commits, Jira keys in the subject, or a naming scheme of your own. Nothing about commit types, groups or ticket statuses is built in; the config decides all of it, and the [templates](templates/) give reasonable defaults to start from.
 
@@ -60,7 +60,7 @@ From inside your git repository, create the config once, then generate the notes
 
 ```bash
 shipnotes init conventional   # writes .shipnotes.yml in the repository root
-shipnotes                     # writes SHIPNOTES.json for the commits since the newest release tag
+shipnotes                     # writes SHIPNOTES.md for the commits since the newest release tag
 ```
 
 Commit `.shipnotes.yml` so your team shares it. `shipnotes` without a config file stops and tells you to run `shipnotes init`.
@@ -89,8 +89,8 @@ shipnotes init <template> [--repo-dir DIR]
 
 ### Options
 
-- **`-o`, `--output FILE`** — Output file (default: `SHIPNOTES.json`, or `SHIPNOTES.md` with `--format=markdown`). A relative path is written inside the repository directory.
-- **`--format FORMAT`** — `json` (default) or `markdown` (TBD).
+- **`-o`, `--output FILE`** — Output file (default: `SHIPNOTES.md`, or `SHIPNOTES.json` with `--format=json`). A relative path is written inside the repository directory.
+- **`--format FORMAT`** — `markdown` (default) or `json`.
 - **`--repo-dir DIR`** — Root of the git repository to read (default: found by searching from the current directory upward). The config files are read from it, so give the root, not a subdirectory.
 - **`--<config.key>=<value>`** — Override one config key for this run. See [Overriding config for one run](#overriding-config-for-one-run).
 - **`-v`, `--version`** — Show the version and exit.
@@ -102,8 +102,8 @@ shipnotes init <template> [--repo-dir DIR]
 # Everything since the newest release tag:
 shipnotes
 
-# Everything since a given tag, as Markdown (TBD):
-shipnotes v1.0.0 --format=markdown
+# Everything since a given tag, as JSON:
+shipnotes v1.0.0 --format=json
 
 # Since this branch diverged from main (notes for the current feature branch):
 shipnotes $(git merge-base origin/main HEAD)
@@ -151,11 +151,37 @@ The flag changes nothing by itself. Route flagged commits with an `already_shipp
 
 ## Output
 
-The default output is `SHIPNOTES.json`: the full model, so other tools can build their own notes. Each kind of item (`commits`, `groups`, `projects`, `tickets`) is a map keyed by hash, name or key, with a matching `*_order` list. Items refer to each other by key, and `missing_tickets` lists the filter's tickets that no commit carries.
+The default output is `SHIPNOTES.md`, written by a Go [`text/template`](https://pkg.go.dev/text/template) in `markdown.template`. Without one, shipnotes uses its built-in template: a heading per group over a plain list of commits, then Ungrouped and Missing tickets. The templates `init` writes each carry a template you can edit; the Jira ones list each ticket with its commits under every group:
 
-- [`schema/shipnotes-output.schema.json`](schema/shipnotes-output.schema.json) is its JSON Schema. Every file names it in its `$schema` key, pinned to the shipnotes version that wrote it.
+```markdown
+## Fixes
 
-**Markdown output is TBD.** `--format=markdown` writes `SHIPNOTES.md`, with one table per group, then Ungrouped and Missing tickets. Its layout will change.
+- [PROJ-1](https://acme.atlassian.net/browse/PROJ-1) - Login page
+  - ccccccc PROJ-1: fix login typo by `Jane Smith, Bob`
+- ddddddd fix flaky upload test by `Bob`
+```
+
+**The template reads exactly what `--format=json` writes**, by the same key names, so run `shipnotes --format=json` to see your data. Each kind of item (`commits`, `groups`, `projects`, `tickets`) is a map keyed by hash, name or key, with a matching `*_order` list; walk the list and look each item up with `index`:
+
+```yaml
+markdown:
+  template: |
+    {{- range $group_name := .groups_order }}
+    ## {{ $group_name }}
+    {{ range $commit_hash := (index $.groups $group_name).commits }}
+      {{- $commit := index $.commits $commit_hash }}
+    - [{{ $commit.short_hash }}]({{ $commit.url }}) {{ $commit.topic }} by {{ $commit.authors | join ", " }}
+    {{ end }}
+    {{- end }}
+```
+
+- Links are ready to print: `$commit.url`, `$ticket.url` and each of `$commit.pull_requests` carry a complete URL, empty when the site is unknown.
+- Each group indexes its own tickets (`tickets` and `tickets_order`), so "ticket, then its commits" per group is a plain loop.
+- A key the data does not have is an error, so a typo never prints `<no value>`. A template that does not parse fails validation, naming its line in the config file.
+- `join` is the one function added to Go's own: `{{ $commit.authors | join ", " }}`.
+- `template: |` keeps the final newline; `|-` drops it. Every rule is in [`templates/example.config_template.yml`](templates/example.config_template.yml).
+
+`--format=json` writes `SHIPNOTES.json`, the same data for other tools. [`schema/shipnotes-output.schema.json`](schema/shipnotes-output.schema.json) is its JSON Schema; every file names it in its `$schema` key, pinned to the shipnotes version that wrote it.
 
 ## Development
 

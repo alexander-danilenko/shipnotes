@@ -25,6 +25,23 @@ The two JSON Schemas are contracts, and each has a Go twin. **A change to either
 
 `config/schema_sync_test.go` and `jsonoutput/schema_sync_test.go` catch drift in key names and required lists only; types, descriptions and defaults are kept in step by hand.
 
+## Keep the JSON output index-rich (mandatory)
+
+A Markdown template (`markdown.template`) reads exactly the `--format=json` document and nothing else, so **anything a template could need must be in the JSON**: a user must be able to iterate over anything and reference anything without computing it.
+
+- Every map has an `*_order` list beside it, and every cross-reference is a key that resolves in a top-level map (a commit's `tickets`, a ticket's `commits` and `project`, a group's `commits` and its own `tickets` index).
+- Every link is a complete URL on the object it belongs to (`url` on commits, tickets and pull requests), never a base URL a template must join with a key.
+- A value a renderer or template would otherwise derive (a grouping, a link, a date, a list of commits in no group) is added to the `notes` model, its JSON schema and the goldens — never computed only inside a renderer. Renderers compute nothing.
+
+## Writing templates (mandatory)
+
+Every Go `text/template` this project ships or documents — the built-in Markdown template, the `markdown.template` in `templates/`, and examples in docs — is written for a reader who has never used Go templates:
+
+- Name every variable in full. A collection is plural (`$commits`, `$tickets`), an item is the singular of its collection: `range $commit_hash := .commits_order`, `range $ticket := .missing_tickets`, `range $group_name := .groups_order`. Never `$t`, `$c`, `$i`, `$item`, `$this`, and never a bare `.` as the loop item: every `range` binds a named variable.
+- Give a looked-up object its own variable (`{{ $commit := index $.commits $commit_hash }}`) rather than nesting `(index …)` inside an output line.
+- Put each action on its own line and trim with `{{-` / `-}}`, so the blank lines in the output are visible in the template. A line used in several places is one `define` block.
+- Use only Go's own functions plus `join`. A new template function needs the same justification as a new dependency.
+
 ## Guiding principles (read before changing anything)
 
 1. **Optimize for the reader, not the writer.** This code is meant to be understood by people who have *never written Go*. Prefer a few extra lines of obvious code over one clever line. Every exported type and function has a doc comment that says what it does in plain English.
@@ -63,8 +80,8 @@ Before considering any task complete, **all of these must pass**: `go build`, `g
 ```bash
 shipnotes init conventional          # write a template as .shipnotes.yml in the repo root (once)
 shipnotes [<ref>] \
-  -o SHIPNOTES.json \                # output file (default: SHIPNOTES.json, or SHIPNOTES.md)
-  --format json \                    # json (default) or markdown (TBD)
+  -o SHIPNOTES.md \                  # output file (default: SHIPNOTES.md, or SHIPNOTES.json)
+  --format markdown \                # markdown (default, via markdown.template) or json
   --repo-dir /path/to/repo \         # git repo to read; its root holds the config (default: auto-detected)
   --jira.filter.jql="fixVersion = earliestUnreleasedVersion(PROJ)"   # any config key, as --<dotted.key>=<value>
 ```
@@ -102,6 +119,7 @@ shipnotes/
 │   │   ├── issue/    issue.go        #   Issue entity.
 │   │   │             provider.go     #   Port: load issues by key.
 │   │   ├── notes/    model.go        #   The shipnotes data model + Coordinates.
+│   │   │             links.go        #   Commit, pull-request and ticket URLs.
 │   │   │             builder.go      #   Domain service: commits + tickets + parsers → model.
 │   │   │             renderer.go     #   Port: render the model to text.
 │   │   ├── parser/   regex.go        #   /pattern/flags regex literals → Go regexp.
@@ -118,10 +136,10 @@ shipnotes/
 │   │   ├── jira/       client.go     #   Jira REST API → issue.Issue (issue.Provider + IssueSearcher).
 │   │   │               types.go      #     Jira API response types (JSON only).
 │   │   │               errors.go     #     Friendly network / API error messages.
-│   │   ├── markdown/   renderer.go   #   text/template render (notes.Renderer).
-│   │   │               view.go       #     Model → template rows (links, escaping).
-│   │   │               templates/shipnotes.tmpl  # The Markdown template.
-│   │   ├── jsonoutput/ renderer.go   #   encoding/json render, the default output, with $schema (notes.Renderer).
+│   │   ├── markdown/   renderer.go   #   Runs markdown.template on the JSON output (notes.Renderer).
+│   │   │               parse.go      #     ParseTemplate (+ join); also used by config validation.
+│   │   │               templates/shipnotes.tmpl  # The built-in template.
+│   │   ├── jsonoutput/ renderer.go   #   encoding/json render, with $schema (notes.Renderer).
 │   │   ├── config/     file.go       #   Reads + merges .shipnotes(.local).yml (gates 1-2).
 │   │   │               override.go   #     Env + --dotted.key= overrides; validate.go: gate 3.
 │   │   │               dotenv.go     #     env_files reader (LoadEnvFiles, in config.go).
@@ -155,12 +173,12 @@ shipnotes/
 
 ## The golden-file strategy
 
-`testdata/cases/*.json` are sample inputs: each one is a `notes.ReleaseNotes` model under `notes`, plus the `github_base_url` and `jira_base_url` to link it with. `testdata/golden/*.golden` are the **exact** Markdown the template produces for those inputs, and `testdata/golden/*.json.golden` the exact JSON. `internal/infrastructure/markdown/renderer_test.go` and `internal/infrastructure/jsonoutput/renderer_test.go` render each case and assert the bytes match its golden file. This is how an unintended rendering change is caught.
+`testdata/cases/*.json` are sample inputs: each one is a `notes.ReleaseNotes` model under `notes`, links included. `testdata/golden/*.golden` are the **exact** Markdown the built-in template produces for those inputs, `testdata/golden/*.json.golden` the exact JSON, and `testdata/golden/template_<name>.golden` the Markdown of each config template in `templates/` for the `tickets_across_groups` case. `internal/infrastructure/markdown/renderer_test.go`, `internal/infrastructure/jsonoutput/renderer_test.go` and `internal/cli/template_markdown_test.go` render them and assert the bytes match. This is how an unintended rendering change is caught.
 
 To regenerate the golden files after an intentional template or model change:
 
 ```bash
-go test ./internal/infrastructure/markdown ./internal/infrastructure/jsonoutput -update
+go test ./internal/infrastructure/markdown ./internal/infrastructure/jsonoutput ./internal/cli -update
 ```
 
 Then review the resulting diff before committing it — the diff *is* the record of what your change did to the output.
