@@ -365,7 +365,7 @@ func (m *ReleaseNotes) addCommit(
 	for _, key := range keys {
 		ticket, ok := m.Tickets[key]
 		if !ok {
-			ticket = newTicket(key, tickets, coords, matchesFilter(key, inFilter), false)
+			ticket = newTicket(key, tickets, coords, matchesFilter(key, inFilter))
 		}
 
 		ticket.Commits = append(ticket.Commits, hash)
@@ -390,9 +390,7 @@ func (m *ReleaseNotes) setTicketsOrder() {
 }
 
 // newTicket builds a ticket from what Jira returned for key, with no commits.
-func newTicket(
-	key string, tickets map[string]issue.Issue, coords Coordinates, matchFilter, missingInRange bool,
-) Ticket {
+func newTicket(key string, tickets map[string]issue.Issue, coords Coordinates, matchFilter bool) Ticket {
 	found := tickets[key]
 
 	createdAt := ""
@@ -401,15 +399,14 @@ func newTicket(
 	}
 
 	return Ticket{
-		Key:            key,
-		Project:        projectKey(key, found),
-		Title:          found.Title,
-		Status:         found.Status,
-		CreatedAt:      createdAt,
-		URL:            ticketURL(coords.JiraBaseURL, key),
-		MatchFilter:    matchFilter,
-		MissingInRange: missingInRange,
-		Commits:        []string{},
+		Key:         key,
+		Project:     projectKey(key, found),
+		Title:       found.Title,
+		Status:      found.Status,
+		CreatedAt:   createdAt,
+		URL:         ticketURL(coords.JiraBaseURL, key),
+		MatchFilter: matchFilter,
+		Commits:     []string{},
 	}
 }
 
@@ -522,7 +519,9 @@ func (m *ReleaseNotes) addMissingTickets(
 
 	for _, key := range filterKeys {
 		if !rangeKeys[key] {
-			missing[key] = newTicket(key, tickets, coords, true, true) // the filter returned it
+			ticket := newTicket(key, tickets, coords, true) // the filter returned it
+			ticket.MissingInRange = true
+			missing[key] = ticket
 		}
 	}
 
