@@ -127,7 +127,7 @@ func TestDefaultTemplateSections(t *testing.T) {
 		{
 			name: "conventional_no_jira",
 			// A commit with no known author leaves out "by".
-			contain:    []string{"- 1111111 feat: add UTF-8 export (#12) by `Jane Smith, bob`\n", "- 3333333 feat: dark mode\n"},
+			contain:    []string{"- [1111111](https://github.com/acme/widgets/commit/1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa) feat: add UTF-8 export (#12) by `Jane Smith, bob`\n", "- [3333333](https://github.com/acme/widgets/commit/3333333aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa) feat: dark mode\n"},
 			notContain: []string{"/browse/"},
 		},
 	}
@@ -151,7 +151,7 @@ func TestDefaultTemplateSections(t *testing.T) {
 	}
 
 	// A commit in two groups is listed under both.
-	if got := mustRender(t, "", loadCase(t, "multi_group")); strings.Count(got, "- 2222222 ") != 2 {
+	if got := mustRender(t, "", loadCase(t, "multi_group")); strings.Count(got, "- [2222222](") != 2 {
 		t.Errorf("multi-group commit should appear twice:\n%s", got)
 	}
 }

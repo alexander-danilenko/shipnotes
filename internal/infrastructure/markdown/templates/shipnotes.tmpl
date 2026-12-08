@@ -38,6 +38,6 @@
 
 {{- define "commit line" }}
   {{- $commit := . -}}
-  - {{ $commit.short_hash }} {{ $commit.topic }}
+  - {{ if $commit.url }}[{{ $commit.short_hash }}]({{ $commit.url }}){{ else }}{{ $commit.short_hash }}{{ end }} {{ $commit.topic }}
   {{- if $commit.authors }} by `{{ $commit.authors | join ", " }}`{{ end }}
 {{- end }}

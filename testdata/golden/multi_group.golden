@@ -5,9 +5,9 @@
 
 ## Fixes
 
-- 1111111 fix: retry uploads by `Jane Smith`
-- 2222222 Revert "fix: retry uploads" by `Bob`
+- [1111111](https://github.com/acme/widgets/commit/1111111ccccccccccccccccccccccccccccccccc) fix: retry uploads by `Jane Smith`
+- [2222222](https://github.com/acme/widgets/commit/2222222ccccccccccccccccccccccccccccccccc) Revert "fix: retry uploads" by `Bob`
 
 ## Reverted
 
-- 2222222 Revert "fix: retry uploads" by `Bob`
+- [2222222](https://github.com/acme/widgets/commit/2222222ccccccccccccccccccccccccccccccccc) Revert "fix: retry uploads" by `Bob`
