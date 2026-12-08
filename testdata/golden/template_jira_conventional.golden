@@ -1,0 +1,25 @@
+# Release notes
+
+- **Generated:** 2026-12-08T10:30:00Z
+- **Repository:** https://github.com/acme/widgets
+
+## Features
+
+- [PROJ-1](https://acme.atlassian.net/browse/PROJ-1) - Login page
+  - aaaaaaa PROJ-1: add login form by `Jane Smith`
+
+## Fixes
+
+- [PROJ-1](https://acme.atlassian.net/browse/PROJ-1) - Login page
+  - ccccccc PROJ-1: fix login typo by `Jane Smith, Bob`
+- [PROJ-2](https://acme.atlassian.net/browse/PROJ-2) - Checkout crash
+  - bbbbbbb PROJ-2: fix crash on empty cart by `Bob`
+- ddddddd fix flaky upload test by `Bob`
+
+## Ungrouped
+
+- eeeeeee wip by `Jane Smith`
+
+## Missing tickets
+
+- [PROJ-9](https://acme.atlassian.net/browse/PROJ-9) - Document the API

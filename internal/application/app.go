@@ -25,7 +25,7 @@ type Writer interface {
 }
 
 // IssueSearcher resolves a JQL query into the keys of the issues it matches,
-// used only when the caller passed --jql. The Jira client implements it. Keeping
+// used only when the config sets jira.filter.jql. The Jira client implements it. Keeping
 // it behind a port lets the use case turn the query into the release issue list
 // without the application layer depending on the Jira adapter.
 type IssueSearcher interface {
@@ -39,18 +39,17 @@ type Service struct {
 	renderer   notes.Renderer
 	writer     Writer
 	searcher   IssueSearcher
-	coords     notes.Coordinates
 	workingDir string
 }
 
-// New constructs the Service from its ports and configuration.
+// New constructs the Service from its ports and configuration. searcher may be
+// nil when Jira is off; the JQL filter is then skipped.
 func New(
 	repo commit.Repository,
 	builder *notes.Builder,
 	renderer notes.Renderer,
 	writer Writer,
 	searcher IssueSearcher,
-	coords notes.Coordinates,
 	workingDir string,
 ) *Service {
 	return &Service{
@@ -59,7 +58,6 @@ func New(
 		renderer:   renderer,
 		writer:     writer,
 		searcher:   searcher,
-		coords:     coords,
 		workingDir: workingDir,
 	}
 }
@@ -68,9 +66,9 @@ func New(
 type Input struct {
 	CommitHash string
 	OutputPath string
-	// JQL is the optional --jql query that selects the release issue list. When
-	// empty, no issues are pre-selected and the builder summarizes every issue
-	// found in the commit range instead.
+	// JQL is the optional jira.filter.jql query that selects the release's
+	// tickets. When empty, no filter applies and every ticket in the commit
+	// range is kept.
 	JQL string
 }
 
@@ -81,8 +79,8 @@ type Result struct {
 }
 
 // Run executes the full flow: validate the commit, read the commits, resolve the
-// release issue IDs from the JQL query (when given), build the model, render the
-// Markdown, and write it to disk.
+// filter's ticket keys from the JQL query (when given), build the model, render
+// it, and write it to disk.
 func (s *Service) Run(ctx context.Context, in Input) (Result, error) {
 	valid, err := s.repo.Validate(ctx, in.CommitHash)
 	if err != nil {
@@ -101,15 +99,17 @@ func (s *Service) Run(ctx context.Context, in Input) (Result, error) {
 		return Result{}, err
 	}
 
-	var releaseIssueIDs []string
-	if in.JQL != "" {
-		releaseIssueIDs, err = s.searcher.SearchByJQL(ctx, in.JQL)
+	// Nil keys mean "no filter"; the builder tells that apart from a query that
+	// matched nothing.
+	var filterKeys []string
+	if in.JQL != "" && s.searcher != nil {
+		filterKeys, err = s.searcher.SearchByJQL(ctx, in.JQL)
 		if err != nil {
 			return Result{}, err
 		}
 	}
 
-	data, err := s.builder.Build(ctx, s.coords, commits, releaseIssueIDs)
+	data, err := s.builder.Build(ctx, commits, filterKeys)
 	if err != nil {
 		return Result{}, err
 	}

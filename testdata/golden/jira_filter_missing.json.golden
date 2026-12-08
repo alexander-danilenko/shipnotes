@@ -1,0 +1,161 @@
+{
+  "$schema": "https://example.com/shipnotes-output.schema.json",
+  "generated_at": "2026-12-08T10:30:00Z",
+  "repository_url": "https://github.com/acme/widgets",
+  "commits": {
+    "1111111bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": {
+      "hash": "1111111bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "short_hash": "1111111",
+      "url": "https://github.com/acme/widgets/commit/1111111bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "topic": "fe-1: add login (#7)",
+      "body": "fe-1: add login (#7)",
+      "authors": [
+        "Jane Smith"
+      ],
+      "groups": [
+        "Ready"
+      ],
+      "tickets": [
+        "FE-1"
+      ],
+      "pull_requests": [
+        {
+          "number": 7,
+          "url": "https://github.com/acme/widgets/pull/7"
+        }
+      ]
+    },
+    "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": {
+      "hash": "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "short_hash": "2222222",
+      "url": "https://github.com/acme/widgets/commit/2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "topic": "OPS-2 FE-1: tune pool",
+      "body": "OPS-2 FE-1: tune pool\n\nCo-authored-by: Bob <bob@acme.com>",
+      "authors": [
+        "Jane Smith",
+        "Bob"
+      ],
+      "groups": [
+        "Ready"
+      ],
+      "tickets": [
+        "OPS-2",
+        "FE-1"
+      ],
+      "pull_requests": []
+    },
+    "3333333bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": {
+      "hash": "3333333bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "short_hash": "3333333",
+      "url": "https://github.com/acme/widgets/commit/3333333bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "topic": "FE-50: unrelated tweak",
+      "body": "FE-50: unrelated tweak",
+      "authors": [
+        "Bob"
+      ],
+      "groups": [
+        "Outside release"
+      ],
+      "tickets": [],
+      "pull_requests": []
+    }
+  },
+  "commits_order": [
+    "1111111bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "3333333bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  ],
+  "groups": {
+    "Outside release": {
+      "commits": [
+        "3333333bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      ],
+      "tickets": {},
+      "tickets_order": []
+    },
+    "Ready": {
+      "commits": [
+        "1111111bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      ],
+      "tickets": {
+        "FE-1": [
+          "1111111bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        ],
+        "OPS-2": [
+          "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        ]
+      },
+      "tickets_order": [
+        "FE-1",
+        "OPS-2"
+      ]
+    }
+  },
+  "groups_order": [
+    "Ready",
+    "Outside release"
+  ],
+  "ungrouped": [],
+  "projects": {
+    "FE": {
+      "key": "FE",
+      "title": "Frontend",
+      "tickets": [
+        "FE-1"
+      ]
+    },
+    "OPS": {
+      "key": "OPS",
+      "title": "OPS",
+      "tickets": [
+        "OPS-2"
+      ]
+    }
+  },
+  "projects_order": [
+    "FE",
+    "OPS"
+  ],
+  "tickets": {
+    "FE-1": {
+      "key": "FE-1",
+      "project": "FE",
+      "title": "Add login",
+      "status": "Done",
+      "created_at": "2026-12-01T09:00:00Z",
+      "url": "https://acme.atlassian.net/browse/FE-1",
+      "commits": [
+        "1111111bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "OPS-2": {
+      "key": "OPS-2",
+      "project": "OPS",
+      "title": "",
+      "status": "",
+      "created_at": "",
+      "url": "https://acme.atlassian.net/browse/OPS-2",
+      "commits": [
+        "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      ]
+    }
+  },
+  "tickets_order": [
+    "FE-1",
+    "OPS-2"
+  ],
+  "missing_tickets": [
+    {
+      "key": "FE-9",
+      "project": "FE",
+      "title": "Document the API",
+      "status": "In Progress",
+      "created_at": "2026-11-20T08:30:00+02:00",
+      "url": "https://acme.atlassian.net/browse/FE-9",
+      "commits": []
+    }
+  ]
+}

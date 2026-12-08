@@ -29,7 +29,7 @@ var (
 )
 
 // parse turns raw `git log` output into a slice of domain commits, in the order
-// git produced them (newest first).
+// git produced them (Log asks for oldest first).
 func parse(gitLog string) []commit.Commit {
 	blocks := splitIntoCommitBlocks(gitLog)
 
@@ -88,9 +88,6 @@ func parseCommit(block string) commit.Commit {
 		Authors:       parseAuthors(block),
 		Topic:         topic,
 		Message:       message,
-		JiraIssueIDs:  commit.ExtractIssueIDs(topic),
-		IsRevert:      commit.IsRevertTopic(topic),
-		IsReapply:     commit.IsReapplyTopic(topic),
 	}
 }
 

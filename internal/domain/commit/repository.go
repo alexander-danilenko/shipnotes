@@ -10,6 +10,7 @@ type Repository interface {
 	// only when ref is malformed (a usage mistake); a well-formed ref that simply
 	// does not exist returns (false, nil) so the caller can show a friendly hint.
 	Validate(ctx context.Context, ref string) (bool, error)
-	// Log returns the commits from ref (exclusive) up to HEAD, newest first.
+	// Log returns the commits from ref (exclusive) up to HEAD, oldest first.
+	// ref is a commit hash or a branch or tag name.
 	Log(ctx context.Context, ref string) ([]Commit, error)
 }

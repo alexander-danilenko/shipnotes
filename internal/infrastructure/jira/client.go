@@ -24,9 +24,11 @@ const (
 	requestTimeout = 30 * time.Second
 	// searchPath is the Jira REST endpoint used to look issues up by key.
 	searchPath = "/rest/api/3/search/jql"
-	// issueFields lists the fields we ask Jira to return. We only display the
-	// summary and status, so we request only those.
-	issueFields = "summary,status"
+	// issueFields lists the fields we ask Jira to return: only the ones the
+	// notes use.
+	issueFields = "summary,status,created,project"
+	// createdLayout is the format of Jira's `created` timestamp.
+	createdLayout = "2006-01-02T15:04:05.000-0700"
 )
 
 // Client fetches issues from Jira using Basic authentication (email + API
@@ -122,11 +124,11 @@ func (c *Client) SearchByJQL(ctx context.Context, jql string) ([]string, error) 
 	}
 
 	// A successful search that matches nothing is not an error, but it is rarely
-	// what the user intended: the run continues by summarizing every issue in the
-	// commit range (see notes.Builder), so warn rather than report a quiet success.
+	// what the user intended: the run continues with every ticket outside the
+	// release (see notes.Builder), so warn rather than report a quiet success.
 	if len(keys) == 0 {
 		c.reporter.Warn("⚠️  JQL query matched no issues.")
-		c.reporter.Warn("   Falling back to summarizing all issues found in the commit range.")
+		c.reporter.Warn("   No ticket counts as part of the release; commits with tickets go to the filter group.")
 
 		return keys, nil
 	}
@@ -137,18 +139,25 @@ func (c *Client) SearchByJQL(ctx context.Context, jql string) ([]string, error) 
 }
 
 // toDomain maps a Jira API issue onto the clean domain entity. A missing status
-// becomes an empty string, which the shipnotes builder shows as "Unknown".
+// or project becomes an empty string, and a missing or unreadable creation date
+// the zero time: a ticket's display must not fail the whole run.
 func toDomain(raw apiIssue) issue.Issue {
-	status := ""
+	mapped := issue.Issue{Key: raw.Key, Title: raw.Fields.Summary}
+
 	if raw.Fields.Status != nil {
-		status = raw.Fields.Status.Name
+		mapped.Status = raw.Fields.Status.Name
 	}
 
-	return issue.Issue{
-		Key:    raw.Key,
-		Title:  raw.Fields.Summary,
-		Status: status,
+	if raw.Fields.Project != nil {
+		mapped.Project = raw.Fields.Project.Key
+		mapped.ProjectName = raw.Fields.Project.Name
 	}
+
+	if created, err := time.Parse(createdLayout, raw.Fields.Created); err == nil {
+		mapped.Created = created
+	}
+
+	return mapped
 }
 
 // fetchBatch retrieves one batch of issues by key, building the JQL clause from

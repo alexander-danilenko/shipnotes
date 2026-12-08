@@ -1,0 +1,89 @@
+{
+  "notes": {
+    "generated_at": "2026-12-08T10:30:00Z",
+    "repository_url": "https://github.com/acme/widgets",
+    "commits": {
+      "1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+        "hash": "1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "short_hash": "1111111",
+        "url": "https://github.com/acme/widgets/commit/1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "topic": "feat: add UTF-8 export (#12)",
+        "body": "feat: add UTF-8 export (#12)",
+        "authors": [
+          "Jane Smith",
+          "bob"
+        ],
+        "groups": [
+          "Features"
+        ],
+        "tickets": [],
+        "pull_requests": [
+          {
+            "number": 12,
+            "url": "https://github.com/acme/widgets/pull/12"
+          }
+        ]
+      },
+      "2222222aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+        "hash": "2222222aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "short_hash": "2222222",
+        "url": "https://github.com/acme/widgets/commit/2222222aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "topic": "fix: handle a|b in names",
+        "body": "fix: handle a|b in names",
+        "authors": [
+          "Bob"
+        ],
+        "groups": [
+          "Fixes"
+        ],
+        "tickets": [],
+        "pull_requests": []
+      },
+      "3333333aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+        "hash": "3333333aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "short_hash": "3333333",
+        "url": "https://github.com/acme/widgets/commit/3333333aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "topic": "feat: dark mode",
+        "body": "feat: dark mode",
+        "authors": [],
+        "groups": [
+          "Features"
+        ],
+        "tickets": [],
+        "pull_requests": []
+      }
+    },
+    "commits_order": [
+      "1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "2222222aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "3333333aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    "groups": {
+      "Features": {
+        "commits": [
+          "1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "3333333aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ],
+        "tickets": {},
+        "tickets_order": []
+      },
+      "Fixes": {
+        "commits": [
+          "2222222aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ],
+        "tickets": {},
+        "tickets_order": []
+      }
+    },
+    "groups_order": [
+      "Features",
+      "Fixes"
+    ],
+    "ungrouped": [],
+    "projects": {},
+    "projects_order": [],
+    "tickets": {},
+    "tickets_order": [],
+    "missing_tickets": []
+  }
+}

@@ -1,0 +1,78 @@
+package config
+
+import (
+	"reflect"
+	"testing"
+)
+
+func TestLoadFiles_LocalScalarOverridesKeyByKey(t *testing.T) {
+	dir := writeFiles(t, map[string]string{
+		".shipnotes.yml":       "jira:\n  base_url: https://acme.atlassian.net\n  filter:\n    jql: project = A\n    group: Outside\n",
+		".shipnotes.local.yml": "jira:\n  filter:\n    jql: project = B\n",
+	})
+
+	files, err := LoadFiles(dir)
+	if err != nil {
+		t.Fatalf("LoadFiles: %v", err)
+	}
+
+	want := Jira{
+		BaseURL:            "https://acme.atlassian.net",
+		CommitSubjectRegex: DefaultCommitSubjectRegex,
+		Filter:             Filter{JQL: "project = B", Group: "Outside"},
+	}
+	if !reflect.DeepEqual(files.Config.Jira, want) {
+		t.Errorf("jira = %+v, want %+v", files.Config.Jira, want)
+	}
+}
+
+func TestLoadFiles_LocalArrayReplacesWhole(t *testing.T) {
+	dir := writeFiles(t, map[string]string{
+		".shipnotes.yml": "git:\n  remote: origin\n  commit_parsers:\n" +
+			"    - subject: /^feat/\n      actions: [{add_group: Features}]\n" +
+			"    - subject: /^fix/\n      actions: [{add_group: Fixes}]\n",
+		".shipnotes.local.yml": "git:\n  commit_parsers:\n    - subject: /^chore/\n      actions: [skip]\n",
+	})
+
+	files, err := LoadFiles(dir)
+	if err != nil {
+		t.Fatalf("LoadFiles: %v", err)
+	}
+
+	want := Git{
+		Remote:        "origin",
+		CommitParsers: []Parser{{Subject: Patterns{"/^chore/"}, Actions: []Action{{Kind: ActionSkip}}}},
+	}
+	if !reflect.DeepEqual(files.Config.Git, want) {
+		t.Errorf("git = %+v, want %+v", files.Config.Git, want)
+	}
+}
+
+func TestMergeNodes_KeepsLineNumbersAndInputs(t *testing.T) {
+	dir := writeFiles(t, map[string]string{
+		".shipnotes.yml":       "github:\n  repo: a/b\ngit:\n  remote: origin\n",
+		".shipnotes.local.yml": "\n\ngit:\n  remote: upstream\n",
+	})
+
+	files, err := LoadFiles(dir)
+	if err != nil {
+		t.Fatalf("LoadFiles: %v", err)
+	}
+
+	// git.remote comes from the local file, at its line 4; github.repo from the main file, at line 2.
+	git := files.Merged.Content[mapValueIndex(files.Merged, "git")]
+	if remote := git.Content[mapValueIndex(git, "remote")]; remote.Value != "upstream" || remote.Line != 4 {
+		t.Errorf("git.remote = %q at line %d, want upstream at line 4", remote.Value, remote.Line)
+	}
+
+	github := files.Merged.Content[mapValueIndex(files.Merged, "github")]
+	if repo := github.Content[mapValueIndex(github, "repo")]; repo.Line != 2 {
+		t.Errorf("github.repo line = %d, want 2", repo.Line)
+	}
+
+	// The main file's own tree is unchanged by the merge.
+	mainGit := files.Main.Root.Content[mapValueIndex(files.Main.Root, "git")]
+	if remote := mainGit.Content[mapValueIndex(mainGit, "remote")]; remote.Value != "origin" {
+		t.Errorf("main git.remote = %q after merge, want origin", remote.Value)
+	}
+}

@@ -47,80 +47,54 @@ func TestParseDotEnvLine(t *testing.T) {
 	}
 }
 
-func TestFindDotEnvFileWalksUp(t *testing.T) {
-	root := t.TempDir()
+func TestLoadEnvFiles(t *testing.T) {
+	base := t.TempDir()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
 
-	envPath := filepath.Join(root, ".env")
-	if err := os.WriteFile(envPath, []byte("FOO=bar\n"), 0o600); err != nil {
-		t.Fatalf("write .env: %v", err)
+	write := func(path, body string) {
+		t.Helper()
+
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatalf("write %s: %v", path, err)
+		}
 	}
 
-	nested := filepath.Join(root, "a", "b")
-	if err := os.MkdirAll(nested, 0o750); err != nil {
-		t.Fatalf("mkdir: %v", err)
+	write(filepath.Join(base, ".env.local"), "ENVF_FIRST=local\n")
+	write(filepath.Join(base, ".env"), "ENVF_FIRST=shared\nENVF_SHARED=shared\nENVF_REAL=file\n")
+	write(filepath.Join(home, ".env.home"), "ENVF_HOME=home\n")
+
+	absolute := filepath.Join(t.TempDir(), "abs.env")
+	write(absolute, "ENVF_ABS=abs\n")
+
+	t.Setenv("ENVF_REAL", "real")
+	// os.Setenv inside the loader is not undone by t.Setenv, so clean up.
+	t.Cleanup(func() {
+		for _, name := range []string{"ENVF_FIRST", "ENVF_SHARED", "ENVF_HOME", "ENVF_ABS"} {
+			_ = os.Unsetenv(name)
+		}
+	})
+
+	paths := []string{".env.local", ".env", "~/.env.home", absolute, "missing.env", "~/missing.env"}
+	if err := loadEnvFiles(base, paths); err != nil {
+		t.Fatalf("loadEnvFiles: %v", err)
 	}
 
-	t.Chdir(nested)
-
-	got, found := findDotEnvFile()
-	if !found {
-		t.Fatal("expected to find .env by walking up")
+	want := map[string]string{
+		"ENVF_FIRST":  "local", // the first file listed wins
+		"ENVF_SHARED": "shared",
+		"ENVF_REAL":   "real", // a real environment variable wins over every file
+		"ENVF_HOME":   "home", // ~/ is the home folder
+		"ENVF_ABS":    "abs",  // an absolute path is used as is
 	}
-	// Compare via EvalSymlinks to absorb macOS /private/var symlinking.
-	gotResolved, _ := filepath.EvalSymlinks(got)
-
-	wantResolved, _ := filepath.EvalSymlinks(envPath)
-	if gotResolved != wantResolved {
-		t.Errorf("got %q, want %q", gotResolved, wantResolved)
-	}
-}
-
-func TestLoadDotEnvFilePrecedence(t *testing.T) {
-	root := t.TempDir()
-
-	envBody := "FROM_FILE_ONLY=file-value\nALREADY_SET=file-value\n"
-	if err := os.WriteFile(filepath.Join(root, ".env"), []byte(envBody), 0o600); err != nil {
-		t.Fatalf("write .env: %v", err)
-	}
-
-	t.Chdir(root)
-
-	// A real environment variable must NOT be overwritten by the file.
-	t.Setenv("ALREADY_SET", "env-value")
-	// The file-only var would otherwise leak past the test, so clean it up.
-	t.Cleanup(func() { _ = os.Unsetenv("FROM_FILE_ONLY") })
-
-	if err := loadDotEnvFile(""); err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if got := os.Getenv("ALREADY_SET"); got != "env-value" {
-		t.Errorf("env var should win over .env: got %q, want %q", got, "env-value")
-	}
-
-	if got := os.Getenv("FROM_FILE_ONLY"); got != "file-value" {
-		t.Errorf("file-only var: got %q, want %q", got, "file-value")
+	for name, value := range want {
+		if got := os.Getenv(name); got != value {
+			t.Errorf("%s = %q, want %q", name, got, value)
+		}
 	}
 }
 
-func TestLoadDotEnvFileExplicitPath(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "custom.env")
-	if err := os.WriteFile(path, []byte("EXPLICIT_VAR=explicit-value\n"), 0o600); err != nil {
-		t.Fatalf("write env file: %v", err)
-	}
-
-	t.Cleanup(func() { _ = os.Unsetenv("EXPLICIT_VAR") })
-
-	if err := loadDotEnvFile(path); err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if got := os.Getenv("EXPLICIT_VAR"); got != "explicit-value" {
-		t.Errorf("explicit env file not loaded: got %q", got)
-	}
-}
-
-func TestLoadDotEnvFileExplicitUnreadableLineIsError(t *testing.T) {
+func TestLoadEnvFileUnreadableIsError(t *testing.T) {
 	// A line longer than bufio.Scanner's 64 KiB limit stops the scan mid-file.
 	path := filepath.Join(t.TempDir(), "long.env")
 	content := "LONG_VAR=" + strings.Repeat("x", 70*1024) + "\n"
@@ -129,15 +103,13 @@ func TestLoadDotEnvFileExplicitUnreadableLineIsError(t *testing.T) {
 		t.Fatalf("write env file: %v", err)
 	}
 
-	if err := loadDotEnvFile(path); err == nil {
-		t.Fatal("expected an error for an explicit env file that cannot be read to the end")
+	if err := loadEnvFile(path); err == nil {
+		t.Fatal("expected an error for an env file that cannot be read to the end")
 	}
 }
 
-func TestLoadDotEnvFileExplicitMissingIsError(t *testing.T) {
-	missing := filepath.Join(t.TempDir(), "missing.env")
-
-	if err := loadDotEnvFile(missing); err == nil {
-		t.Fatal("expected an error for a missing explicit env file")
+func TestLoadEnvFileDirectoryIsError(t *testing.T) {
+	if err := loadEnvFile(t.TempDir()); err == nil {
+		t.Fatal("expected an error for an env file path that is a directory")
 	}
 }

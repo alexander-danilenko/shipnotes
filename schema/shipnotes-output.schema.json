@@ -1,0 +1,171 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "shipnotes JSON output",
+  "description": "The release notes shipnotes writes with --format=json. It is also exactly the data a Markdown template (markdown.template) reads. Each kind of item is a map keyed by hash, name or key, with a matching *_order list; items refer to each other by key. Every list and map is present, so an empty one is [] or {}, never null.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["$schema", "generated_at", "repository_url", "commits", "commits_order", "groups", "groups_order", "ungrouped", "projects", "projects_order", "tickets", "tickets_order", "missing_tickets"],
+  "properties": {
+    "$schema": {
+      "description": "The URL of this schema, pinned to the shipnotes version that wrote the file.",
+      "type": "string"
+    },
+    "generated_at": {
+      "description": "When the notes were built, RFC 3339.",
+      "type": "string",
+      "examples": ["2026-12-08T10:30:00+02:00"]
+    },
+    "repository_url": {
+      "description": "The GitHub repository's web address. \"\" when no repository resolved.",
+      "type": "string",
+      "examples": ["https://github.com/acme/widgets"]
+    },
+    "commits": {
+      "description": "The commits in the notes, keyed by full hash. Skipped commits are left out.",
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/commit" }
+    },
+    "commits_order": {
+      "description": "Commit hashes, oldest first (git log --reverse order).",
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "groups": {
+      "description": "Group name to the group: its commits and its own ticket index. Groups with no commits are left out.",
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/group" }
+    },
+    "groups_order": {
+      "description": "Group names: config order, then groups not in the config alphabetically.",
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "ungrouped": {
+      "description": "Hashes of the commits no parser put in a group, oldest first.",
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "projects": {
+      "description": "Jira projects of the tickets in the notes, keyed by project key. {} when Jira is off.",
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/project" }
+    },
+    "projects_order": {
+      "description": "Project keys: jira.projects order, then the rest alphabetically.",
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "tickets": {
+      "description": "The tickets the commits carry, keyed by ticket key. {} when Jira is off.",
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/ticket" }
+    },
+    "tickets_order": {
+      "description": "Ticket keys, oldest first by created_at; unknown dates last.",
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "missing_tickets": {
+      "description": "Tickets the jira.filter.jql query returned that no commit in the range carries, oldest first. They are not in tickets. [] without a filter.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/ticket" }
+    }
+  },
+  "$defs": {
+    "commit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hash", "short_hash", "url", "topic", "body", "authors", "groups", "tickets", "pull_requests"],
+      "properties": {
+        "hash": { "description": "Full 40-character hash.", "type": "string" },
+        "short_hash": { "description": "7-character hash.", "type": "string" },
+        "url": { "description": "The commit's GitHub page. \"\" when no repository resolved.", "type": "string", "examples": ["https://github.com/acme/widgets/commit/0123456789abcdef0123456789abcdef01234567"] },
+        "topic": { "description": "First line of the commit message.", "type": "string", "examples": ["FE-123: fix login redirect"] },
+        "body": { "description": "Full commit message, topic included.", "type": "string" },
+        "authors": {
+          "description": "The commit author, then any co-authors.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "groups": {
+          "description": "Groups the commit joined, in the order the parsers added them. [] when no parser grouped it.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "tickets": {
+          "description": "Keys of the commit's tickets that are in the notes.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "pull_requests": {
+          "description": "Pull requests the topic refers to as (#123), in the order they appear.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/pull_request" }
+        }
+      }
+    },
+    "pull_request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["number", "url"],
+      "properties": {
+        "number": { "description": "Pull request number.", "type": "integer", "examples": [42] },
+        "url": { "description": "The pull request's GitHub page. \"\" when no repository resolved.", "type": "string", "examples": ["https://github.com/acme/widgets/pull/42"] }
+      }
+    },
+    "group": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["commits", "tickets", "tickets_order"],
+      "properties": {
+        "commits": {
+          "description": "Hashes of the group's commits, oldest first.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "tickets": {
+          "description": "Ticket key to the hashes of this group's commits that carry it, oldest first. A ticket whose commits sit in several groups appears in each.",
+          "type": "object",
+          "additionalProperties": { "type": "array", "items": { "type": "string" } }
+        },
+        "tickets_order": {
+          "description": "The group's ticket keys, oldest ticket first.",
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "project": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "title", "tickets"],
+      "properties": {
+        "key": { "description": "Project key, such as PROJ.", "type": "string" },
+        "title": { "description": "The jira.projects name, else the name Jira returns.", "type": "string" },
+        "tickets": {
+          "description": "The project's ticket keys, oldest ticket first.",
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "ticket": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "project", "title", "status", "created_at", "url", "commits"],
+      "properties": {
+        "key": { "description": "Ticket key, such as PROJ-123.", "type": "string", "examples": ["PROJ-123"] },
+        "project": { "description": "Project key.", "type": "string" },
+        "title": { "description": "Ticket summary from Jira.", "type": "string" },
+        "status": { "description": "Status label from Jira. \"\" when Jira did not return the ticket.", "type": "string", "examples": ["In Progress"] },
+        "created_at": { "description": "Creation time, RFC 3339. \"\" when unknown.", "type": "string", "examples": ["2026-12-07T10:04:46Z"] },
+        "url": { "description": "The ticket's Jira page, ready to link. \"\" when Jira is off.", "type": "string", "examples": ["https://acme.atlassian.net/browse/PROJ-123"] },
+        "commits": {
+          "description": "Hashes of the ticket's commits, oldest first. [] for a missing ticket.",
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    }
+  }
+}

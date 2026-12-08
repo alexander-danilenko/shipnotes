@@ -1,20 +1,16 @@
 package markdown_test
 
 import (
-	"context"
 	"encoding/json"
 	"flag"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/alexander-danilenko/shipnotes/internal/domain/commit"
-	"github.com/alexander-danilenko/shipnotes/internal/domain/issue"
 	"github.com/alexander-danilenko/shipnotes/internal/domain/notes"
+	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/jsonoutput"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/markdown"
-	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/terminal"
 )
 
 // update, when set with `go test ./internal/infrastructure/markdown -update`,
@@ -23,45 +19,67 @@ import (
 // data model, then review the diff before committing.
 var update = flag.Bool("update", false, "rewrite golden files instead of comparing")
 
-// TestRenderMatchesGolden renders every JSON fixture in testdata/cases and
-// asserts the output matches its .golden file byte for byte. The golden files
-// are this tool's own recorded output; regenerate them with -update after an
-// intentional rendering change.
-func TestRenderMatchesGolden(t *testing.T) {
-	casesDir := filepath.Join("..", "..", "..", "testdata", "cases")
-	goldenDir := filepath.Join("..", "..", "..", "testdata", "golden")
+// testSchemaURL stands in for the versioned schema URL the cli passes.
+const testSchemaURL = "https://example.com/shipnotes-output.schema.json"
 
-	entries, err := os.ReadDir(casesDir)
+// loadCase reads the model of one testdata/cases fixture.
+func loadCase(t *testing.T, name string) notes.ReleaseNotes {
+	t.Helper()
+
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "testdata", "cases", name+".json"))
 	if err != nil {
-		t.Fatalf("read cases dir: %v", err)
+		t.Fatalf("read case: %v", err)
 	}
 
-	renderer := markdown.New()
+	var fixture struct {
+		Notes notes.ReleaseNotes `json:"notes"`
+	}
+	if err := json.Unmarshal(raw, &fixture); err != nil {
+		t.Fatalf("decode case: %v", err)
+	}
 
-	for _, entry := range entries {
-		if filepath.Ext(entry.Name()) != ".json" {
-			continue
-		}
+	return fixture.Notes
+}
 
-		name := entry.Name()[:len(entry.Name())-len(".json")]
+// render renders a model with templateText ("" for the built-in template).
+func render(t *testing.T, templateText string, model notes.ReleaseNotes) (string, error) {
+	t.Helper()
+
+	renderer, err := markdown.New(templateText, jsonoutput.New(testSchemaURL))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	return renderer.Render(model)
+}
+
+// mustRender renders and fails the test on an error.
+func mustRender(t *testing.T, templateText string, model notes.ReleaseNotes) string {
+	t.Helper()
+
+	got, err := render(t, templateText, model)
+	if err != nil {
+		t.Fatalf("render: %v", err)
+	}
+
+	return got
+}
+
+// TestRenderMatchesGolden renders every fixture in testdata/cases with the
+// built-in template and asserts the output matches its .golden file byte for
+// byte. Regenerate them with -update after an intentional rendering change.
+func TestRenderMatchesGolden(t *testing.T) {
+	paths, err := filepath.Glob(filepath.Join("..", "..", "..", "testdata", "cases", "*.json"))
+	if err != nil {
+		t.Fatalf("list cases: %v", err)
+	}
+
+	for _, path := range paths {
+		name := strings.TrimSuffix(filepath.Base(path), ".json")
 
 		t.Run(name, func(t *testing.T) {
-			caseBytes, err := os.ReadFile(filepath.Join(casesDir, name+".json"))
-			if err != nil {
-				t.Fatalf("read case: %v", err)
-			}
-
-			var data notes.ReleaseNotes
-			if err := json.Unmarshal(caseBytes, &data); err != nil {
-				t.Fatalf("unmarshal case: %v", err)
-			}
-
-			got, err := renderer.Render(data)
-			if err != nil {
-				t.Fatalf("render: %v", err)
-			}
-
-			goldenPath := filepath.Join(goldenDir, name+".golden")
+			got := mustRender(t, "", loadCase(t, name))
+			goldenPath := filepath.Join("..", "..", "..", "testdata", "golden", name+".golden")
 
 			if *update {
 				if err := os.WriteFile(goldenPath, []byte(got), 0o600); err != nil {
@@ -71,74 +89,120 @@ func TestRenderMatchesGolden(t *testing.T) {
 				return
 			}
 
-			wantBytes, err := os.ReadFile(goldenPath)
+			want, err := os.ReadFile(goldenPath)
 			if err != nil {
 				t.Fatalf("read golden: %v", err)
 			}
 
-			if got != string(wantBytes) {
+			if got != string(want) {
 				t.Errorf("rendered output does not match golden (run: go test ./internal/infrastructure/markdown -update)"+
-					"\n--- got ---\n%q\n--- want ---\n%q", got, string(wantBytes))
+					"\n--- got ---\n%s\n--- want ---\n%s", got, want)
 			}
 		})
 	}
 }
 
-// fakeProvider returns a fixed set of issues for the end-to-end test.
-type fakeProvider struct {
-	issues []issue.Issue
+// TestDefaultTemplateSections pins the built-in layout's rules, which the golden
+// files only show by example, so a regenerated golden cannot quietly break them.
+func TestDefaultTemplateSections(t *testing.T) {
+	tests := []struct {
+		name       string
+		contain    []string
+		notContain []string
+	}{
+		{
+			name:       "multi_group",
+			contain:    []string{"## Fixes\n\n- ", "## Reverted\n"},
+			notContain: []string{"## Missing tickets", "## Ungrouped"},
+		},
+		{
+			name:    "ungrouped",
+			contain: []string{"## Features\n", "## Ungrouped\n\n- "},
+		},
+		{
+			name:       "jira_filter_missing",
+			contain:    []string{"## Missing tickets\n\n- [FE-9](https://acme.atlassian.net/browse/FE-9) - Document the API\n"},
+			notContain: []string{"## Ungrouped"},
+		},
+		{
+			name: "conventional_no_jira",
+			// A commit with no known author leaves out "by".
+			contain:    []string{"- 1111111 feat: add UTF-8 export (#12) by `Jane Smith, bob`\n", "- 3333333 feat: dark mode\n"},
+			notContain: []string{"/browse/"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := mustRender(t, "", loadCase(t, tt.name))
+
+			for _, want := range tt.contain {
+				if !strings.Contains(got, want) {
+					t.Errorf("output missing %q\n---\n%s", want, got)
+				}
+			}
+
+			for _, unwanted := range tt.notContain {
+				if strings.Contains(got, unwanted) {
+					t.Errorf("output has %q\n---\n%s", unwanted, got)
+				}
+			}
+		})
+	}
+
+	// A commit in two groups is listed under both.
+	if got := mustRender(t, "", loadCase(t, "multi_group")); strings.Count(got, "- 2222222 ") != 2 {
+		t.Errorf("multi-group commit should appear twice:\n%s", got)
+	}
 }
 
-func (f fakeProvider) LoadByKeys(_ context.Context, _ []string) ([]issue.Issue, error) {
-	return f.issues, nil
+// A user template reads the JSON output by its key names.
+func TestUserTemplateReadsTheJSONOutput(t *testing.T) {
+	template := "{{ range $group_name := .groups_order }}## {{ $group_name }}\n" +
+		"{{ range $commit_hash := (index $.groups $group_name).commits }}- {{ (index $.commits $commit_hash).topic }}\n" +
+		"{{ end }}{{ end }}"
+
+	got := mustRender(t, template, loadCase(t, "multi_group"))
+
+	if !strings.HasPrefix(got, "## Fixes\n- fix: retry uploads\n") {
+		t.Errorf("output = %q, want group headings with their commits' topics", got)
+	}
 }
 
-// TestBuildThenRender proves the builder and the renderer work together
-// end-to-end (the golden tests cover the renderer alone with fixed data).
-func TestBuildThenRender(t *testing.T) {
-	coords := notes.Coordinates{
-		GithubBaseURL: "https://github.com/acme/widgets",
-		JiraBaseURL:   "https://acme.atlassian.net",
-	}
-	commits := []commit.Commit{
-		{CanonicalHash: "h1", Hash: "h1", Topic: "PROJ-101: login", JiraIssueIDs: []string{"PROJ-101"}, Authors: []string{"Jane"}},
-		{CanonicalHash: "h2", Hash: "h2", Topic: `Revert "PROJ-700: oops"`, JiraIssueIDs: []string{"PROJ-700"}, IsRevert: true, Authors: []string{"Bob"}},
-		{CanonicalHash: "h3", Hash: "h3", Topic: `Reapply "PROJ-105: bring it back"`, JiraIssueIDs: []string{"PROJ-105"}, IsReapply: true, Authors: []string{"Cara"}},
-	}
-	provider := fakeProvider{issues: []issue.Issue{
-		{Key: "PROJ-101", Title: "Login page", Status: "Done"},
-		{Key: "PROJ-105", Title: "Bring it back", Status: "Done"},
-	}}
+func TestUserTemplateLinksWithoutBuildingURLs(t *testing.T) {
+	template := "{{ range $ticket_key := .tickets_order }}{{ $ticket := index $.tickets $ticket_key }}" +
+		"[{{ $ticket.key }}]({{ $ticket.url }})\n{{ end }}" +
+		"{{ range $commit_hash := .commits_order }}{{ $commit := index $.commits $commit_hash }}" +
+		"[`{{ $commit.short_hash }}`]({{ $commit.url }})\n{{ end }}"
 
-	data, err := notes.NewBuilder(provider, terminal.New(io.Discard), notes.StatusMatcher{}, notes.CommitMatcher{}).
-		Build(context.Background(), coords, commits, []string{"PROJ-101", "PROJ-105"})
-	if err != nil {
-		t.Fatalf("build: %v", err)
-	}
+	got := mustRender(t, template, loadCase(t, "jira_filter_missing"))
 
-	out, err := markdown.New().Render(data)
-	if err != nil {
-		t.Fatalf("render: %v", err)
-	}
-
-	mustContain := []string{
-		"# Release Notes",
-		"## Release summary",
-		"### Done",
-		"- [ ] [PROJ-101](https://acme.atlassian.net/browse/PROJ-101) Login page",
-		"## Reverted commits",
-		"- [ ] [`h2`](https://github.com/acme/widgets/commit/h2)",
-		"## Reapplied commits",
-		"- [ ] [`h3`](https://github.com/acme/widgets/commit/h3)",
-		"# Participants",
-		"- `Bob`",
-		"# Commit history",
-		"| Done |",    // PROJ-101 commit, status text only
-		"| Unknown |", // reverted commit whose issue was not loaded
-	}
-	for _, want := range mustContain {
-		if !strings.Contains(out, want) {
-			t.Errorf("rendered output missing %q\n---\n%s", want, out)
+	for _, want := range []string{
+		"[FE-1](https://acme.atlassian.net/browse/FE-1)\n",
+		"[`1111111`](https://github.com/acme/widgets/commit/1111111bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb)\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("output missing %q\n---\n%s", want, got)
 		}
+	}
+}
+
+func TestUserTemplateMisspelledKeyIsAnError(t *testing.T) {
+	got, err := render(t, "{{ range $group_name := .grups_order }}{{ end }}", loadCase(t, "multi_group"))
+
+	if err == nil || !strings.Contains(err.Error(), "grups_order") || got != "" {
+		t.Errorf("render = %q, %v; want no output and an error naming grups_order", got, err)
+	}
+}
+
+func TestUserTemplateSeesSchemaNumbersAndJoin(t *testing.T) {
+	template := `{{ index . "$schema" }} {{ $commit := index .commits (index .commits_order 0) }}` +
+		`{{ range $pull_request := $commit.pull_requests }}#{{ $pull_request.number }} {{ end }}` +
+		`{{ $commit.authors | join ", " }}`
+
+	got := mustRender(t, template, loadCase(t, "jira_filter_missing"))
+
+	if want := testSchemaURL + " #7 Jane Smith"; got != want {
+		t.Errorf("output = %q, want %q", got, want)
 	}
 }

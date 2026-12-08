@@ -1,0 +1,120 @@
+{
+  "$schema": "https://example.com/shipnotes-output.schema.json",
+  "generated_at": "2026-12-08T10:30:00Z",
+  "repository_url": "https://github.com/acme/widgets",
+  "commits": {
+    "1111111eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee": {
+      "hash": "1111111eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "short_hash": "1111111",
+      "url": "https://github.com/acme/widgets/commit/1111111eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "topic": "FE-3: hotfix checkout",
+      "body": "FE-3: hotfix checkout",
+      "authors": [
+        "Jane Smith"
+      ],
+      "groups": [
+        "Already shipped"
+      ],
+      "tickets": [
+        "FE-3"
+      ],
+      "pull_requests": []
+    },
+    "2222222eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee": {
+      "hash": "2222222eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "short_hash": "2222222",
+      "url": "https://github.com/acme/widgets/commit/2222222eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "topic": "FE-4: new cart",
+      "body": "FE-4: new cart",
+      "authors": [
+        "Bob"
+      ],
+      "groups": [
+        "Ready"
+      ],
+      "tickets": [
+        "FE-4"
+      ],
+      "pull_requests": []
+    }
+  },
+  "commits_order": [
+    "1111111eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "2222222eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+  ],
+  "groups": {
+    "Already shipped": {
+      "commits": [
+        "1111111eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+      ],
+      "tickets": {
+        "FE-3": [
+          "1111111eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        ]
+      },
+      "tickets_order": [
+        "FE-3"
+      ]
+    },
+    "Ready": {
+      "commits": [
+        "2222222eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+      ],
+      "tickets": {
+        "FE-4": [
+          "2222222eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        ]
+      },
+      "tickets_order": [
+        "FE-4"
+      ]
+    }
+  },
+  "groups_order": [
+    "Ready",
+    "Already shipped"
+  ],
+  "ungrouped": [],
+  "projects": {
+    "FE": {
+      "key": "FE",
+      "title": "Frontend",
+      "tickets": [
+        "FE-3",
+        "FE-4"
+      ]
+    }
+  },
+  "projects_order": [
+    "FE"
+  ],
+  "tickets": {
+    "FE-3": {
+      "key": "FE-3",
+      "project": "FE",
+      "title": "Checkout crash",
+      "status": "Done",
+      "created_at": "2026-11-01T10:00:00Z",
+      "url": "https://acme.atlassian.net/browse/FE-3",
+      "commits": [
+        "1111111eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+      ]
+    },
+    "FE-4": {
+      "key": "FE-4",
+      "project": "FE",
+      "title": "New cart",
+      "status": "Ready for Release",
+      "created_at": "2026-11-02T10:00:00Z",
+      "url": "https://acme.atlassian.net/browse/FE-4",
+      "commits": [
+        "2222222eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+      ]
+    }
+  },
+  "tickets_order": [
+    "FE-3",
+    "FE-4"
+  ],
+  "missing_tickets": []
+}

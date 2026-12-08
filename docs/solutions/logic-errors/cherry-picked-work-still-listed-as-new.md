@@ -31,7 +31,7 @@ Work that was cherry-picked and released ahead of the current range still read a
 
 ## What Didn't Work
 
-- **Trusting the inferred `--shipped-ref`.** `resolveShippedRef` falls back to `git.InferDefaultBranchRef` (`internal/cli/cli.go:206`), which reads `refs/remotes/origin/HEAD` (`internal/infrastructure/git/remote.go:102-103`). On the downstream repository where this surfaced, `origin/HEAD` pointed at `origin/develop` while releases went out from `origin/master`. A ref *did* resolve, so the "no release branch found" warning never fired; the scan simply read the wrong branch and found none of the ~150 cherry-pick trailers sitting on `origin/master` (counted there at the time; not reproducible from this repository). This was the entire cause of the reported symptom — the detection code was correct and pointed somewhere useless.
+- **Trusting the inferred shipped ref** (`git.shipped_ref`; `--shipped-ref` before 1.0.0). `resolveShippedRef` (`internal/cli/cli.go`) falls back to `git.InferDefaultBranchRef` (`internal/infrastructure/git/remote.go`), which reads `refs/remotes/origin/HEAD`. On the downstream repository where this surfaced, `origin/HEAD` pointed at `origin/develop` while releases went out from `origin/master`. A ref *did* resolve, so the "no release branch found" warning never fired; the scan simply read the wrong branch and found none of the ~150 cherry-pick trailers sitting on `origin/master` (counted there at the time; not reproducible from this repository). This was the entire cause of the reported symptom — the detection code was correct and pointed somewhere useless.
 - **Reading cherry-pick trailers only from the release branch.** That direction is right when the fix is cherry-picked *out* to a release branch: git writes `(cherry picked from commit …)` on the copy, so the original arriving in the range carries nothing to inspect. It is wrong when the fix was applied to the release branch *directly* and the development branch merged in afterwards — then both copies sit in one range, and only the original gets flagged.
 - **Relying on the `-x` trailer alone.** Picks made through the GitHub UI carry no trailer, so `ExtractCherryPickSources` (`internal/domain/commit/commit.go:102`) returns nothing for them and no link exists to follow.
 - **A test fixture that cherry-picks onto an unmoved branch.** Without `-x`, the copy shares its parent, tree, message, author, and timestamp with the original, so git hands back the *same commit object* — there is no duplicate to detect and the test fails for a reason that has nothing to do with the code under test. The branch has to move first (`internal/infrastructure/git/repository_internal_test.go:238`).
@@ -44,13 +44,13 @@ Two parts, both needed.
 **1. Name the branch releases actually go out from, and make the resolved value visible.**
 
 ```bash
-shipnotes <ref> --shipped-ref origin/master
+shipnotes <ref> --git.shipped_ref=origin/master   # or set git.shipped_ref in .shipnotes.yml
 ```
 
-`resolveShippedRef` now prints what it settled on, and says when the value was inferred rather than given (`internal/cli/cli.go:201`, `internal/cli/cli.go:219`):
+`resolveShippedRef` now prints what it settled on, and says when the value was inferred rather than given (`resolveShippedRef` in `internal/cli/cli.go`):
 
 ```text
-Reading already-released work from origin/develop (the repository's default branch; override with --shipped-ref).
+Reading already-released work from origin/develop (the repository's default branch; set git.shipped_ref to change it).
 ```
 
 `console.Header()` moved up into `Run` so this line and the pre-existing GitHub-inference warnings print *under* the banner instead of above it.
@@ -72,7 +72,7 @@ Both new signals are intra-range equivalence, so nothing outside the reported ra
 
 ## Prevention
 
-- **An inference that gates a feature must announce what it resolved.** The existing code warned only when *nothing* resolved. A wrong-but-valid guess was silent, and a fail-open feature has no other way to tell "no evidence" from "looking in the wrong place". Both `--shipped-ref` and `--github-repo` infer from git remotes; the same trap applies to any future inference.
+- **An inference that gates a feature must announce what it resolved.** The existing code warned only when *nothing* resolved. A wrong-but-valid guess was silent, and a fail-open feature has no other way to tell "no evidence" from "looking in the wrong place". Both `git.shipped_ref` and `github.repo` infer from git remotes when unset; the same trap applies to any future inference.
 - **When already-shipped detection reports nothing, check the ref first, not the code.** `git symbolic-ref --short refs/remotes/origin/HEAD` against the branch releases really ship from is a two-second check that would have skipped this entire investigation.
 - **In git fixtures, move the branch before cherry-picking.** A pick without `-x` onto an unmoved branch reproduces the original commit object byte-for-byte. `TestLogMarksDuplicatesInsideTheRange` (`internal/infrastructure/git/repository_internal_test.go:259`) covers both the `-x` and the trailer-less path against real `git`, and asserts the merge commit stays unflagged.
 - **Detection stays fail-open.** `releasedSources` (`internal/infrastructure/git/repository.go:189`) and `patchIDs` both return nothing on any error, so a missing or unreadable ref never fails the run. That is deliberate — absent evidence is not evidence of a release — and it is exactly why the reporting line is load-bearing rather than cosmetic.

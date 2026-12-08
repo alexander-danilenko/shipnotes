@@ -1,7 +1,8 @@
 // Package cli is the interface layer: the command-line driving adapter and the
-// composition root. It parses arguments, builds the concrete infrastructure
-// adapters, wires them into the application service, runs the use case, and
-// presents the result. It is the only place that imports every other layer.
+// composition root. It parses arguments, loads the config, builds the concrete
+// infrastructure adapters, wires them into the application service, runs the
+// use case, and presents the result. It is the only place that imports every
+// other layer.
 package cli
 
 import (
@@ -12,22 +13,26 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
-	"strings"
+	"regexp"
 	"syscall"
+	"time"
 
 	"github.com/alexander-danilenko/shipnotes/internal/application"
+	"github.com/alexander-danilenko/shipnotes/internal/domain/issue"
 	"github.com/alexander-danilenko/shipnotes/internal/domain/notes"
+	"github.com/alexander-danilenko/shipnotes/internal/domain/parser"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/config"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/fileoutput"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/git"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/jira"
+	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/jsonoutput"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/markdown"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/terminal"
 )
 
 // Run is the program's real entry point: it returns a process exit code. The
-// version string comes from main.version and is reported by --version. Keeping Run separate from main makes the program
-// straightforward to test.
+// version string comes from main.version and is reported by --version. Keeping
+// Run separate from main makes the program straightforward to test.
 func Run(args []string, version string) int {
 	console := terminal.New(os.Stdout)
 
@@ -41,22 +46,12 @@ func Run(args []string, version string) int {
 		return usageError(console, err)
 	}
 
-	// --version short-circuits before any git or Jira work: print and exit.
+	// --version short-circuits before any git or config work: print and exit.
 	if options.showVersion {
 		console.Plain("shipnotes " + version)
 
 		return 0
 	}
-
-	patterns, err := compileMatchers(options)
-	if err != nil {
-		return usageError(console, err)
-	}
-
-	// From here on the run is under way, so the banner goes up first and the
-	// resolution notes and warnings below it read as part of the run rather than
-	// as stray output above the title.
-	console.Header()
 
 	repoDir, err := resolveRepoDir(options.repoDir)
 	if err != nil {
@@ -65,28 +60,56 @@ func Run(args []string, version string) int {
 		return 1
 	}
 
+	if options.init {
+		return runInit(console, repoDir, options.template, version)
+	}
+
+	// From here on the run is under way, so the banner goes up first and the
+	// resolution notes and warnings below it read as part of the run rather than
+	// as stray output above the title.
+	console.Header()
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	settings, err := loadSettings(ctx, console, options, repoDir)
+	cfg, err := loadConfig(console, options, repoDir)
 	if err != nil {
 		printConfigError(console, err)
 
 		return 1
 	}
 
-	shippedRef, err := resolveShippedRef(ctx, console, options, repoDir)
+	service, ref, err := buildService(ctx, console, cfg, options, repoDir, version)
 	if err != nil {
 		return usageError(console, err)
 	}
 
-	service := buildService(settings, repoDir, console, patterns, shippedRef)
+	jql := ""
+	if cfg.Jira.Enabled {
+		jql = cfg.Jira.Filter.JQL
+	}
 
 	return generate(ctx, console, service, application.Input{
-		CommitHash: options.commitHash,
-		OutputPath: options.output,
-		JQL:        options.jql,
+		CommitHash: ref,
+		OutputPath: options.outputPath(),
+		JQL:        jql,
 	})
+}
+
+// runInit writes the named config template into the repository root and says
+// what to do next. It never edits .gitignore (KTD12); it only prints the hint.
+func runInit(console *terminal.Console, repoDir, template, version string) int {
+	path, err := writeStarterConfig(repoDir, template, version)
+	if err != nil {
+		console.Failure("💥 " + err.Error())
+
+		return 1
+	}
+
+	console.Success("✨ Wrote " + path)
+	console.Dim("Add .shipnotes.local.yml to .gitignore: it is meant for your own secrets and overrides.")
+
+	return 0
 }
 
 // usageError reports a bad argument the same way everywhere: the message, then
@@ -98,69 +121,235 @@ func usageError(console *terminal.Console, err error) int {
 	return 1
 }
 
-// matchers are the two opt-in patterns the builder needs, compiled together.
-type matchers struct {
-	checked  notes.StatusMatcher
-	excluded notes.CommitMatcher
+// loadConfig reads the config files (gates 1 and 2), loads the env files, and
+// applies the env and flag overrides (gate 3), in that order (R7): env
+// overrides first, so a flag wins.
+func loadConfig(console *terminal.Console, opts options, repoDir string) (config.Config, error) {
+	files, err := config.LoadFiles(repoDir)
+	if err != nil {
+		return config.Config{}, err
+	}
+
+	if warning, ok := config.CommittedTokenWarning(files.Main); ok {
+		console.Warn("⚠️  " + warning)
+	}
+
+	// env_files itself may be overridden, so the overrides are read twice:
+	// once to find the env files, and again with the variables they set.
+	if err := config.LoadEnvFiles(files, append(config.EnvOverrides(os.LookupEnv), opts.overrides...)); err != nil {
+		return config.Config{}, err
+	}
+
+	overrides := append(config.EnvOverrides(os.LookupEnv), opts.overrides...)
+
+	return config.Finalize(files, overrides)
 }
 
-// compileMatchers compiles --checked-statuses and --exclude-commits up front, so
-// a bad pattern fails fast — before any git or Jira work — rather than partway
-// through a run. The zero value of either matches nothing, which is what an
-// empty pattern means.
-func compileMatchers(opts options) (matchers, error) {
-	checked, err := notes.NewStatusMatcher(opts.checkedStatuses)
-	if err != nil {
-		return matchers{}, err
-	}
-
-	excluded, err := notes.NewCommitMatcher(opts.excludeCommits)
-	if err != nil {
-		return matchers{}, err
-	}
-
-	return matchers{checked: checked, excluded: excluded}, nil
+// outputSchemaURL is the JSON Schema of the JSON output, pinned to the tag of
+// the shipnotes version that writes it.
+func outputSchemaURL(version string) string {
+	return "https://raw.githubusercontent.com/alexander-danilenko/shipnotes/v" + version +
+		"/schema/shipnotes-output.schema.json"
 }
 
-// loadSettings loads any .env file, resolves the (optional) GitHub repository,
-// then loads and validates the Jira configuration. Precedence for every value is
-// flag, then environment; the GitHub repository additionally falls back to the
-// git remote. A flag always wins over the environment.
-func loadSettings(
-	ctx context.Context, console *terminal.Console, opts options, repoDir string,
-) (config.Settings, error) {
-	if err := config.LoadDotEnv(opts.envFile); err != nil {
-		return config.Settings{}, err
-	}
-
-	githubBaseURL, err := resolveGithubBaseURL(ctx, console, opts, repoDir)
+// buildService wires the concrete infrastructure adapters into the application
+// service, and resolves the range start. This is the composition root: the one
+// spot that knows which concrete implementation backs each port. The Jira
+// client is built only when Jira is enabled (KTD7), so a Jira-off run never
+// makes a network request.
+func buildService(
+	ctx context.Context, console *terminal.Console, cfg config.Config, opts options, repoDir, version string,
+) (*application.Service, string, error) {
+	settings, err := builderSettings(cfg)
 	if err != nil {
-		return config.Settings{}, err
+		return nil, "", err
 	}
 
-	return config.Load(config.Overrides{
-		JiraBaseURL: opts.jiraBaseURL,
-		JiraEmail:   opts.jiraEmail,
-		JiraToken:   opts.jiraToken,
-	}, githubBaseURL)
+	githubBaseURL, err := resolveGithubBaseURL(ctx, console, cfg.Github.Repo, repoDir)
+	if err != nil {
+		return nil, "", err
+	}
+
+	shippedRef, err := resolveShippedRef(ctx, console, cfg.Git.ShippedRef, repoDir)
+	if err != nil {
+		return nil, "", err
+	}
+
+	ref, err := resolveRangeStart(ctx, console, opts.ref, cfg.Git, repoDir)
+	if err != nil {
+		return nil, "", err
+	}
+
+	coords := notes.Coordinates{GithubBaseURL: githubBaseURL}
+
+	// The provider and searcher stay untyped nil when Jira is off: a nil
+	// *jira.Client stored in an interface would not compare equal to nil.
+	var (
+		provider issue.Provider
+		searcher application.IssueSearcher
+	)
+
+	if cfg.Jira.Enabled {
+		client := jira.New(cfg.Jira.BaseURL, cfg.Jira.Email, cfg.Jira.Token, console)
+		provider, searcher = client, client
+		coords.JiraBaseURL = cfg.Jira.BaseURL
+	}
+
+	settings.Coordinates = coords
+	settings.GeneratedAt = time.Now()
+
+	jsonRenderer := jsonoutput.New(outputSchemaURL(version))
+
+	var renderer notes.Renderer = jsonRenderer
+	if opts.format == formatMarkdown {
+		// The config passed gate 3, so its template parses; an error here
+		// means the built-in template is broken.
+		markdownRenderer, err := markdown.New(cfg.Markdown.Template, jsonRenderer)
+		if err != nil {
+			return nil, "", err
+		}
+
+		renderer = markdownRenderer
+	}
+
+	service := application.New(
+		git.New(repoDir, console, shippedRef),
+		notes.NewBuilder(provider, console, settings),
+		renderer,
+		fileoutput.New(),
+		searcher,
+		repoDir,
+	)
+
+	return service, ref, nil
+}
+
+// builderSettings turns the validated config into the builder's settings. The
+// config has already passed gate 3, so its regexes compile; an error here
+// would mean validation missed one, and is returned rather than panicking.
+func builderSettings(cfg config.Config) (notes.Settings, error) {
+	var settings notes.Settings
+
+	for _, group := range cfg.Groups {
+		settings.Groups = append(settings.Groups, group.Name)
+	}
+
+	for i, p := range cfg.Git.CommitParsers {
+		rule, err := ruleFrom(p)
+		if err != nil {
+			return notes.Settings{}, fmt.Errorf("git.commit_parsers[%d]: %w", i, err)
+		}
+
+		settings.Rules = append(settings.Rules, rule)
+	}
+
+	// With Jira off there are no tickets: a nil TicketSubject tells the builder so.
+	if !cfg.Jira.Enabled {
+		return settings, nil
+	}
+
+	var err error
+
+	if settings.TicketSubject, err = parser.ParseRegex(cfg.Jira.CommitSubjectRegex); err != nil {
+		return notes.Settings{}, err
+	}
+
+	if cfg.Jira.CommitBodyRegex != "" {
+		if settings.TicketBody, err = parser.ParseRegex(cfg.Jira.CommitBodyRegex); err != nil {
+			return notes.Settings{}, err
+		}
+	}
+
+	for _, project := range cfg.Jira.Projects {
+		settings.Projects = append(settings.Projects, notes.ProjectName{Key: project.Key, Title: project.Name})
+	}
+
+	settings.FilterGroup = cfg.Jira.Filter.Group
+
+	return settings, nil
+}
+
+// ruleFrom compiles one configured parser into a domain rule.
+func ruleFrom(p config.Parser) (parser.Rule, error) {
+	rule := parser.Rule{AlreadyShipped: p.AlreadyShipped}
+
+	conditions := []struct {
+		into *[]*regexp.Regexp
+		from config.Patterns
+	}{
+		{&rule.Subject, p.Subject},
+		{&rule.SubjectNot, p.SubjectNot},
+		{&rule.Body, p.Body},
+		{&rule.BodyNot, p.BodyNot},
+		{&rule.TicketStatus, p.TicketStatusLabel},
+		{&rule.TicketStatusNot, p.TicketStatusLabelNot},
+	}
+
+	for _, condition := range conditions {
+		for _, literal := range condition.from {
+			re, err := parser.ParseRegex(literal)
+			if err != nil {
+				return parser.Rule{}, err
+			}
+
+			*condition.into = append(*condition.into, re)
+		}
+	}
+
+	kinds := map[config.ActionKind]parser.ActionKind{
+		config.ActionAddGroup: parser.AddGroup,
+		config.ActionSkip:     parser.Skip,
+		config.ActionBreak:    parser.Break,
+	}
+
+	for _, action := range p.Actions {
+		rule.Actions = append(rule.Actions, parser.Action{Kind: kinds[action.Kind], Group: action.Group})
+	}
+
+	return rule, nil
+}
+
+// resolveRangeStart picks where the range starts, in precedence order: the
+// positional <ref>, then git.last_ref, then the newest tag on the remote that
+// HEAD contains (R21). For a tag it returns the object hash, which works even
+// when the tag was never fetched locally under its name.
+func resolveRangeStart(
+	ctx context.Context, console *terminal.Console, ref string, cfg config.Git, repoDir string,
+) (string, error) {
+	if ref != "" {
+		return ref, nil
+	}
+
+	if cfg.LastRef != "" {
+		return cfg.LastRef, nil
+	}
+
+	tag, hash, err := git.NewestReachableTag(ctx, repoDir, cfg.Remote)
+	if err != nil {
+		return "", err
+	}
+
+	console.Dim("Starting after the last release tag, " + tag + ".")
+
+	return hash, nil
 }
 
 // resolveGithubBaseURL determines the GitHub web base URL used to build commit
-// and pull-request links, in precedence order: the --github-repo flag, the
-// SHIPNOTES_GITHUB_REPO environment variable, then the repository's git remote.
+// and pull-request links: github.repo when set, else the repository's git
+// remote.
 //
-// An explicit flag/env value that cannot be parsed is a fatal error — the user
-// named a specific repository and we should not silently ignore a typo. When
-// nothing resolves, the GitHub repository is simply absent: the function warns
-// and returns an empty string, and the notes are generated without GitHub links.
+// An explicit value that cannot be parsed is a fatal error — the user named a
+// specific repository and we should not silently ignore a typo. When nothing
+// resolves, the GitHub repository is simply absent: the function warns and
+// returns an empty string, and the notes are generated without GitHub links.
 func resolveGithubBaseURL(
-	ctx context.Context, console *terminal.Console, opts options, repoDir string,
+	ctx context.Context, console *terminal.Console, spec, repoDir string,
 ) (string, error) {
-	if spec := firstNonEmpty(opts.githubRepo, os.Getenv(config.EnvGithubRepo)); spec != "" {
+	if spec != "" {
 		baseURL, ok := git.ParseGithubSpec(spec)
 		if !ok {
 			return "", fmt.Errorf(
-				"could not parse GitHub repository %q: expected a URL, an SSH remote, or \"org/repo\"", spec)
+				"could not parse github.repo %q: expected a URL, an SSH remote, or \"org/repo\"", spec)
 		}
 
 		warnIfNotGitHub(console, baseURL)
@@ -170,8 +359,8 @@ func resolveGithubBaseURL(
 
 	baseURL := git.InferRemoteBaseURL(ctx, repoDir)
 	if baseURL == "" {
-		console.Warn("⚠️  No GitHub repository found via --github-repo, SHIPNOTES_GITHUB_REPO, " +
-			"or the git remote; commit and pull-request links will be omitted.")
+		console.Warn("⚠️  No GitHub repository found via github.repo or the git remote; " +
+			"commit and pull-request links will be omitted.")
 
 		return "", nil
 	}
@@ -181,21 +370,21 @@ func resolveGithubBaseURL(
 	return baseURL, nil
 }
 
-// resolveShippedRef determines which ref holds already-released work: the
-// --shipped-ref flag, else the repository's default branch.
+// resolveShippedRef determines which ref holds already-released work:
+// git.shipped_ref, else the repository's default branch.
 //
 // An explicit value that is not a usable ref name is fatal, for the same reason
-// an unparseable --github-repo is: the user named something specific and a typo
+// an unparseable github.repo is: the user named something specific and a typo
 // should not be silently ignored. When nothing resolves the feature is simply
 // unavailable — the function warns and returns an empty string, and the notes
 // are generated without already-shipped detection.
 func resolveShippedRef(
-	ctx context.Context, console *terminal.Console, opts options, repoDir string,
+	ctx context.Context, console *terminal.Console, ref, repoDir string,
 ) (string, error) {
-	if ref := strings.TrimSpace(opts.shippedRef); ref != "" {
+	if ref != "" {
 		if !git.IsValidRefName(ref) {
 			return "", fmt.Errorf(
-				"could not use --shipped-ref %q: expected a branch or tag name such as \"origin/main\"", ref)
+				"could not use git.shipped_ref %q: expected a branch or tag name such as \"origin/main\"", ref)
 		}
 
 		console.Dim(fmt.Sprintf("Reading already-released work from %s.", ref))
@@ -203,20 +392,21 @@ func resolveShippedRef(
 		return ref, nil
 	}
 
-	ref := git.InferDefaultBranchRef(ctx, repoDir)
+	ref = git.InferDefaultBranchRef(ctx, repoDir)
 	if ref == "" {
-		console.Warn("⚠️  No release branch found via --shipped-ref or the git remote; " +
+		console.Warn("⚠️  No release branch found via git.shipped_ref or the git remote; " +
 			"already-shipped detection is off.")
 
 		return "", nil
 	}
 
 	// An inferred ref is a guess, and a wrong guess is silent: the scan simply
-	// finds nothing and every already-released issue reads as new work. Say which
-	// branch was picked so a repository whose releases go out from somewhere other
-	// than its default branch is obvious rather than puzzling.
+	// finds nothing and every already-released commit reads as new work. Say
+	// which branch was picked so a repository whose releases go out from
+	// somewhere other than its default branch is obvious rather than puzzling.
 	console.Dim(fmt.Sprintf(
-		"Reading already-released work from %s (the repository's default branch; override with --shipped-ref).", ref))
+		"Reading already-released work from %s (the repository's default branch; set git.shipped_ref to change it).",
+		ref))
 
 	return ref, nil
 }
@@ -236,18 +426,6 @@ func warnIfNotGitHub(console *terminal.Console, baseURL string) {
 			"and may not resolve for this host.", baseURL))
 }
 
-// firstNonEmpty returns the first value that is not blank after trimming, or ""
-// when every value is blank.
-func firstNonEmpty(values ...string) string {
-	for _, value := range values {
-		if strings.TrimSpace(value) != "" {
-			return value
-		}
-	}
-
-	return ""
-}
-
 // generate runs the use case and presents the outcome, returning the process
 // exit code.
 func generate(
@@ -265,29 +443,4 @@ func generate(
 	console.Dim("📄 Written to: " + result.OutputPath)
 
 	return 0
-}
-
-// buildService wires the concrete infrastructure adapters into the application
-// service. This is the composition root: the one spot that knows which concrete
-// implementation backs each port.
-func buildService(
-	settings config.Settings, repoDir string, console *terminal.Console,
-	patterns matchers, shippedRef string,
-) *application.Service {
-	jiraClient := jira.New(settings.JiraBaseURL, settings.JiraEmail, settings.JiraReadAPIToken, console)
-	builder := notes.NewBuilder(jiraClient, console, patterns.checked, patterns.excluded)
-	coords := notes.Coordinates{
-		GithubBaseURL: settings.GithubBaseURL,
-		JiraBaseURL:   settings.JiraBaseURL,
-	}
-
-	return application.New(
-		git.New(repoDir, console, shippedRef),
-		builder,
-		markdown.New(),
-		fileoutput.New(),
-		jiraClient,
-		coords,
-		repoDir,
-	)
 }

@@ -1,11 +1,12 @@
 // Package notes is the shipnotes domain: the data model that describes a set
-// of release notes and the builder that assembles it from commits and issues. It
-// depends on the commit and issue domains and on the report and renderer ports —
-// never on git, Jira, the filesystem, or the terminal.
+// of release notes and the builder that assembles it from commits, tickets and
+// the commit parsers' decisions. It depends on the commit, issue and parser
+// domains and on the report and renderer ports — never on git, Jira, the
+// filesystem, or the terminal.
 package notes
 
 // Coordinates are the repository web addresses used to build links in the notes.
-// They are a small domain value object so the builder never has to import the
+// They are a small domain value object so no renderer has to import the
 // infrastructure config package; the caller maps its settings onto this.
 type Coordinates struct {
 	// GithubBaseURL is the repository's web base, e.g. https://github.com/acme/widgets.
@@ -14,93 +15,98 @@ type Coordinates struct {
 	JiraBaseURL string
 }
 
-// ReleaseNotes is everything the Markdown template needs. The JSON tags double
-// as the on-disk shape of the golden-test fixtures in testdata/cases, so the
-// template and the tests agree on one set of field names.
+// ReleaseNotes is the whole model: every kept commit, the groups the parsers put
+// them in, and the Jira projects and tickets they carry.
+//
+// The model is index-rich so a Markdown template, which sees exactly this JSON,
+// can iterate over anything and reference anything without computing it: each
+// "*_order" list says in which order to show the entries of the map next to it,
+// entries refer to each other by key (a commit lists its tickets, a ticket lists
+// its commits, a group indexes its own tickets), and every link is a complete
+// URL stored on the object it belongs to.
+//
+// The JSON tags are the `--format=json` output and the shape documented in
+// schema/shipnotes-output.schema.json, so do not rename them. Every list and map is non-nil,
+// so an empty one is written as [] or {}, never null.
 type ReleaseNotes struct {
-	Header  HeaderData   `json:"header"`
-	Summary *SummaryData `json:"summary"`
-	Commits []CommitView `json:"commits"`
-	Authors []string     `json:"authors"`
+	// GeneratedAt is when the notes were built, RFC 3339, or "" when unknown.
+	GeneratedAt string `json:"generated_at"`
+	// RepositoryURL is the GitHub repository's web address, or "" when unknown.
+	RepositoryURL string            `json:"repository_url"`
+	Commits       map[string]Commit `json:"commits"`
+	CommitsOrder  []string          `json:"commits_order"` // oldest commit first
+	// Groups maps a group name to its commits and its own ticket index.
+	Groups      map[string]Group `json:"groups"`
+	GroupsOrder []string         `json:"groups_order"` // config order, then the rest alphabetically
+	// Ungrouped are the hashes of the commits no parser put in a group, oldest first.
+	Ungrouped []string           `json:"ungrouped"`
+	Projects  map[string]Project `json:"projects"`
+	// ProjectsOrder is the config order, then the rest alphabetically.
+	ProjectsOrder []string          `json:"projects_order"`
+	Tickets       map[string]Ticket `json:"tickets"`
+	TicketsOrder  []string          `json:"tickets_order"` // oldest ticket first
+	// MissingTickets are the tickets the Jira filter query returned that no
+	// commit in the range carries, oldest first. They are not in Tickets.
+	MissingTickets []Ticket `json:"missing_tickets"`
 }
 
-// HeaderData is the information shown at the top of the notes.
-type HeaderData struct {
-	Date       string `json:"date"`
-	Repository string `json:"repository"`
+// Group is one group of commits, with the tickets those commits carry. A ticket
+// whose commits sit in several groups appears in each, listing only that
+// group's commits, so a template can show "ticket, then its commits" per group.
+type Group struct {
+	// Commits are the hashes of the group's commits, oldest first.
+	Commits []string `json:"commits"`
+	// Tickets maps a ticket key to the hashes of this group's commits that
+	// carry it, oldest first.
+	Tickets map[string][]string `json:"tickets"`
+	// TicketsOrder is the group's ticket keys, oldest ticket first.
+	TicketsOrder []string `json:"tickets_order"`
 }
 
-// CommitView is one commit prepared for display. The same shape is used in the
-// commit history table and in the "Reverted commits" and "Reapplied commits"
-// lists.
-type CommitView struct {
-	Hash           string `json:"hash"`
-	URL            string `json:"url"`
-	FormattedTopic string `json:"formattedTopic"`
-	Authors        string `json:"authors"`
-	// Status is the issue status text for the commit's primary issue, or a
-	// placeholder ("No Issue", "Unknown") when there is none to show.
-	Status string `json:"status"`
-	// JiraIssueKey is empty when the commit has no associated issue.
-	JiraIssueKey string `json:"jiraIssueKey"`
-	JiraIssueURL string `json:"jiraIssueUrl"`
+// Commit is one commit kept in the notes.
+type Commit struct {
+	Hash      string `json:"hash"`       // full 40-character hash
+	ShortHash string `json:"short_hash"` // 7-character hash
+	// URL is the commit's page on GitHub, or "" when the repository is unknown.
+	URL   string `json:"url"`
+	Topic string `json:"topic"` // first line of the message
+	Body  string `json:"body"`  // full message, topic included
+	// Authors are the commit author first, then any co-authors.
+	Authors []string `json:"authors"`
+	// Groups are the groups the commit joined, in the order it joined them.
+	Groups []string `json:"groups"`
+	// Tickets are the keys of the commit's tickets that are in the notes.
+	Tickets []string `json:"tickets"`
+	// PullRequests are the pull requests the topic refers to as "(#123)", in
+	// the order they appear.
+	PullRequests []PullRequest `json:"pull_requests"`
 }
 
-// IssueView is one issue prepared for the release summary.
-type IssueView struct {
-	Key    string `json:"key"`
-	Title  string `json:"title"`
-	URL    string `json:"url"`
-	Status string `json:"status"`
-	// Checked marks the issue's status as completed, rendering its checklist box
-	// as "[x]" instead of "[ ]". It is set by the builder from the caller's
-	// --checked-statuses matcher; it is false by default (no status is "done").
-	Checked bool `json:"checked"`
+// PullRequest is a pull request a commit's topic refers to.
+type PullRequest struct {
+	Number int `json:"number"`
+	// URL is the pull request's page on GitHub, or "" when the repository is unknown.
+	URL string `json:"url"`
 }
 
-// StatusGroup is a set of issues that share the same status.
-type StatusGroup struct {
-	Status string      `json:"status"`
-	Issues []IssueView `json:"issues"`
+// Project is one Jira project that has tickets in the notes.
+type Project struct {
+	Key   string `json:"key"`
+	Title string `json:"title"`
+	// Tickets are the project's ticket keys, oldest ticket first.
+	Tickets []string `json:"tickets"`
 }
 
-// SummaryData is the optional "Release summary" section. It is only produced
-// when there are release issues to show.
-type SummaryData struct {
-	// ByStatus: expected issues that appeared in commits, grouped by their status
-	// and sorted alphabetically by status name. The tool makes no judgment about
-	// which statuses count as "done" — every status is just a group — so the same
-	// output works on any workflow.
-	ByStatus []StatusGroup `json:"byStatus"`
-	// Missing: expected issues that never appeared in any commit.
-	Missing []IssueView `json:"missing"`
-	// Extra: issues found in commits that were not on the expected list.
-	Extra []StatusGroup `json:"extra"`
-	// Reverted: commits whose topic begins with "Revert".
-	Reverted []CommitView `json:"reverted"`
-	// Reapplied: commits that reapply a previously reverted change (git's
-	// `Reapply "…"`). Unlike reverts, these stay in the commit history and the
-	// issue summary — a reapply re-ships the change — and are surfaced here only
-	// as a callout for reviewers.
-	Reapplied []CommitView `json:"reapplied"`
-	// AlreadyShipped: issues with nothing left to ship in this range — every
-	// commit carrying the issue either re-lands a change released before the
-	// range began, or duplicates another commit inside the range that already
-	// carries it. Grouped by status like ByStatus. They are not new work, so they
-	// leave the summary lists — but they are listed here rather than dropped, so
-	// a reader can see what was held back and why. Their commits stay in the
-	// commit history table.
-	AlreadyShipped []StatusGroup `json:"alreadyShipped"`
-	// Excluded: commits dropped from the notes by the --exclude-commits filter.
-	// They are kept here, not deleted, so the notes remain auditable — a reviewer
-	// can see exactly what was filtered out and why nothing is hidden.
-	Excluded []CommitView `json:"excluded"`
-}
-
-// isEmpty reports whether the summary has no content in any of its sections, so
-// the builder can return nil and let the template omit the whole summary block.
-func (s *SummaryData) isEmpty() bool {
-	return len(s.ByStatus) == 0 && len(s.Missing) == 0 && len(s.Extra) == 0 &&
-		len(s.AlreadyShipped) == 0 && len(s.Reverted) == 0 && len(s.Reapplied) == 0 &&
-		len(s.Excluded) == 0
+// Ticket is one Jira ticket. Title, status and creation date are empty when
+// Jira did not return the ticket (a mistyped key, or no permission to see it).
+type Ticket struct {
+	Key       string `json:"key"`
+	Project   string `json:"project"`
+	Title     string `json:"title"`
+	Status    string `json:"status"`
+	CreatedAt string `json:"created_at"` // RFC 3339, or "" when unknown
+	// URL is the ticket's Jira page, or "" when the Jira site is unknown.
+	URL string `json:"url"`
+	// Commits are the hashes of the ticket's commits, oldest first.
+	Commits []string `json:"commits"`
 }

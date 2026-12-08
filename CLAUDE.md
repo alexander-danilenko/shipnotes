@@ -4,11 +4,11 @@ This file tells Claude Code (and any human) how to work in this project.
 
 ## What this is
 
-`shipnotes` generates a Markdown release notes file from git history, annotating each commit with the status of its linked Jira issue.
+`shipnotes` generates release notes from git history, as Markdown or JSON. Commit parsers in `.shipnotes.yml` sort each commit into groups; with Jira enabled, each commit is also linked to its Jira tickets and their status.
 
-It is a single, dependency-free binary that runs anywhere Go is installed, with no virtual environment or package install step — the only things it needs at runtime are the `git` command and network access to the Jira REST API.
+It is a single static binary that runs anywhere Go is installed, with no virtual environment or package install step — the only thing it needs at runtime is the `git` command, plus network access to the Jira REST API when Jira is enabled.
 
-> **Workflow-agnostic by design.** The tool makes no assumptions about your Jira workflow. Grouping has no notion of which statuses mean "done" — issues are grouped by whatever status names they happen to have (sorted alphabetically), and each commit shows its issue's status text as-is. There are two opt-in opinions, each disabled by an empty pattern. `--checked-statuses` is a case-insensitive regexp whose matching statuses render as completed (`[x]`) checkboxes in the summary; it defaults to `done|ready to release|ready for release`. `--exclude-commits` is a case-insensitive (unanchored) regexp, matched against each commit's subject (which carries its Jira key), that drops matching commits from the notes into an "Excluded commits" section — relocated, not deleted, so the notes stay auditable; it is empty by default. A third gate reports work that already went out, and it is evidence rather than opinion. It reads two shapes of the same workflow. When a fix is cherry-picked *out* to a release branch, git writes the `cherry picked from commit …` trailer on the **copy**, so the record lives *there*, not in the range being reported — shipnotes scans `--shipped-ref` (default: the repository's default branch) for those trailers and flags any commit in the range they name. When instead the fix was applied to the release branch directly and the development branch merged in afterwards, both copies sit in one range, so shipnotes also pairs commits up *within* the range: by an `-x` trailer naming another in-range commit, or by an identical `git patch-id` when the pick carried no trailer at all. An issue whose every commit in the range is flagged either way moves to an "Already shipped" section — again relocated, not deleted. The flag says where to look, never what counts as shipped; a team that never lands the same change twice sees no change at all. The gate order is exclude → revert → already-shipped. The same algorithm works on any repo and any Jira setup, with zero configuration.
+> **Workflow-agnostic by design.** The Go code holds no notion of commit types, groups or "done" statuses: every opinion lives in the config. `groups` lists the sections and their order. `git.commit_parsers` is an ordered list of rules; each has regex conditions (`subject`, `body`, `ticket_status_label`, each with a `*_not` form, and `already_shipped`) that must all match, and actions (`add_group: <name>`, `skip`, `break`). A commit no parser groups still appears, under "Ungrouped", so nothing is silently hidden. Jira is opt-in (`jira.enabled`); `jira.filter.jql` optionally limits the release to the tickets a query returns, sending the rest to `jira.filter.group` and listing returned tickets no commit carries under "Missing tickets". Already-shipped detection is evidence rather than opinion. When a fix is cherry-picked *out* to a release branch, git writes the `cherry picked from commit …` trailer on the **copy**, so shipnotes scans `git.shipped_ref` (default: the repository's default branch) for those trailers and flags any commit in the range they name. When the fix was applied to the release branch directly and the development branch merged in afterwards, both copies sit in one range, so shipnotes also pairs commits *within* the range, by an `-x` trailer naming another in-range commit or by an identical `git patch-id`. The result is only a per-commit flag that a parser's `already_shipped` condition may route. `shipnotes init <template>` writes one of the config templates in `templates/` (`conventional`, `jira_simple`, `jira_conventional`, `example`); with no config file, shipnotes stops and points at `init`.
 
 ## Keep ARCHITECTURE.md in sync (mandatory)
 
@@ -16,10 +16,19 @@ It is a single, dependency-free binary that runs anywhere Go is installed, with 
 
 `ARCHITECTURE.md` §12 maps each change to the exact section to edit. Keep edits surgical. Cosmetic edits (local renames, typos, intra-package refactors) need none.
 
+## Keep the JSON schemas and the code in sync (mandatory)
+
+The two JSON Schemas are contracts, and each has a Go twin. **A change to either side updates the other in the same change**, never as a follow-up:
+
+- `schema/shipnotes.schema.json` ↔ the config structs in `internal/infrastructure/config/types.go`, plus `templates/example.config_template.yml`. A new, renamed or removed key, a changed type, default or allowed value changes all of them.
+- `schema/shipnotes-output.schema.json` ↔ the `notes` model in `internal/domain/notes/model.go` (its JSON tags) and the JSON golden files. A new, renamed or removed field changes the model, the schema (`properties` and `required`) and the goldens.
+
+`config/schema_sync_test.go` and `jsonoutput/schema_sync_test.go` catch drift in key names and required lists only; types, descriptions and defaults are kept in step by hand.
+
 ## Guiding principles (read before changing anything)
 
 1. **Optimize for the reader, not the writer.** This code is meant to be understood by people who have *never written Go*. Prefer a few extra lines of obvious code over one clever line. Every exported type and function has a doc comment that says what it does in plain English.
-2. **Use the standard library as hard as possible.** This project has **zero external dependencies** (see `go.mod` — there is no `require` block). Every capability is built on a Go built-in:
+2. **Use the standard library as hard as possible.** This project has **one external dependency**, `gopkg.in/yaml.v3`, which reads the YAML config file: comments and editor schema support matter for a hand-edited config, and the standard library has no YAML parser. Every other capability is built on a Go built-in:
 
    | Need | Go standard library |
    |------|---------------------|
@@ -39,7 +48,7 @@ It is a single, dependency-free binary that runs anywhere Go is installed, with 
 All commands run from this directory (`shipnotes/`).
 
 ```bash
-go run . <commit_hash> [options]   # Run without building a binary
+go run . [<ref>] [options]         # Run without building a binary
 go build -o shipnotes .        # Build a standalone binary
 go test ./...                      # Run all tests
 go vet ./...                       # Built-in static checks
@@ -52,23 +61,21 @@ Before considering any task complete, **all of these must pass**: `go build`, `g
 ### Using the tool
 
 ```bash
-shipnotes <commit_hash> \
-  -o SHIPNOTES.md \                  # output file (default: SHIPNOTES.md)
-  --repo-dir /path/to/repo \         # git repo to read (default: auto-detected)
-  --env-file /path/to/.env \         # .env file to load (default: nearest .env)
-  --jql "key IN (PROJ-101, PROJ-102)" \  # optional JQL selecting the release issues for the summary
-  --checked-statuses "done|qa" \     # regexp of statuses to render as [x] (default: done|ready to release|ready for release)
-  --exclude-commits '^(chore|docs):' \ # regexp; matching commits move to "Excluded commits" (default: empty, keep all)
-  --shipped-ref origin/main \        # branch whose cherry-picks mark issues "Already shipped" (default: default branch)
-  --jira-base-url https://acme.atlassian.net \ # overrides SHIPNOTES_JIRA_BASE_URL
-  --jira-email me@acme.com \         # overrides SHIPNOTES_JIRA_EMAIL
-  --jira-token "$JIRA_TOKEN" \       # overrides SHIPNOTES_JIRA_TOKEN
-  --github-repo acme/widgets         # URL, SSH remote, or org/repo; overrides SHIPNOTES_GITHUB_REPO
+shipnotes init conventional          # write a template as .shipnotes.yml in the repo root (once)
+shipnotes [<ref>] \
+  -o SHIPNOTES.json \                # output file (default: SHIPNOTES.json, or SHIPNOTES.md)
+  --format json \                    # json (default) or markdown (TBD)
+  --repo-dir /path/to/repo \         # git repo to read; its root holds the config (default: auto-detected)
+  --jira.filter.jql="fixVersion = earliestUnreleasedVersion(PROJ)"   # any config key, as --<dotted.key>=<value>
 ```
 
-It needs four configuration values, each settable as a flag or an environment variable (see `.env.example`). A flag wins over the environment; with `--env-file` you load a specific file (a read error is fatal); otherwise a `.env` file in the current directory — or any parent, found by walking up — is loaded automatically; a real environment variable always wins over the file.
+`<ref>` is the range start (exclusive): a hash, `HEAD~N`, or a branch or tag name. Without it, the range starts at `git.last_ref`, then at the newest tag on `git.remote` that `HEAD` already contains. `init` must be the first argument.
 
-The three Jira values are required. The fourth, `SHIPNOTES_GITHUB_REPO` (or `--github-repo`), is the GitHub repository used to build commit and pull-request links; it accepts a URL, an SSH remote, or the `org/repo` shorthand, and is **inferred from the repository's git remote** when left unset, so in the common case you configure only the three Jira variables. `internal/infrastructure/git/remote.go` reads `origin` (then `upstream`), parses the org and repo out of the remote URL, and builds `https://<host>/<org>/<repo>` (`ParseGithubSpec` does the same for an explicit value, assuming `github.com` for the bare `org/repo` form). A custom SSH host alias (e.g. `git@github-work:org/repo.git` from `~/.ssh/config`) is resolved to its real hostname via `ssh -G`. The GitHub repository is optional: the cli's resolver (`cli.go`) warns and continues — omitting the links — when none resolves, and warns when the host is not `github.com`; an explicit value that cannot be parsed is fatal.
+Every config key is documented, with its default, in `templates/example.config_template.yml`; keep it complete when a key changes. The configuration is `.shipnotes.yml` (or `.yaml`) in the repository root, with an optional, uncommitted `.shipnotes.local.yml` merged over it: maps merge key by key, and the local file's scalars and lists replace the main file's whole. Any key can be overridden for one run, lowest to highest precedence: main file, local file, environment variable, flag. The env name is `SHIPNOTES_` plus the key in upper snake case (`SHIPNOTES_JIRA_FILTER_JQL`); the env files listed in `env_files` (default `[.env]`; relative to the config file's folder, `~/` for home, missing files skipped) are loaded into the environment, the first file to set a variable winning, and a real environment variable wins over all of them. A string value that is wholly `$NAME` or `${NAME}` is replaced by that variable at gate 3, after the env files load (`config/envref.go`), so a project can reuse a variable its `.env` already has; an unset one is an error. The flag is the dotted key, always written with `=` (`--jira.filter.jql=...`). A list key takes a JSON array: `=` replaces the list, `+=` appends and `^=` prepends (env suffixes `__APPEND` / `__PREPEND`). The config is validated at three gates — the main file alone, main + local, and with every override — and each problem names its gate, key and source (file and line, env var, or flag). `schema/shipnotes.schema.json` gives editors autocomplete; the `$schema` comment `init` writes points at it.
+
+With `jira.enabled: true`, `jira.base_url`, `jira.email` and `jira.token` are required. Keep the email and token in an env file (as `SHIPNOTES_JIRA_*`, or referenced as `token: ${JIRA_API_TOKEN}`) or `.shipnotes.local.yml`; a plain token in the committed `.shipnotes.yml` warns, a reference does not.
+
+`github.repo` is the GitHub repository used to build commit and pull-request links; it accepts a URL, an SSH remote, or the `org/repo` shorthand, and is **inferred from the repository's git remote** when left unset. `internal/infrastructure/git/remote.go` reads `origin` (then `upstream`), parses the org and repo out of the remote URL, and builds `https://<host>/<org>/<repo>` (`ParseGithubSpec` does the same for an explicit value, assuming `github.com` for the bare `org/repo` form). A custom SSH host alias (e.g. `git@github-work:org/repo.git` from `~/.ssh/config`) is resolved to its real hostname via `ssh -G`. The GitHub repository is optional: the cli's resolver (`cli.go`) warns and continues — omitting the links — when none resolves, and warns when the host is not `github.com`; an explicit value that cannot be parsed is fatal.
 
 ## Architecture
 
@@ -90,13 +97,16 @@ shipnotes/
 │                                    #   to the codebase or discussing domain concepts.
 ├── internal/
 │   ├── domain/                       # THE CORE — entities + ports, no I/O.
-│   │   ├── commit/   commit.go       #   Commit entity + revert/reapply/cherry-pick/key rules.
+│   │   ├── commit/   commit.go       #   Commit entity + cherry-pick/revert-trailer rules.
 │   │   │             repository.go   #   Port: read commits (Validate, Log).
 │   │   ├── issue/    issue.go        #   Issue entity.
 │   │   │             provider.go     #   Port: load issues by key.
 │   │   ├── notes/    model.go        #   The shipnotes data model + Coordinates.
-│   │   │             builder.go      #   Domain service: commits + issues → model.
+│   │   │             builder.go      #   Domain service: commits + tickets + parsers → model.
 │   │   │             renderer.go     #   Port: render the model to text.
+│   │   ├── parser/   regex.go        #   /pattern/flags regex literals → Go regexp.
+│   │   │             rule.go         #   Rule (conditions + actions) and its match logic.
+│   │   │             engine.go       #   Classify: ordered rules → a commit's groups or skip.
 │   │   └── report/   reporter.go     #   Port: progress messages.
 │   ├── application/ app.go           # Use case: orchestrates the whole flow via
 │   │                                 #   ports (+ Writer and IssueSearcher ports).
@@ -104,21 +114,31 @@ shipnotes/
 │   │   ├── git/         repository.go #   Runs `git`; validates refs; reads the release
 │   │   │                              #     branch's cherry-pick trailers (commit.Repository).
 │   │   │               parser.go     #     Raw `git log` text → commit.Commit values.
-│   │   │               remote.go     #     Infers/parses the GitHub base URL (remote or --github-repo).
+│   │   │               remote.go     #     Infers/parses the GitHub base URL (remote or github.repo).
 │   │   ├── jira/       client.go     #   Jira REST API → issue.Issue (issue.Provider + IssueSearcher).
 │   │   │               types.go      #     Jira API response types (JSON only).
 │   │   │               errors.go     #     Friendly network / API error messages.
 │   │   ├── markdown/   renderer.go   #   text/template render (notes.Renderer).
+│   │   │               view.go       #     Model → template rows (links, escaping).
 │   │   │               templates/shipnotes.tmpl  # The Markdown template.
-│   │   ├── config/     config.go     #   Loads + validates the 3 Jira vars (flag or
-│   │   │               dotenv.go     #     env); stores the resolved GitHub URL. .env reader.
+│   │   ├── jsonoutput/ renderer.go   #   encoding/json render, the default output, with $schema (notes.Renderer).
+│   │   ├── config/     file.go       #   Reads + merges .shipnotes(.local).yml (gates 1-2).
+│   │   │               override.go   #     Env + --dotted.key= overrides; validate.go: gate 3.
+│   │   │               dotenv.go     #     env_files reader (LoadEnvFiles, in config.go).
+│   │   │               secret.go     #     Warns about a plain jira.token in the committed file.
 │   │   ├── terminal/   terminal.go   #   Colored console output (report.Reporter).
-│   │   └── fileoutput/ writer.go     #   Writes the Markdown file (application.Writer).
+│   │   └── fileoutput/ writer.go     #   Writes the output file (application.Writer).
 │   └── cli/         cli.go           # Interface layer + composition root.
-│                    args.go          #   Flag parsing, usage; --jql/--checked-statuses/--exclude-commits/
-│                                     #     --shipped-ref, --jira-*/--github-repo flags.
+│                    args.go          #   Pre-scan of --<config.key>= overrides, fixed flags, usage.
+│                    init.go          #   `shipnotes init <template>`: writes an embedded template.
 │                    repo.go          #   Resolves the repository directory.
 │                    errors.go        #   Prints config-validation problems.
+├── templates/                        # Config templates `init` writes (<name>.config_template.yml,
+│                                     #   embedded by templates.go); example is the full key reference.
+├── schema/shipnotes.schema.json      # Config JSON Schema for editors; a test keeps its
+│                                     #   keys in step with the Go config structs.
+├── schema/shipnotes-output.schema.json # JSON output schema; named in every output's
+│                                     #   $schema; a test keeps it in step with the model.
 ├── testdata/                         # Test fixtures + golden output (see below).
 └── docs/solutions/                   # Documented solutions to past problems (bugs,
                                       #   best practices, design patterns), organized by
@@ -135,12 +155,12 @@ shipnotes/
 
 ## The golden-file strategy
 
-`testdata/cases/*.json` are sample inputs (each one is a serialized `notes.ReleaseNotes`). `testdata/golden/*.golden` are the **exact** Markdown the template produces for those inputs. `internal/infrastructure/markdown/renderer_test.go` renders each case and asserts the bytes match its golden file. This is how an unintended rendering change is caught.
+`testdata/cases/*.json` are sample inputs: each one is a `notes.ReleaseNotes` model under `notes`, plus the `github_base_url` and `jira_base_url` to link it with. `testdata/golden/*.golden` are the **exact** Markdown the template produces for those inputs, and `testdata/golden/*.json.golden` the exact JSON. `internal/infrastructure/markdown/renderer_test.go` and `internal/infrastructure/jsonoutput/renderer_test.go` render each case and assert the bytes match its golden file. This is how an unintended rendering change is caught.
 
 To regenerate the golden files after an intentional template or model change:
 
 ```bash
-go test ./internal/infrastructure/markdown -update
+go test ./internal/infrastructure/markdown ./internal/infrastructure/jsonoutput -update
 ```
 
 Then review the resulting diff before committing it — the diff *is* the record of what your change did to the output.
@@ -173,8 +193,8 @@ Then review the resulting diff before committing it — the diff *is* the record
 - **Package:** a folder of `.go` files sharing a name. Code in `internal/` is private to this project.
 - **Exported vs unexported:** Capitalized names (`Build`, `Commit`) are public; lowercase names (`parseCommit`) are private to their package.
 - **`error` return:** Functions return an `error` as their last value; `nil` means success. Callers check `if err != nil { ... }`.
-- **Pointer for "optional":** `*SummaryData` can be `nil`, which the template reads as "no summary section."
-- **Struct tags:** the `` `json:"..."` `` text on struct fields maps Go field names to JSON keys. Ours intentionally match the Jira API (for the `jira` types) and the on-disk golden-test fixtures (for the `notes` model), so do not "tidy" them.
+- **Pointer for "optional":** a `*bool` such as `parser.Rule.AlreadyShipped` can be `nil`, which means "no condition", unlike `false`.
+- **Struct tags:** the `` `json:"..."` `` text on struct fields maps Go field names to JSON keys. Ours intentionally match the Jira API (for the `jira` types) and the JSON output shape (for the `notes` model, which the golden-test fixtures in `testdata/cases` also use), so do not "tidy" them.
 - **`text/template` whitespace:** `{{-` trims spaces/newlines before a tag and `-}}` trims after. That is how the template controls exact blank lines — the golden tests will catch any mistake.
 
 ## Releases

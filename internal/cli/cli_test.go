@@ -1,0 +1,261 @@
+package cli
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/config"
+	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/terminal"
+)
+
+// testConfig groups conventional commits into three groups, with Jira off.
+const testConfig = `groups:
+  - name: Features
+  - name: Fixes
+  - name: Chore
+git:
+  commit_parsers:
+    - subject: /^feat/i
+      actions: [{add_group: Features}]
+    - subject: /^fix/i
+      actions: [{add_group: Fixes}]
+    - subject: /^chore/i
+      actions: [{add_group: Chore}]
+`
+
+// isolateEnv keeps the developer's own shipnotes and git settings out of a
+// test: it clears every SHIPNOTES_* variable and points git at an empty
+// global config with a fixed identity.
+func isolateEnv(t *testing.T) {
+	t.Helper()
+
+	for _, entry := range os.Environ() {
+		if name, _, _ := strings.Cut(entry, "="); strings.HasPrefix(name, "SHIPNOTES_") {
+			t.Setenv(name, "")
+			_ = os.Unsetenv(name)
+		}
+	}
+
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "gitconfig"))
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_AUTHOR_NAME", "Test")
+	t.Setenv("GIT_AUTHOR_EMAIL", "test@example.com")
+	t.Setenv("GIT_COMMITTER_NAME", "Test")
+	t.Setenv("GIT_COMMITTER_EMAIL", "test@example.com")
+}
+
+// gitRun runs git in dir and fails the test on error.
+func gitRun(t *testing.T, dir string, args ...string) {
+	t.Helper()
+
+	cmd := exec.CommandContext(t.Context(), "git", args...)
+	cmd.Dir = dir
+
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+}
+
+// releaseRepo builds a repository with a local bare remote: a tagged, pushed
+// release, then the commits `feat: a`, `fix: b` and `chore: c`. It returns the
+// repository directory. env_files defaults to the repo's own .env, which does
+// not exist there, so the developer's own .env is never read.
+func releaseRepo(t *testing.T) (repoDir string) {
+	t.Helper()
+	isolateEnv(t)
+
+	root := t.TempDir()
+	remote := filepath.Join(root, "remote.git")
+	repoDir = filepath.Join(root, "repo")
+
+	gitRun(t, root, "init", "--quiet", "--bare", remote)
+	gitRun(t, root, "init", "--quiet", "--initial-branch=main", repoDir)
+	gitRun(t, repoDir, "remote", "add", "origin", remote)
+	gitRun(t, repoDir, "commit", "--quiet", "--allow-empty", "-m", "initial")
+	gitRun(t, repoDir, "tag", "v1.0.0")
+	gitRun(t, repoDir, "push", "--quiet", "origin", "main", "v1.0.0")
+
+	for _, subject := range []string{"feat: a", "fix: b", "chore: c"} {
+		gitRun(t, repoDir, "commit", "--quiet", "--allow-empty", "-m", subject)
+	}
+
+	if err := os.WriteFile(filepath.Join(repoDir, ".shipnotes.yml"), []byte(testConfig), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	return repoDir
+}
+
+// jsonNotes is the part of the --format=json output these tests check.
+type jsonNotes struct {
+	Commits map[string]struct {
+		Topic string `json:"topic"`
+	} `json:"commits"`
+	Schema string `json:"$schema"`
+	Groups map[string]struct {
+		Commits []string `json:"commits"`
+	} `json:"groups"`
+	GroupsOrder []string `json:"groups_order"`
+}
+
+// runJSON runs shipnotes with the default format on repoDir and decodes
+// SHIPNOTES.json, checking it names its schema.
+func runJSON(t *testing.T, repoDir string, extra ...string) jsonNotes {
+	t.Helper()
+
+	args := append([]string{"--repo-dir", repoDir, "--format=json"}, extra...)
+	if code := Run(args, "test"); code != 0 {
+		t.Fatalf("exit code = %d, want 0", code)
+	}
+
+	raw, err := os.ReadFile(filepath.Join(repoDir, "SHIPNOTES.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var notes jsonNotes
+	if err := json.Unmarshal(raw, &notes); err != nil {
+		t.Fatalf("SHIPNOTES.json is not valid JSON: %v", err)
+	}
+
+	if want := outputSchemaURL("test"); notes.Schema != want {
+		t.Errorf("$schema = %q, want %q", notes.Schema, want)
+	}
+
+	return notes
+}
+
+// topics returns the commit topics in the notes, sorted.
+func (n jsonNotes) topics() []string {
+	topics := make([]string, 0, len(n.Commits))
+	for _, c := range n.Commits {
+		topics = append(topics, c.Topic)
+	}
+
+	slices.Sort(topics)
+
+	return topics
+}
+
+// With no ref, the range starts after the newest pushed tag, and each commit
+// lands in its group, in config order.
+func TestRunEndToEndJSON(t *testing.T) {
+	repoDir := releaseRepo(t)
+
+	notes := runJSON(t, repoDir)
+
+	if want := []string{"Features", "Fixes", "Chore"}; !slices.Equal(notes.GroupsOrder, want) {
+		t.Errorf("groups_order = %v, want %v", notes.GroupsOrder, want)
+	}
+
+	if want := []string{"chore: c", "feat: a", "fix: b"}; !slices.Equal(notes.topics(), want) {
+		t.Errorf("commits = %v, want %v (the tagged commit must be outside the range)", notes.topics(), want)
+	}
+
+	for _, group := range []string{"Features", "Fixes", "Chore"} {
+		if len(notes.Groups[group].Commits) != 1 {
+			t.Errorf("group %q has %d commits, want 1", group, len(notes.Groups[group].Commits))
+		}
+	}
+}
+
+// A prepended flag parser runs first and drops the chore commit.
+func TestRunEndToEndPrependedParserSkips(t *testing.T) {
+	repoDir := releaseRepo(t)
+
+	notes := runJSON(t, repoDir,
+		`--git.commit_parsers^=[{"subject":"/^chore/i","actions":["skip","break"]}]`)
+
+	if want := []string{"feat: a", "fix: b"}; !slices.Equal(notes.topics(), want) {
+		t.Errorf("commits = %v, want %v", notes.topics(), want)
+	}
+}
+
+// The positional ref wins over the default range start, and with no --format
+// the notes are Markdown from the built-in template, in SHIPNOTES.md.
+func TestRunEndToEndRefAndMarkdown(t *testing.T) {
+	repoDir := releaseRepo(t)
+
+	if code := Run([]string{"HEAD~1", "--repo-dir", repoDir}, "test"); code != 0 {
+		t.Fatalf("exit code = %d, want 0", code)
+	}
+
+	raw, err := os.ReadFile(filepath.Join(repoDir, "SHIPNOTES.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := string(raw); !strings.Contains(got, "chore: c") || strings.Contains(got, "fix: b") {
+		t.Errorf("SHIPNOTES.md should hold only the last commit:\n%s", got)
+	}
+}
+
+// markdown.template shapes the Markdown, and --format=json ignores it.
+func TestRunEndToEndMarkdownTemplate(t *testing.T) {
+	repoDir := releaseRepo(t)
+	template := "--markdown.template={{ range $commit_hash := .commits_order }}" +
+		"{{ (index $.commits $commit_hash).topic }};{{ end }}"
+
+	if code := Run([]string{"--repo-dir", repoDir, template}, "test"); code != 0 {
+		t.Fatalf("exit code = %d, want 0", code)
+	}
+
+	raw, err := os.ReadFile(filepath.Join(repoDir, "SHIPNOTES.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got, want := string(raw), "feat: a;fix: b;chore: c;"; got != want {
+		t.Errorf("SHIPNOTES.md = %q, want %q", got, want)
+	}
+
+	notes := runJSON(t, repoDir, template)
+	if notes.Schema == "" {
+		t.Error("--format=json with a markdown.template should still write the JSON document")
+	}
+}
+
+// A flag on a path that is not a config key fails validation and writes nothing.
+func TestRunRejectsUnknownConfigFlag(t *testing.T) {
+	repoDir := releaseRepo(t)
+
+	if code := Run([]string{"--repo-dir", repoDir, "--jira.nope=1"}, "test"); code == 0 {
+		t.Fatal("exit code = 0, want a failure")
+	}
+
+	if _, err := os.Stat(filepath.Join(repoDir, "SHIPNOTES.md")); err == nil {
+		t.Error("notes were written despite the invalid flag")
+	}
+}
+
+// Covers AE8: with no config file the run fails and points at `shipnotes init`.
+func TestRunWithoutConfigPointsAtInit(t *testing.T) {
+	isolateEnv(t)
+
+	dir := t.TempDir()
+
+	if code := Run([]string{"--repo-dir", dir}, "test"); code == 0 {
+		t.Fatal("exit code = 0, want a failure")
+	}
+
+	_, err := config.LoadFiles(dir)
+
+	var out bytes.Buffer
+	printConfigError(terminal.New(&out), err)
+
+	if !strings.Contains(out.String(), "shipnotes init") {
+		t.Errorf("message does not mention shipnotes init:\n%s", out.String())
+	}
+}
+
+func TestRunRejectsV1Flag(t *testing.T) {
+	if code := Run([]string{"--jql=x"}, "test"); code == 0 {
+		t.Fatal("exit code = 0, want a failure for a removed v1 flag")
+	}
+}

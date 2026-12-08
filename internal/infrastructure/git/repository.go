@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 
@@ -56,16 +57,28 @@ func isValidHashFormat(ref string) bool {
 	return validHashFormat.MatchString(ref)
 }
 
+// isValidRangeStart reports whether ref can start the reported range: a commit
+// hash shape, or a branch or tag name such as "v1.1.0". Either way the value is
+// safe to hand to git, because neither shape can begin with "-".
+func isValidRangeStart(ref string) bool {
+	return isValidHashFormat(ref) || IsValidRefName(ref)
+}
+
+// invalidRangeStartError is the usage error for a range start of the wrong shape.
+func invalidRangeStartError(ref string) error {
+	return fmt.Errorf(
+		"invalid range start: %s. Must be HEAD, HEAD~N, 7-40 hex characters, or a branch or tag name", ref,
+	)
+}
+
 // Validate checks that ref exists in the repository.
 //
 // It returns an error only when the format is invalid (a programming/usage
 // mistake). When the format is fine but the commit is simply not found, it
 // returns (false, nil) so the caller can show a friendly message.
 func (r *Repository) Validate(ctx context.Context, ref string) (bool, error) {
-	if !isValidHashFormat(ref) {
-		return false, fmt.Errorf(
-			"invalid commit hash format: %s. Must be HEAD, HEAD~N, or 7-40 hex characters", ref,
-		)
+	if !isValidRangeStart(ref) {
+		return false, invalidRangeStartError(ref)
 	}
 
 	r.reporter.Status("Validating commit...")
@@ -89,14 +102,12 @@ func (r *Repository) Validate(ctx context.Context, ref string) (bool, error) {
 	return true, nil
 }
 
-// Log returns the commits from ref (exclusive) up to HEAD, newest first. It runs
-// git in a stable, easy-to-parse format and turns that output into domain
-// commits.
+// Log returns the commits from ref (exclusive) up to HEAD, oldest first. ref is
+// a commit hash or a branch or tag name. It runs git in a stable, easy-to-parse
+// format and turns that output into domain commits.
 func (r *Repository) Log(ctx context.Context, ref string) ([]commit.Commit, error) {
-	if !isValidHashFormat(strings.TrimSpace(ref)) {
-		return nil, fmt.Errorf(
-			"invalid commit hash format: %s. Must be HEAD, HEAD~N, or 7-40 hex characters", ref,
-		)
+	if !isValidRangeStart(strings.TrimSpace(ref)) {
+		return nil, invalidRangeStartError(ref)
 	}
 
 	r.reporter.Status("Fetching commits...")
@@ -123,6 +134,7 @@ func (r *Repository) Log(ctx context.Context, ref string) ([]commit.Commit, erro
 			"-c", "color.ui=false",
 			"--no-pager",
 			"log",
+			"--reverse",
 			rangeStart+"..HEAD",
 			"--pretty=format:commit %H%nAuthor: %an <%ae>%nDate: %ai%n%n%B%n---%n",
 			"--date=iso",
@@ -218,9 +230,7 @@ func (r *Repository) releasedSources(ctx context.Context) map[string]bool {
 // is applied to the release branch directly and the development branch is later
 // merged in, both copies end up inside one range: the original that came over
 // with the merge, and the copy that shipped ahead of it. The release-ref scan
-// alone flags only the original — nothing names the copy — and one unflagged
-// commit is enough to keep the whole issue in the release summary, so the issue
-// surfaces as new work.
+// alone flags only the original — nothing names the copy.
 //
 // Two kinds of evidence pair them up, and they catch different cases. A
 // `cherry-pick -x` trailer naming another commit *in this range* is an explicit
@@ -228,10 +238,13 @@ func (r *Repository) releasedSources(ctx context.Context) map[string]bool {
 // identical patch id is content equality, which is the only thing left when the
 // pick was made without `-x` (through a web UI, say).
 //
-// Every member of a matched pair is flagged, not all-but-one: the issue moves to
-// "Already shipped" only when every one of its commits is flagged, so flagging a
-// single side would leave the issue looking like new work. A genuinely new
-// commit on the same issue is still unflagged and still holds it in the release.
+// Matching is per commit: every member of a matched pair is flagged, because
+// each copy on its own is a change that already went out.
+//
+// One case shares a patch id without being a copy: a change that was reverted
+// and then reapplied. The reapply carries the original's exact diff, so a patch
+// id group whose member is named by an in-range `This reverts commit …` line is
+// a revert history, not a duplicate, and is left alone.
 func markDuplicates(commits []commit.Commit, patchGroups map[string][]string) {
 	inRange := make(map[string]int, len(commits))
 	for i := range commits {
@@ -248,10 +261,19 @@ func markDuplicates(commits []commit.Commit, patchGroups map[string][]string) {
 		}
 	}
 
+	reverted := map[string]bool{}
+
+	for i := range commits {
+		for _, hash := range commit.ExtractRevertedCommits(commits[i].Message) {
+			reverted[hash] = true
+		}
+	}
+
 	// Content equality: same patch, different hash.
 	for _, hashes := range patchGroups {
-		// A patch carried by a single commit is not a copy of anything.
-		if len(hashes) == 1 {
+		// A patch carried by a single commit is not a copy of anything, and a
+		// patch that was reverted in between was reapplied, not shipped twice.
+		if len(hashes) == 1 || slices.ContainsFunc(hashes, func(hash string) bool { return reverted[hash] }) {
 			continue
 		}
 

@@ -68,10 +68,9 @@ func (noopReporter) Warn(string)    {}
 func (noopReporter) Dim(string)     {}
 
 func newService(repo commit.Repository, writer application.Writer, searcher application.IssueSearcher) *application.Service {
-	builder := notes.NewBuilder(fakeProvider{}, noopReporter{}, notes.StatusMatcher{}, notes.CommitMatcher{})
-	coords := notes.Coordinates{GithubBaseURL: "https://github.com/acme/widgets", JiraBaseURL: "https://acme.atlassian.net"}
+	builder := notes.NewBuilder(fakeProvider{}, noopReporter{}, notes.Settings{})
 
-	return application.New(repo, builder, fakeRenderer{out: "RENDERED"}, writer, searcher, coords, "/repo")
+	return application.New(repo, builder, fakeRenderer{out: "RENDERED"}, writer, searcher, "/repo")
 }
 
 func TestRunRejectsInvalidCommit(t *testing.T) {
@@ -85,7 +84,7 @@ func TestRunRejectsInvalidCommit(t *testing.T) {
 
 func TestRunSearchesWhenJQLProvided(t *testing.T) {
 	repo := fakeRepo{valid: true, commits: []commit.Commit{
-		{CanonicalHash: "h1", Hash: "h1", Topic: "PROJ-1: thing", JiraIssueIDs: []string{"PROJ-1"}, Authors: []string{"Jane"}},
+		{CanonicalHash: "h1", Hash: "h1", Topic: "PROJ-1: thing", Authors: []string{"Jane"}},
 	}}
 
 	// A non-empty JQL -> the searcher port resolves the release issue list.
@@ -123,7 +122,7 @@ func TestRunSearchesWhenJQLProvided(t *testing.T) {
 
 func TestRunSkipsSearchWhenJQLEmpty(t *testing.T) {
 	repo := fakeRepo{valid: true, commits: []commit.Commit{
-		{CanonicalHash: "h1", Hash: "h1", Topic: "PROJ-1: thing", JiraIssueIDs: []string{"PROJ-1"}, Authors: []string{"Jane"}},
+		{CanonicalHash: "h1", Hash: "h1", Topic: "PROJ-1: thing", Authors: []string{"Jane"}},
 	}}
 	searcher := &fakeSearcher{}
 

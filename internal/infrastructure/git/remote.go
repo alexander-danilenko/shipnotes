@@ -2,6 +2,7 @@ package git
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"os/exec"
@@ -114,6 +115,83 @@ func InferDefaultBranchRef(ctx context.Context, dir string) string {
 	}
 
 	return ref
+}
+
+// ErrNoRangeStart means no tag on the remote is reachable from HEAD, so the
+// range has no default start and the user has to name one.
+var ErrNoRangeStart = errors.New(
+	"no release tag reachable from HEAD was found on the remote: pass a ref or set git.last_ref",
+)
+
+// NewestReachableTag returns the newest tag on remote whose commit is an
+// ancestor of HEAD: the last release this branch already contains, and so the
+// default start of the reported range. remote "" means the repository's first
+// remote.
+//
+// It returns the tag's name for display and the object hash it points at. The
+// hash is what to pass to Log, because the tag can exist on the remote without
+// being fetched under that name locally.
+//
+// Tags are tried newest version first (`--sort=-v:refname`). A tag whose commit
+// is missing locally, or that sits on a branch HEAD never merged, is skipped.
+// With no remote or no reachable tag it returns ErrNoRangeStart.
+func NewestReachableTag(ctx context.Context, dir, remote string) (tag, hash string, err error) {
+	if remote == "" {
+		remote = firstRemote(ctx, dir)
+		if remote == "" {
+			return "", "", ErrNoRangeStart
+		}
+	}
+
+	// A remote name shaped like an option would be read by git as one.
+	if !IsValidRefName(remote) {
+		return "", "", fmt.Errorf("invalid git remote name %q: expected a name such as \"origin\"", remote)
+	}
+
+	output, err := gitIn(ctx, dir, "ls-remote", "--tags", "--refs", "--sort=-v:refname", remote)
+	if err != nil {
+		return "", "", fmt.Errorf("could not list the tags on remote %q: %w", remote, err)
+	}
+
+	// Each line is "<hash>\trefs/tags/<name>".
+	for line := range strings.SplitSeq(output, "\n") {
+		hash, ref, ok := strings.Cut(strings.TrimSpace(line), "\t")
+		if !ok || !isValidHashFormat(hash) {
+			continue
+		}
+
+		// Exit status 0 means "is an ancestor"; 1 means it is not, and 128 means
+		// the object is not here. Both failures mean the same: skip the tag.
+		if _, err := gitIn(ctx, dir, "merge-base", "--is-ancestor", hash, "HEAD"); err == nil {
+			return strings.TrimPrefix(ref, "refs/tags/"), hash, nil
+		}
+	}
+
+	return "", "", ErrNoRangeStart
+}
+
+// firstRemote returns the first remote `git remote` lists, or "" when there is
+// none.
+func firstRemote(ctx context.Context, dir string) string {
+	output, err := gitIn(ctx, dir, "remote")
+	if err != nil {
+		return ""
+	}
+
+	name, _, _ := strings.Cut(strings.TrimSpace(output), "\n")
+
+	return name
+}
+
+// gitIn runs `git <args...>` in dir and returns its stdout.
+func gitIn(ctx context.Context, dir string, args ...string) (string, error) {
+	//nolint:gosec // G204: the program is always "git"; callers format-check every ref and remote argument.
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = dir
+
+	out, err := cmd.Output()
+
+	return string(out), err
 }
 
 // remoteURL returns the fetch URL of the repository's "origin" remote, falling

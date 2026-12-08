@@ -1,336 +1,233 @@
 package notes
 
 import (
+	"cmp"
 	"context"
 	"fmt"
-	"net/url"
 	"regexp"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/alexander-danilenko/shipnotes/internal/domain/commit"
 	"github.com/alexander-danilenko/shipnotes/internal/domain/issue"
+	"github.com/alexander-danilenko/shipnotes/internal/domain/parser"
 	"github.com/alexander-danilenko/shipnotes/internal/domain/report"
 )
 
-// unknownValue is the placeholder used when an issue (or its title/status) could
-// not be loaded.
-const unknownValue = "Unknown"
+// Settings are the configured rules the builder follows. The caller translates
+// its config into these values, so this package never imports the config.
+type Settings struct {
+	// TicketSubject finds ticket keys in a commit's subject. Nil means Jira is
+	// off: no commit carries a ticket, and Jira is never asked for anything.
+	TicketSubject *regexp.Regexp
+	// TicketBody, when set, also finds ticket keys in the full commit message.
+	TicketBody *regexp.Regexp
+	// Rules are the commit parsers, in config order.
+	Rules []parser.Rule
+	// Groups are the configured group names; their order is the output order.
+	Groups []string
+	// Projects are the configured Jira projects; their order is the output order.
+	Projects []ProjectName
+	// FilterGroup is the group a commit joins when it carries a ticket outside
+	// the filter query's result.
+	FilterGroup string
+	// Coordinates are the GitHub and Jira addresses the model's links are built on.
+	Coordinates Coordinates
+	// GeneratedAt is the time written as the notes' generation time; zero
+	// leaves it empty.
+	GeneratedAt time.Time
+}
 
-// Builder assembles the shipnotes model from commits and issues. Build one
-// with NewBuilder.
+// ProjectName gives a Jira project its display title.
+type ProjectName struct {
+	Key   string
+	Title string
+}
+
+// Builder assembles the shipnotes model. Build one with NewBuilder.
 type Builder struct {
 	issues   issue.Provider
 	reporter report.Reporter
-	// checked decides which issue statuses render as completed ("[x]") checklist
-	// items. The zero value matches nothing, so the default output is unchecked.
-	checked StatusMatcher
-	// excluded decides which commits are dropped from the notes (into the
-	// "Excluded commits" section). The zero value matches nothing, so by default
-	// every commit is kept.
-	excluded CommitMatcher
+	settings Settings
 }
 
-// NewBuilder wires the builder with its issue provider, progress reporter, the
-// status matcher that marks completed issues in the summary, and the commit
-// matcher that filters commits out of the notes.
-func NewBuilder(
-	issues issue.Provider, reporter report.Reporter, checked StatusMatcher, excluded CommitMatcher,
-) *Builder {
-	return &Builder{issues: issues, reporter: reporter, checked: checked, excluded: excluded}
+// NewBuilder wires the builder with its ticket provider, progress reporter and
+// settings. The provider may be nil when Jira is off (TicketSubject is nil).
+func NewBuilder(issues issue.Provider, reporter report.Reporter, settings Settings) *Builder {
+	return &Builder{issues: issues, reporter: reporter, settings: settings}
 }
 
-// Build loads the relevant issues and produces the full model used to render the
-// Markdown.
-func (b *Builder) Build(
-	ctx context.Context,
-	coords Coordinates,
-	commits []commit.Commit,
-	releaseIssueIDs []string,
-) (ReleaseNotes, error) {
-	// Exclusion is the first gate: a commit matched by --exclude-commits leaves
-	// the notes entirely (it is listed only under "Excluded commits"), so every
-	// step below works on the kept commits and never sees the excluded ones.
-	keptCommits, excludedCommits := splitExcluded(commits, b.excluded)
+// Build turns the range's commits, oldest first, into the model.
+//
+// filterKeys are the ticket keys the Jira filter query returned. Nil means no
+// filter is set; a non-nil empty list means the query matched nothing, so every
+// ticket is outside the release.
+func (b *Builder) Build(ctx context.Context, commits []commit.Commit, filterKeys []string) (ReleaseNotes, error) {
+	if b.settings.TicketSubject == nil {
+		filterKeys = nil // Jira is off: there are no tickets to filter or miss.
+	}
 
-	normalCommits, revertedCommits := splitReverted(keptCommits)
-	reappliedCommits := selectReapplied(normalCommits)
+	keysByCommit := make(map[string][]string, len(commits))
+	rangeKeys := map[string]bool{}
 
-	// Already-shipped issues are decided from the non-revert commits, which makes
-	// the two earlier gates win for free: an excluded commit never reached this
-	// slice, and a revert has already left the issue summary by another route.
-	alreadyShipped := alreadyShippedKeys(normalCommits)
+	for _, c := range commits {
+		keys := b.ticketKeys(c)
+		keysByCommit[c.CanonicalHash] = keys
 
-	commitKeys := uniqueSortedJiraKeys(keptCommits)
-
-	// When the caller named no release issues, summarize every issue referenced
-	// by the non-revert commits in the range, so all tickets in the diff still
-	// appear in the summary. Reverts are excluded here; they keep their own
-	// "Reverted commits" section.
-	//
-	// A nil list means the caller made no selection at all (no --jql). A non-nil
-	// but empty list means a selection was made but matched nothing (a --jql query
-	// that found no issues); in that case SearchByJQL has already warned about the
-	// fallback, so we stay quiet here to avoid a second, misleading message.
-	noSelectionMade := releaseIssueIDs == nil
-	if len(releaseIssueIDs) == 0 {
-		releaseIssueIDs = without(uniqueSortedJiraKeys(normalCommits), alreadyShipped)
-		if len(releaseIssueIDs) > 0 && noSelectionMade {
-			b.reporter.Warn(fmt.Sprintf(
-				"⚠️  No release issue IDs given; summarizing all %d issue(s) found in the commit range.",
-				len(releaseIssueIDs),
-			))
+		for _, key := range keys {
+			rangeKeys[key] = true
 		}
 	}
 
-	keysToLoad := union(commitKeys, releaseIssueIDs)
-
-	issues, err := b.issues.LoadByKeys(ctx, keysToLoad)
+	tickets, err := b.loadTickets(ctx, sortedSet(rangeKeys), filterKeys)
 	if err != nil {
 		return ReleaseNotes{}, err
 	}
 
-	if len(commitKeys) > 0 && len(issues) == 0 {
-		b.warnNoIssuesFound(commitKeys)
+	var inFilter map[string]bool
+	if filterKeys != nil {
+		inFilter = toSet(filterKeys)
 	}
 
-	issueMap := indexByKey(issues)
+	model := newModel(b.settings)
 
-	return ReleaseNotes{
-		Header: HeaderData{Date: nowISO(), Repository: coords.GithubBaseURL},
-		Summary: b.buildSummary(
-			coords, normalCommits, releaseIssueIDs, issueMap,
-			revertedCommits, reappliedCommits, excludedCommits, alreadyShipped,
-		),
-		Commits: b.buildFlatCommits(coords, keptCommits, issueMap),
-		// Participants are the authors of the kept commits only: an excluded commit
-		// leaves the notes, so its author is not credited here either.
-		Authors: collectUniqueAuthors(keptCommits),
-	}, nil
-}
-
-// warnNoIssuesFound explains a common credential mismatch: commits referenced
-// issue keys, but the provider returned nothing.
-func (b *Builder) warnNoIssuesFound(commitKeys []string) {
-	b.reporter.Warn("⚠️  Warning: No JIRA issues were retrieved despite finding JIRA keys in commits.")
-	b.reporter.Warn("   This might indicate an email + API key mismatch in your JIRA credentials.")
-	b.reporter.Warn(fmt.Sprintf("   Expected to find %d issues: %s",
-		len(commitKeys), strings.Join(commitKeys, ", ")))
-}
-
-// buildFlatCommits prepares every commit (in git order) for the history table,
-// attaching its primary issue's status.
-func (b *Builder) buildFlatCommits(
-	coords Coordinates, commits []commit.Commit, issueMap map[string]issue.Issue,
-) []CommitView {
-	views := make([]CommitView, 0, len(commits))
 	for _, c := range commits {
-		view := baseCommitView(coords, c)
+		keys := keysByCommit[c.CanonicalHash]
 
-		if key := c.PrimaryIssueID(); key != "" {
-			view.JiraIssueKey = key
-			view.JiraIssueURL = jiraBrowseURL(coords.JiraBaseURL, key)
+		var groups []string
+		if b.outsideFilter(keys, inFilter) {
+			// Joined before the parsers run, so a parser's break cannot hide it.
+			groups = append(groups, b.settings.FilterGroup)
 		}
 
-		view.Status = commitStatus(c, issueMap)
-
-		views = append(views, view)
-	}
-
-	return views
-}
-
-// commitStatus returns the status text for a commit's primary issue, or a
-// placeholder when there is no issue ("No Issue") or it could not be loaded
-// ("Unknown").
-func commitStatus(c commit.Commit, issueMap map[string]issue.Issue) string {
-	key := c.PrimaryIssueID()
-	if key == "" {
-		return "No Issue"
-	}
-
-	found, ok := issueMap[key]
-	if !ok || found.Status == "" {
-		return unknownValue
-	}
-
-	return found.Status
-}
-
-// baseCommitView fills the display fields common to every commit.
-func baseCommitView(coords Coordinates, c commit.Commit) CommitView {
-	// Convert Jira keys before PR references. The PR conversion inserts a GitHub
-	// URL whose path can contain a "name-123" segment (e.g. a repo named
-	// "widget-2"); running the Jira conversion afterwards would match that
-	// segment and rewrite it a second time, corrupting the link.
-	topic := convertJiraReferences(c.Topic, coords)
-	topic = convertPRReferences(topic, coords)
-
-	return CommitView{
-		Hash:           c.Hash,
-		URL:            commitURL(coords.GithubBaseURL, c.CanonicalHash),
-		FormattedTopic: escapeTablePipes(topic),
-		Authors:        formatAuthors(c.Authors),
-	}
-}
-
-// commitURL builds the GitHub link to a commit, or "" when no GitHub base URL is
-// configured — the renderer then shows the hash as plain text rather than a
-// broken link.
-func commitURL(githubBaseURL, canonicalHash string) string {
-	if githubBaseURL == "" {
-		return ""
-	}
-
-	return fmt.Sprintf("%s/commit/%s", githubBaseURL, canonicalHash)
-}
-
-// escapeTablePipes escapes any "|" so a commit subject cannot break out of its
-// Markdown table cell. The link syntax inserted by the reference conversions
-// never contains a pipe, so only literal pipes from the original subject are
-// affected.
-func escapeTablePipes(topic string) string {
-	return strings.ReplaceAll(topic, "|", `\|`)
-}
-
-// buildSummary produces the optional release-summary section. It returns nil
-// only when there is nothing to show at all — no release issues and no reverted,
-// reapplied, or excluded commits — so the template omits the whole section. In
-// particular, excluded commits must still be reported (the "Excluded commits"
-// callout keeps the notes auditable) even when the range carries no issue keys.
-func (b *Builder) buildSummary(
-	coords Coordinates,
-	normalCommits []commit.Commit,
-	releaseIssueIDs []string,
-	issueMap map[string]issue.Issue,
-	revertedCommits []commit.Commit,
-	reappliedCommits []commit.Commit,
-	excludedCommits []commit.Commit,
-	alreadyShipped map[string]bool,
-) *SummaryData {
-	// When releaseIssueIDs is empty here, normalCommits carry no keys either (Build
-	// falls back to their keys), so the issue loops below produce nothing and the
-	// summary reflects only the reverted/reapplied/excluded callouts.
-	commitKeys := toSet(uniqueSortedJiraKeys(normalCommits))
-	releaseSet := toSet(releaseIssueIDs)
-
-	var inCommits, missing []IssueView
-
-	for _, key := range releaseIssueIDs {
-		found, hasIssue := issueMap[key]
-		view := issueView(coords, key, found, hasIssue, b.checked)
-
-		if commitKeys[key] {
-			inCommits = append(inCommits, view)
-		} else {
-			missing = append(missing, view)
+		result := parser.Classify(b.settings.Rules, parser.Input{
+			Subject:        c.Topic,
+			Body:           c.Message,
+			TicketStatuses: statuses(keys, tickets),
+			AlreadyShipped: c.IsAlreadyShipped,
+		})
+		if result.Skipped {
+			continue
 		}
-	}
 
-	var extra []IssueView
-
-	for _, key := range sortedKeys(commitKeys) {
-		// An already-shipped key has its own section; it is not "extra" work in
-		// this release, so it never lands here even though it is in the commits.
-		if !releaseSet[key] && !alreadyShipped[key] {
-			found, hasIssue := issueMap[key]
-			extra = append(extra, issueView(coords, key, found, hasIssue, b.checked))
+		for _, group := range result.Groups {
+			if !slices.Contains(groups, group) {
+				groups = append(groups, group)
+			}
 		}
+
+		model.addCommit(c, groups, keptKeys(keys, inFilter), tickets, b.settings.Coordinates)
 	}
 
-	// Every already-shipped key is listed, including one the caller named with
-	// --jql: that issue stays in the release summary above and is repeated here,
-	// so a reader can see that something they expected to ship has already gone
-	// out rather than having the discrepancy silently resolved.
-	shipped := make([]IssueView, 0, len(alreadyShipped))
+	model.GroupsOrder = orderNames(model.Groups, b.settings.Groups)
+	model.setTicketsOrder()
+	model.addProjects(b.settings.Projects, tickets)
+	model.MissingTickets = missingTickets(filterKeys, rangeKeys, tickets, b.settings.Coordinates)
 
-	for _, key := range sortedKeys(alreadyShipped) {
-		found, hasIssue := issueMap[key]
-		shipped = append(shipped, issueView(coords, key, found, hasIssue, b.checked))
-	}
+	return model, nil
+}
 
-	summary := &SummaryData{
-		ByStatus:       groupByStatus(inCommits),
-		Missing:        sortByIssueNumber(missing),
-		Extra:          groupByStatus(extra),
-		AlreadyShipped: groupByStatus(shipped),
-		Reverted:       flatCommitViews(coords, revertedCommits),
-		Reapplied:      flatCommitViews(coords, reappliedCommits),
-		Excluded:       flatCommitViews(coords, excludedCommits),
-	}
-
-	if summary.isEmpty() {
+// ticketKeys returns the ticket keys a commit carries, upper-cased and
+// de-duplicated in first-seen order: the subject's first, then the body's.
+func (b *Builder) ticketKeys(c commit.Commit) []string {
+	if b.settings.TicketSubject == nil {
 		return nil
 	}
 
-	return summary
-}
-
-// flatCommitViews prepares a plain list of commits (reverted or reapplied) for
-// the summary.
-func flatCommitViews(coords Coordinates, commits []commit.Commit) []CommitView {
-	views := make([]CommitView, 0, len(commits))
-	for _, c := range commits {
-		views = append(views, baseCommitView(coords, c))
+	keys := findKeys(b.settings.TicketSubject, c.Topic, nil)
+	if b.settings.TicketBody != nil {
+		keys = findKeys(b.settings.TicketBody, c.Message, keys)
 	}
 
-	return views
+	return keys
 }
 
-// --- pure helper functions (no dependencies, easy to test) ---
+// findKeys appends the keys pattern finds in text to keys, skipping ones
+// already there. When the pattern has a capture group, the key is the first
+// group (so `/refs ([A-Z]+-[0-9]+)/` yields "FE-1", not "refs FE-1"); otherwise
+// it is the whole match. Keys are upper-cased because Jira's keys always are,
+// and a case-insensitive pattern may match "fe-1".
+func findKeys(pattern *regexp.Regexp, text string, keys []string) []string {
+	for _, match := range pattern.FindAllStringSubmatch(text, -1) {
+		key := match[0]
+		if len(match) > 1 {
+			key = match[1]
+		}
 
-// splitExcluded separates the commits the matcher excludes from the rest,
-// preserving order. It runs before splitReverted, so a commit the caller
-// excludes is reported only under "Excluded commits" even if it is also a revert
-// or reapply.
-func splitExcluded(commits []commit.Commit, matcher CommitMatcher) (kept, excluded []commit.Commit) {
-	for _, c := range commits {
-		if matcher.Matches(c) {
-			excluded = append(excluded, c)
-		} else {
-			kept = append(kept, c)
+		key = strings.ToUpper(strings.TrimSpace(key))
+		if key != "" && !slices.Contains(keys, key) {
+			keys = append(keys, key)
 		}
 	}
 
-	return kept, excluded
+	return keys
 }
 
-// alreadyShippedKeys returns the issue keys that have nothing left to ship in
-// this range: every commit carrying the key re-lands a change that has already
-// gone out, or duplicates another commit in the range that carries it.
-//
-// One cherry-pick is not enough. A ticket often spans a hotfix and a follow-up,
-// and retiring it on the strength of the hotfix alone would erase the follow-up
-// from the notes — so any ordinary commit carrying the key keeps it in.
-func alreadyShippedKeys(commits []commit.Commit) map[string]bool {
-	shipped := map[string]bool{}
-	stillShipping := map[string]bool{}
-
-	for _, c := range commits {
-		for _, key := range c.JiraIssueIDs {
-			if c.IsAlreadyShipped {
-				shipped[key] = true
-			} else {
-				stillShipping[key] = true
-			}
+// loadTickets asks Jira for every ticket the commits carry and every ticket the
+// filter returned, and indexes them by key. It makes no request when there is
+// nothing to ask for, which is always the case with Jira off.
+func (b *Builder) loadTickets(ctx context.Context, rangeKeys, filterKeys []string) (map[string]issue.Issue, error) {
+	keys := slices.Clone(rangeKeys)
+	for _, key := range filterKeys {
+		if !slices.Contains(keys, key) {
+			keys = append(keys, key)
 		}
 	}
 
-	for key := range stillShipping {
-		delete(shipped, key)
+	if len(keys) == 0 {
+		return map[string]issue.Issue{}, nil
 	}
 
-	return shipped
+	loaded, err := b.issues.LoadByKeys(ctx, keys)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(rangeKeys) > 0 && len(loaded) == 0 {
+		b.warnNoIssuesFound(rangeKeys)
+	}
+
+	byKey := make(map[string]issue.Issue, len(loaded))
+	for _, found := range loaded {
+		byKey[found.Key] = found
+	}
+
+	return byKey, nil
 }
 
-// without returns the keys that are not in the excluded set, preserving order.
-func without(keys []string, excluded map[string]bool) []string {
-	kept := make([]string, 0, len(keys))
+// warnNoIssuesFound explains a common credential mismatch: commits carried
+// ticket keys, but Jira returned none of them.
+func (b *Builder) warnNoIssuesFound(keys []string) {
+	b.reporter.Warn("⚠️  Warning: No JIRA issues were retrieved despite finding JIRA keys in commits.")
+	b.reporter.Warn("   This might indicate an email + API key mismatch in your JIRA credentials.")
+	b.reporter.Warn(fmt.Sprintf("   Expected to find %d issues: %s", len(keys), strings.Join(keys, ", ")))
+}
+
+// outsideFilter reports whether a filter is set and the commit carries at least
+// one ticket the filter query did not return.
+func (b *Builder) outsideFilter(keys []string, inFilter map[string]bool) bool {
+	if inFilter == nil {
+		return false
+	}
 
 	for _, key := range keys {
-		if !excluded[key] {
+		if !inFilter[key] {
+			return true
+		}
+	}
+
+	return false
+}
+
+// keptKeys drops the keys outside the filter, so a commit never refers to a
+// ticket the model does not hold. With no filter, every key is kept.
+func keptKeys(keys []string, inFilter map[string]bool) []string {
+	kept := []string{}
+
+	for _, key := range keys {
+		if inFilter == nil || inFilter[key] {
 			kept = append(kept, key)
 		}
 	}
@@ -338,234 +235,300 @@ func without(keys []string, excluded map[string]bool) []string {
 	return kept
 }
 
-// splitReverted separates revert commits from the rest, preserving order.
-func splitReverted(commits []commit.Commit) (normal, reverted []commit.Commit) {
-	for _, c := range commits {
-		if c.IsRevert {
-			reverted = append(reverted, c)
-		} else {
-			normal = append(normal, c)
+// statuses returns the known statuses of the given tickets, for the parsers'
+// ticket_status_label conditions. Every ticket the commit carries counts, inside
+// the filter or not: the status is a fact about the commit's work.
+func statuses(keys []string, tickets map[string]issue.Issue) []string {
+	var found []string
+
+	for _, key := range keys {
+		if status := tickets[key].Status; status != "" {
+			found = append(found, status)
 		}
 	}
 
-	return normal, reverted
+	return found
 }
 
-// selectReapplied returns the commits that reapply a previously reverted change,
-// preserving order. Unlike splitReverted, it does not remove them from the
-// input: a reapply re-ships its change, so it still belongs in the commit
-// history and the issue summary — it is only additionally flagged in its own
-// section.
-func selectReapplied(commits []commit.Commit) []commit.Commit {
-	var reapplied []commit.Commit
+// newModel returns a model with no commits, whose lists and maps are all
+// non-nil, stamped with the generation time and repository address.
+func newModel(settings Settings) ReleaseNotes {
+	generatedAt := ""
+	if !settings.GeneratedAt.IsZero() {
+		generatedAt = settings.GeneratedAt.Format(time.RFC3339)
+	}
 
-	for _, c := range commits {
-		if c.IsReapply {
-			reapplied = append(reapplied, c)
+	return ReleaseNotes{
+		GeneratedAt:    generatedAt,
+		RepositoryURL:  settings.Coordinates.GithubBaseURL,
+		Commits:        map[string]Commit{},
+		CommitsOrder:   []string{},
+		Groups:         map[string]Group{},
+		GroupsOrder:    []string{},
+		Ungrouped:      []string{},
+		Projects:       map[string]Project{},
+		ProjectsOrder:  []string{},
+		Tickets:        map[string]Ticket{},
+		TicketsOrder:   []string{},
+		MissingTickets: []Ticket{},
+	}
+}
+
+// addCommit records one kept commit in the commits, groups and tickets.
+func (m *ReleaseNotes) addCommit(
+	c commit.Commit, groups, keys []string, tickets map[string]issue.Issue, coords Coordinates,
+) {
+	hash := c.CanonicalHash
+
+	m.Commits[hash] = Commit{
+		Hash:         hash,
+		ShortHash:    c.Hash,
+		URL:          commitURL(coords.GithubBaseURL, hash),
+		Topic:        c.Topic,
+		Body:         c.Message,
+		Authors:      append([]string{}, c.Authors...),
+		Groups:       append([]string{}, groups...),
+		Tickets:      keys,
+		PullRequests: pullRequests(c.Topic, coords.GithubBaseURL),
+	}
+	m.CommitsOrder = append(m.CommitsOrder, hash)
+
+	if len(groups) == 0 {
+		m.Ungrouped = append(m.Ungrouped, hash)
+	}
+
+	for _, name := range groups {
+		group, ok := m.Groups[name]
+		if !ok {
+			group = Group{Commits: []string{}, Tickets: map[string][]string{}, TicketsOrder: []string{}}
 		}
+
+		group.Commits = append(group.Commits, hash)
+		for _, key := range keys {
+			group.Tickets[key] = append(group.Tickets[key], hash)
+		}
+
+		m.Groups[name] = group
 	}
 
-	return reapplied
-}
+	for _, key := range keys {
+		ticket, ok := m.Tickets[key]
+		if !ok {
+			ticket = newTicket(key, tickets, coords)
+		}
 
-// issueView builds the display data for one issue. The checked matcher marks the
-// issue's status as a completed checklist item.
-func issueView(coords Coordinates, key string, found issue.Issue, hasIssue bool, checked StatusMatcher) IssueView {
-	title := unknownValue
-	if hasIssue && found.Title != "" {
-		title = found.Title
-	}
-
-	status := unknownValue
-	if hasIssue && found.Status != "" {
-		status = found.Status
-	}
-
-	return IssueView{
-		Key:     key,
-		Title:   title,
-		URL:     jiraBrowseURL(coords.JiraBaseURL, key),
-		Status:  status,
-		Checked: checked.Matches(status),
+		ticket.Commits = append(ticket.Commits, hash)
+		m.Tickets[key] = ticket
 	}
 }
 
-// groupByStatus groups issues by status, sorts the groups by status name, and
-// sorts the issues inside each group by issue number.
-func groupByStatus(issues []IssueView) []StatusGroup {
-	grouped := map[string][]IssueView{}
-	for _, view := range issues {
-		grouped[view.Status] = append(grouped[view.Status], view)
-	}
+// setTicketsOrder fills tickets_order, oldest ticket first, and each group's
+// tickets_order in the same order.
+func (m *ReleaseNotes) setTicketsOrder() {
+	m.TicketsOrder = orderTickets(m.Tickets)
 
-	statuses := make([]string, 0, len(grouped))
-	for status := range grouped {
-		statuses = append(statuses, status)
-	}
-
-	sort.Strings(statuses)
-
-	groups := make([]StatusGroup, 0, len(statuses))
-	for _, status := range statuses {
-		groups = append(groups, StatusGroup{
-			Status: status,
-			Issues: sortByIssueNumber(grouped[status]),
-		})
-	}
-
-	return groups
-}
-
-// issueNumberPattern captures the numeric part of a key such as "PROJ-123".
-var issueNumberPattern = regexp.MustCompile(`-(\d+)$`)
-
-// sortByIssueNumber returns the issues ordered by their trailing number. The
-// sort is stable, so issues sharing a number keep their original order.
-func sortByIssueNumber(issues []IssueView) []IssueView {
-	sorted := append([]IssueView(nil), issues...)
-	sort.SliceStable(sorted, func(i, j int) bool {
-		return issueNumber(sorted[i].Key) < issueNumber(sorted[j].Key)
-	})
-
-	return sorted
-}
-
-// issueNumber extracts the number from an issue key, or 0 if there is none.
-func issueNumber(key string) int {
-	match := issueNumberPattern.FindStringSubmatch(key)
-	if match == nil {
-		return 0
-	}
-
-	number, _ := strconv.Atoi(match[1])
-
-	return number
-}
-
-// collectUniqueAuthors returns every author across all commits, de-duplicated
-// and sorted case-insensitively.
-func collectUniqueAuthors(commits []commit.Commit) []string {
-	seen := map[string]bool{}
-
-	var names []string
-
-	for _, c := range commits {
-		for _, author := range c.Authors {
-			if !seen[author] {
-				seen[author] = true
-				names = append(names, author)
+	for name, group := range m.Groups {
+		for _, key := range m.TicketsOrder {
+			if _, ok := group.Tickets[key]; ok {
+				group.TicketsOrder = append(group.TicketsOrder, key)
 			}
 		}
+
+		m.Groups[name] = group
 	}
-
-	sortCaseInsensitive(names)
-
-	return names
 }
 
-// formatAuthors renders author names as comma-separated inline code, sorted
-// case-insensitively. With no authors it returns `Unknown`.
-func formatAuthors(authors []string) string {
-	if len(authors) == 0 {
-		return "`Unknown`"
+// newTicket builds a ticket from what Jira returned for key, with no commits.
+func newTicket(key string, tickets map[string]issue.Issue, coords Coordinates) Ticket {
+	found := tickets[key]
+
+	createdAt := ""
+	if !found.Created.IsZero() {
+		createdAt = found.Created.Format(time.RFC3339)
 	}
 
-	sorted := append([]string(nil), authors...)
-	sortCaseInsensitive(sorted)
+	return Ticket{
+		Key:       key,
+		Project:   projectKey(key, found),
+		Title:     found.Title,
+		Status:    found.Status,
+		CreatedAt: createdAt,
+		URL:       ticketURL(coords.JiraBaseURL, key),
+		Commits:   []string{},
+	}
+}
 
-	quoted := make([]string, len(sorted))
-	for i, name := range sorted {
-		quoted[i] = "`" + name + "`"
+// projectKey is the ticket's project as Jira reports it, or the part of the key
+// before its last dash when Jira did not return the ticket.
+func projectKey(key string, found issue.Issue) string {
+	if found.Project != "" {
+		return found.Project
 	}
 
-	return strings.Join(quoted, ", ")
-}
-
-// prReferencePattern matches a pull-request reference like "(#123)".
-var prReferencePattern = regexp.MustCompile(`\(#(\d+)\)`)
-
-// convertPRReferences turns "(#123)" into a Markdown link to the GitHub PR.
-// Without a GitHub base URL there is nowhere to link, so the reference is left
-// as written rather than turned into a broken relative link.
-func convertPRReferences(topic string, coords Coordinates) string {
-	if coords.GithubBaseURL == "" {
-		return topic
+	if dash := strings.LastIndex(key, "-"); dash > 0 {
+		return key[:dash]
 	}
 
-	return prReferencePattern.ReplaceAllStringFunc(topic, func(match string) string {
-		number := prReferencePattern.FindStringSubmatch(match)[1]
-
-		return fmt.Sprintf("([#%s](%s/pull/%s))", number, coords.GithubBaseURL, number)
-	})
+	return key
 }
 
-// jiraReferencePattern matches an issue key like "PROJ-123" on word boundaries.
-var jiraReferencePattern = regexp.MustCompile(`\b([A-Za-z]{2,}-[0-9]+)\b`)
-
-// convertJiraReferences turns "PROJ-123" into a Markdown link to the issue.
-func convertJiraReferences(topic string, coords Coordinates) string {
-	return jiraReferencePattern.ReplaceAllStringFunc(topic, func(key string) string {
-		return fmt.Sprintf("[%s](%s)", key, jiraBrowseURL(coords.JiraBaseURL, key))
-	})
-}
-
-// jiraBrowseURL builds the "browse" URL for an issue key. The absolute
-// "/browse/" path replaces whatever path the base URL had, keeping only the
-// scheme and host.
-func jiraBrowseURL(baseURL, key string) string {
-	parsed, err := url.Parse(baseURL)
-	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
-		return baseURL + "/browse/" + key
+// addProjects builds the projects from the model's tickets, which must already
+// be ordered. A project's title is the configured one, else Jira's project name,
+// else its key.
+func (m *ReleaseNotes) addProjects(configured []ProjectName, tickets map[string]issue.Issue) {
+	titles := map[string]string{}
+	for _, project := range configured {
+		titles[project.Key] = project.Title
 	}
 
-	return parsed.Scheme + "://" + parsed.Host + "/browse/" + key
+	for _, key := range m.TicketsOrder {
+		projectKey := m.Tickets[key].Project
+
+		project, ok := m.Projects[projectKey]
+		if !ok {
+			project = Project{Key: projectKey, Title: projectTitle(projectKey, titles, tickets[key]), Tickets: []string{}}
+		}
+
+		project.Tickets = append(project.Tickets, key)
+		m.Projects[projectKey] = project
+	}
+
+	declared := make([]string, len(configured))
+	for i, project := range configured {
+		declared[i] = project.Key
+	}
+
+	m.ProjectsOrder = orderNames(m.Projects, declared)
 }
 
-// uniqueSortedJiraKeys returns every issue key across the commits, de-duplicated
-// and sorted lexicographically.
-func uniqueSortedJiraKeys(commits []commit.Commit) []string {
-	seen := map[string]bool{}
+// projectTitle picks a project's display title.
+func projectTitle(key string, configured map[string]string, found issue.Issue) string {
+	switch {
+	case configured[key] != "":
+		return configured[key]
+	case found.ProjectName != "":
+		return found.ProjectName
+	default:
+		return key
+	}
+}
 
-	var keys []string
+// orderNames returns the keys of present in declared (config) order first, then
+// the keys that were not declared, sorted. Declared names absent from present are
+// left out: an empty group or project has nothing to show.
+func orderNames[V any](present map[string]V, declared []string) []string {
+	order := []string{}
 
-	for _, c := range commits {
-		for _, key := range c.JiraIssueIDs {
-			if !seen[key] {
-				seen[key] = true
-				keys = append(keys, key)
-			}
+	for _, name := range declared {
+		if _, ok := present[name]; ok && !slices.Contains(order, name) {
+			order = append(order, name)
 		}
 	}
 
-	sort.Strings(keys)
+	var rest []string
+
+	for name := range present {
+		if !slices.Contains(order, name) {
+			rest = append(rest, name)
+		}
+	}
+
+	slices.Sort(rest)
+
+	return append(order, rest...)
+}
+
+// orderTickets orders ticket keys oldest ticket first (see compareTickets).
+func orderTickets(tickets map[string]Ticket) []string {
+	list := make([]Ticket, 0, len(tickets))
+	for _, ticket := range tickets {
+		list = append(list, ticket)
+	}
+
+	slices.SortFunc(list, compareTickets)
+
+	keys := make([]string, len(list))
+	for i, ticket := range list {
+		keys[i] = ticket.Key
+	}
 
 	return keys
 }
 
-// indexByKey builds a lookup map from issue key to issue.
-func indexByKey(issues []issue.Issue) map[string]issue.Issue {
-	byKey := make(map[string]issue.Issue, len(issues))
-	for _, found := range issues {
-		byKey[found.Key] = found
-	}
+// missingTickets returns the filter's tickets that no commit in the range
+// carries, oldest first. rangeKeys holds every commit's keys from before any
+// parser skipped a commit, so a ticket whose commits were all skipped is not
+// missing: its work is in the range, the config just hides it.
+func missingTickets(
+	filterKeys []string, rangeKeys map[string]bool, tickets map[string]issue.Issue, coords Coordinates,
+) []Ticket {
+	missing := []Ticket{}
 
-	return byKey
-}
-
-// union concatenates two key lists, removing duplicates while keeping order.
-func union(first, second []string) []string {
-	seen := map[string]bool{}
-
-	var result []string
-
-	for _, key := range append(append([]string(nil), first...), second...) {
-		if !seen[key] {
-			seen[key] = true
-			result = append(result, key)
+	for _, key := range filterKeys {
+		if !rangeKeys[key] && !slices.ContainsFunc(missing, func(t Ticket) bool { return t.Key == key }) {
+			missing = append(missing, newTicket(key, tickets, coords))
 		}
 	}
 
-	return result
+	slices.SortFunc(missing, compareTickets)
+
+	return missing
+}
+
+// compareTickets orders tickets by creation date, oldest first. A ticket with
+// no known date (Jira did not return it) goes after the dated ones. Ties fall
+// back to the key, comparing its number as a number so FE-9 precedes FE-10.
+func compareTickets(a, b Ticket) int {
+	if a.CreatedAt != b.CreatedAt {
+		switch {
+		case a.CreatedAt == "":
+			return 1
+		case b.CreatedAt == "":
+			return -1
+		}
+
+		if byDate := compareTimes(a.CreatedAt, b.CreatedAt); byDate != 0 {
+			return byDate
+		}
+	}
+
+	return compareKeys(a.Key, b.Key)
+}
+
+// compareTimes compares two RFC 3339 timestamps. They are parsed rather than
+// compared as text because each keeps Jira's own zone offset.
+func compareTimes(a, b string) int {
+	ta, errA := time.Parse(time.RFC3339, a)
+	tb, errB := time.Parse(time.RFC3339, b)
+
+	if errA != nil || errB != nil {
+		return strings.Compare(a, b)
+	}
+
+	return ta.Compare(tb)
+}
+
+// compareKeys orders ticket keys by project, then by number.
+func compareKeys(a, b string) int {
+	projectA, numberA := splitKey(a)
+	projectB, numberB := splitKey(b)
+
+	return cmp.Or(strings.Compare(projectA, projectB), cmp.Compare(numberA, numberB), strings.Compare(a, b))
+}
+
+// splitKey splits "FE-12" into "FE" and 12. A key with no number gives 0.
+func splitKey(key string) (string, int) {
+	dash := strings.LastIndex(key, "-")
+	if dash < 0 {
+		return key, 0
+	}
+
+	number, err := strconv.Atoi(key[dash+1:])
+	if err != nil {
+		return key, 0
+	}
+
+	return key[:dash], number
 }
 
 // toSet turns a slice into a set for fast membership checks.
@@ -578,27 +541,14 @@ func toSet(keys []string) map[string]bool {
 	return set
 }
 
-// sortedKeys returns a set's members in lexicographic order.
-func sortedKeys(set map[string]bool) []string {
+// sortedSet returns a set's members, sorted.
+func sortedSet(set map[string]bool) []string {
 	keys := make([]string, 0, len(set))
 	for key := range set {
 		keys = append(keys, key)
 	}
 
-	sort.Strings(keys)
+	slices.Sort(keys)
 
 	return keys
-}
-
-// sortCaseInsensitive sorts names ignoring case, in place.
-func sortCaseInsensitive(names []string) {
-	sort.SliceStable(names, func(i, j int) bool {
-		return strings.ToLower(names[i]) < strings.ToLower(names[j])
-	})
-}
-
-// nowISO formats the current local time as an ISO-8601 timestamp to the
-// minute: "2006-01-02T15:04". Sub-minute precision is noise in release notes.
-func nowISO() string {
-	return time.Now().Format("2006-01-02T15:04")
 }

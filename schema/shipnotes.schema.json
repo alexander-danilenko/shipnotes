@@ -1,0 +1,195 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "shipnotes config",
+  "description": "The .shipnotes.yml and .shipnotes.local.yml config files. shipnotes itself decides what is valid; this schema gives editors autocomplete and early hints.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "env_files": {
+      "description": "Env files whose variables join the environment, so SHIPNOTES_* values can live in them. The first file to set a variable wins; a real environment variable wins over every file. Relative paths start at the config file's folder, ~/ is the home folder, and a missing file is skipped. Default: [.env].",
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "default": [".env"]
+    },
+    "groups": {
+      "description": "The output groups. Their order is the order they appear in the notes.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name"],
+        "properties": {
+          "name": {
+            "description": "The group's name, as parser actions refer to it (add_group).",
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "description": "Optional text shown with the group.",
+            "type": "string"
+          }
+        }
+      }
+    },
+    "jira": {
+      "description": "The Jira connection and how commits are tied to tickets. Ignored unless enabled is true.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "description": "Load ticket data from Jira.",
+          "type": "boolean",
+          "default": false
+        },
+        "base_url": {
+          "description": "The Jira site, for example https://acme.atlassian.net, or a $NAME / ${NAME} environment reference.",
+          "type": "string",
+          "pattern": "^(https?://|\\$)"
+        },
+        "email": {
+          "description": "The Jira account email. Keep it out of git: .shipnotes.local.yml or SHIPNOTES_JIRA_EMAIL in an env file.",
+          "type": "string"
+        },
+        "token": {
+          "description": "The Jira API token. Keep it out of git: .shipnotes.local.yml or SHIPNOTES_JIRA_TOKEN in an env file.",
+          "type": "string"
+        },
+        "commit_subject_regex": {
+          "description": "Finds a ticket key in a commit subject. null clears the default.",
+          "default": "/^[a-z]+-[0-9]+/i",
+          "oneOf": [{ "$ref": "#/$defs/regex" }, { "type": "null" }]
+        },
+        "commit_body_regex": {
+          "description": "Finds ticket keys in a commit body. Empty by default: a squashed PR's body can name many tickets.",
+          "oneOf": [{ "$ref": "#/$defs/regex" }, { "type": "null" }]
+        },
+        "projects": {
+          "description": "Jira projects in output order, each a one-entry `KEY: Name` map.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "minProperties": 1,
+            "maxProperties": 1,
+            "additionalProperties": { "type": "string" }
+          }
+        },
+        "filter": {
+          "description": "Limits the release to the tickets a JQL query returns.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "jql": {
+              "description": "The query. Empty means no filter.",
+              "type": "string"
+            },
+            "group": {
+              "description": "The group for commits whose tickets the query does not return. Required when jql is set.",
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "git": {
+      "description": "Where the release range starts and how its commits are classified.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "remote": {
+          "description": "The git remote to read tags and the GitHub repository from.",
+          "type": "string"
+        },
+        "last_ref": {
+          "description": "Where the release range starts. Defaults to the newest tag reachable from HEAD.",
+          "type": "string"
+        },
+        "shipped_ref": {
+          "description": "The branch whose cherry-picks mark commits as already shipped.",
+          "type": "string"
+        },
+        "commit_parsers": {
+          "description": "Ordered rules: every condition of a parser must match a commit for its actions to apply.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["actions"],
+            "properties": {
+              "subject": { "$ref": "#/$defs/patterns" },
+              "subject_not": { "$ref": "#/$defs/patterns" },
+              "body": { "$ref": "#/$defs/patterns" },
+              "body_not": { "$ref": "#/$defs/patterns" },
+              "ticket_status_label": { "$ref": "#/$defs/patterns" },
+              "ticket_status_label_not": { "$ref": "#/$defs/patterns" },
+              "already_shipped": {
+                "description": "true: only commits already shipped; false: only commits not yet shipped.",
+                "type": "boolean"
+              },
+              "actions": {
+                "type": "array",
+                "minItems": 1,
+                "items": { "$ref": "#/$defs/action" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "github": {
+      "description": "The repository used for commit and pull-request links.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "repo": {
+          "description": "A URL, an SSH remote, or org/repo. Empty means infer it from the git remote.",
+          "type": "string"
+        }
+      }
+    },
+    "markdown": {
+      "description": "How the Markdown output (the default format) is written.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "template": {
+          "description": "A Go text/template the notes are rendered with, written as a block scalar (template: |). It reads exactly the data --format=json writes (schema/shipnotes-output.schema.json). A key the data lacks is an error. The one extra function is join: {{ $commit.authors | join \", \" }}. Empty means the built-in template.",
+          "type": "string"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "regex": {
+      "description": "A regex written as /pattern/flags. Flags: i, m, s. Go's regexp syntax: no lookahead or lookbehind.",
+      "type": "string",
+      "pattern": "^/.+/[ims]*$"
+    },
+    "patterns": {
+      "description": "One regex, or a list of regexes of which at least one must match.",
+      "oneOf": [
+        { "$ref": "#/$defs/regex" },
+        { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/regex" } }
+      ]
+    },
+    "action": {
+      "oneOf": [
+        {
+          "description": "skip drops the commit from the notes; break stops running later parsers.",
+          "enum": ["skip", "break"]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["add_group"],
+          "properties": {
+            "add_group": {
+              "description": "Adds the commit to this group.",
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,17 @@
+# Release notes
+
+- **Generated:** 2026-12-08T10:30:00Z
+- **Repository:** https://github.com/acme/widgets
+
+## Ready
+
+- 1111111 fe-1: add login (#7) by `Jane Smith`
+- 2222222 OPS-2 FE-1: tune pool by `Jane Smith, Bob`
+
+## Outside release
+
+- 3333333 FE-50: unrelated tweak by `Bob`
+
+## Missing tickets
+
+- [FE-9](https://acme.atlassian.net/browse/FE-9) - Document the API

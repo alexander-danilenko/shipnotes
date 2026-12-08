@@ -1,0 +1,13 @@
+# Release notes
+
+- **Generated:** 2026-12-08T10:30:00Z
+- **Repository:** https://github.com/acme/widgets
+
+## Fixes
+
+- 1111111 fix: retry uploads by `Jane Smith`
+- 2222222 Revert "fix: retry uploads" by `Bob`
+
+## Reverted
+
+- 2222222 Revert "fix: retry uploads" by `Bob`

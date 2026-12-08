@@ -7,9 +7,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/alexander-danilenko/shipnotes/internal/domain/commit"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/terminal"
 )
 
@@ -94,10 +96,6 @@ func TestRepositoryAgainstRealRepo(t *testing.T) {
 
 	if commits[0].Topic != "AB-7: Second commit" {
 		t.Errorf("topic: got %q", commits[0].Topic)
-	}
-
-	if len(commits[0].JiraIssueIDs) != 1 || commits[0].JiraIssueIDs[0] != "AB-7" {
-		t.Errorf("jira ids: got %v, want [AB-7]", commits[0].JiraIssueIDs)
 	}
 }
 
@@ -306,6 +304,181 @@ func TestLogMarksDuplicatesInsideTheRange(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestLogReturnsCommitsOldestFirst(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed; skipping integration test")
+	}
+
+	dir := t.TempDir()
+	runGit(t, dir, "init")
+	writeAndCommit(t, dir, "base.txt", "base", "Base commit")
+	rangeStart := headHash(t, dir)
+	writeAndCommit(t, dir, "a.txt", "a", "feat: a")
+	writeAndCommit(t, dir, "b.txt", "b", "fix: b")
+	writeAndCommit(t, dir, "c.txt", "c", "chore: c")
+
+	commits, err := New(dir, terminal.New(io.Discard), "").Log(context.Background(), rangeStart)
+	if err != nil {
+		t.Fatalf("log: %v", err)
+	}
+
+	if got, want := topics(commits), []string{"feat: a", "fix: b", "chore: c"}; !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+// TestLogIgnoresARevertedAndReappliedChange: the reapply carries the original's
+// exact diff, so the two share a patch id, yet nothing shipped twice.
+func TestLogIgnoresARevertedAndReappliedChange(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed; skipping integration test")
+	}
+
+	dir := t.TempDir()
+	runGit(t, dir, "init")
+	writeAndCommit(t, dir, "base.txt", "base", "Base commit")
+	rangeStart := headHash(t, dir)
+	writeAndCommit(t, dir, "a.txt", "a", "feat: A")
+	runGit(t, dir, "revert", "--no-edit", "HEAD")
+	runGit(t, dir, "revert", "--no-edit", "HEAD")
+
+	commits, err := New(dir, terminal.New(io.Discard), "").Log(context.Background(), rangeStart)
+	if err != nil {
+		t.Fatalf("log: %v", err)
+	}
+
+	if len(commits) != 3 {
+		t.Fatalf("expected 3 commits, got %v", topics(commits))
+	}
+
+	for _, c := range commits {
+		if c.IsAlreadyShipped {
+			t.Errorf("%q: flagged already shipped", c.Topic)
+		}
+	}
+}
+
+// setUpTaggedRemote builds a repository with a local bare remote "origin" and
+// two pushed release tags on master, v1.0.0 (lightweight) and v1.1.0
+// (annotated), then one more commit after v1.1.0.
+func setUpTaggedRemote(t *testing.T) (dir string) {
+	t.Helper()
+
+	remote := t.TempDir()
+	runGit(t, remote, "init", "--bare")
+
+	dir = t.TempDir()
+	runGit(t, dir, "init", "-b", "master")
+	runGit(t, dir, "remote", "add", "origin", remote)
+	writeAndCommit(t, dir, "a.txt", "a", "feat: a")
+	runGit(t, dir, "tag", "v1.0.0")
+	writeAndCommit(t, dir, "b.txt", "b", "feat: b")
+	runGit(t, dir, "tag", "-a", "v1.1.0", "-m", "v1.1.0")
+	writeAndCommit(t, dir, "c.txt", "c", "feat: c")
+	runGit(t, dir, "push", "origin", "master", "--tags")
+
+	return dir
+}
+
+func TestNewestReachableTag(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed; skipping integration test")
+	}
+
+	t.Run("newest tag", func(t *testing.T) {
+		dir := setUpTaggedRemote(t)
+
+		tag, hash, err := NewestReachableTag(t.Context(), dir, "")
+		if err != nil || tag != "v1.1.0" {
+			t.Fatalf("got %q, %v; want v1.1.0", tag, err)
+		}
+
+		commits, err := New(dir, terminal.New(io.Discard), "").Log(t.Context(), hash)
+		if err != nil {
+			t.Fatalf("log: %v", err)
+		}
+
+		if got := topics(commits); !slices.Equal(got, []string{"feat: c"}) {
+			t.Errorf("range from %s: got %v", hash, got)
+		}
+	})
+
+	t.Run("tag on a sibling branch is skipped", func(t *testing.T) {
+		dir := setUpTaggedRemote(t)
+		runGit(t, dir, "checkout", "-b", "sibling", "v1.0.0")
+		writeAndCommit(t, dir, "s.txt", "s", "feat: sibling")
+		runGit(t, dir, "tag", "v2.0.0")
+		runGit(t, dir, "push", "origin", "v2.0.0")
+		runGit(t, dir, "checkout", "master")
+
+		if tag, _, err := NewestReachableTag(t.Context(), dir, "origin"); err != nil || tag != "v1.1.0" {
+			t.Fatalf("got %q, %v; want v1.1.0", tag, err)
+		}
+	})
+
+	t.Run("no tags", func(t *testing.T) {
+		remote := t.TempDir()
+		runGit(t, remote, "init", "--bare")
+
+		dir := t.TempDir()
+		runGit(t, dir, "init", "-b", "master")
+		runGit(t, dir, "remote", "add", "origin", remote)
+		writeAndCommit(t, dir, "a.txt", "a", "feat: a")
+		runGit(t, dir, "push", "origin", "master")
+
+		if _, _, err := NewestReachableTag(t.Context(), dir, ""); !errors.Is(err, ErrNoRangeStart) {
+			t.Fatalf("got %v, want ErrNoRangeStart", err)
+		}
+	})
+
+	t.Run("remote shaped like an option", func(t *testing.T) {
+		if _, _, err := NewestReachableTag(t.Context(), t.TempDir(), "--upload-pack=evil"); err == nil || errors.Is(err, ErrNoRangeStart) {
+			t.Fatalf("got %v, want an invalid-remote error", err)
+		}
+	})
+
+	t.Run("no remote", func(t *testing.T) {
+		dir := t.TempDir()
+		runGit(t, dir, "init")
+
+		if _, _, err := NewestReachableTag(t.Context(), dir, ""); !errors.Is(err, ErrNoRangeStart) {
+			t.Fatalf("got %v, want ErrNoRangeStart", err)
+		}
+	})
+}
+
+func TestLogAcceptsATagAsTheRangeStart(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed; skipping integration test")
+	}
+
+	dir := setUpTaggedRemote(t)
+	repo := New(dir, terminal.New(io.Discard), "")
+
+	if valid, err := repo.Validate(context.Background(), "v1.1.0"); err != nil || !valid {
+		t.Fatalf("v1.1.0 should validate: valid=%v err=%v", valid, err)
+	}
+
+	commits, err := repo.Log(context.Background(), "v1.0.0")
+	if err != nil {
+		t.Fatalf("log: %v", err)
+	}
+
+	if got, want := topics(commits), []string{"feat: b", "feat: c"}; !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+// topics returns the commits' subjects in order.
+func topics(commits []commit.Commit) []string {
+	out := make([]string, 0, len(commits))
+	for _, c := range commits {
+		out = append(out, c.Topic)
+	}
+
+	return out
 }
 
 // headHash returns the full hash of the repository's current HEAD.

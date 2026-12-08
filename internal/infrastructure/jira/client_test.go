@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/alexander-danilenko/shipnotes/internal/domain/issue"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/terminal"
@@ -59,6 +60,35 @@ func TestLoadByKeysMapsFields(t *testing.T) {
 		if issues[i] != w {
 			t.Errorf("issue %d: got %+v, want %+v", i, issues[i], w)
 		}
+	}
+}
+
+func TestLoadByKeysMapsProjectAndCreated(t *testing.T) {
+	// The project and the creation date place a ticket in the notes. An
+	// unreadable date becomes the zero time instead of failing the run.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(t, w, searchResponse{Issues: []apiIssue{
+			{Key: "FE-1", Fields: apiFields{
+				Project: &apiProject{Key: "FE", Name: "Frontend"},
+				Created: "2024-01-15T10:30:00.000+0200",
+			}},
+			{Key: "FE-2", Fields: apiFields{Created: "yesterday"}},
+		}})
+	}))
+	defer server.Close()
+
+	issues, err := newTestClient(server.URL).LoadByKeys(context.Background(), []string{"FE-1", "FE-2"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	want := time.Date(2024, 1, 15, 8, 30, 0, 0, time.UTC)
+	if got := issues[0]; got.Project != "FE" || got.ProjectName != "Frontend" || !got.Created.Equal(want) {
+		t.Errorf("FE-1: got %+v, want project FE / Frontend created %v", got, want)
+	}
+
+	if got := issues[1]; got.Project != "" || !got.Created.IsZero() {
+		t.Errorf("FE-2: got %+v, want no project and a zero creation date", got)
 	}
 }
 
@@ -203,12 +233,12 @@ func TestSearchByJQLReturnsKeys(t *testing.T) {
 	}))
 	defer server.Close()
 
-	keys, err := newTestClient(server.URL).SearchByJQL(context.Background(), "project = PROJ AND fixVersion = 1.0.0")
+	keys, err := newTestClient(server.URL).SearchByJQL(context.Background(), "project = PROJ AND fixVersion = earliestUnreleasedVersion(PROJ)")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if gotJQL != "project = PROJ AND fixVersion = 1.0.0" {
+	if gotJQL != "project = PROJ AND fixVersion = earliestUnreleasedVersion(PROJ)" {
 		t.Errorf("jql sent: got %q, want the query verbatim", gotJQL)
 	}
 
@@ -268,7 +298,7 @@ func (r *recordingReporter) Dim(string)             {}
 
 func TestSearchByJQLNoMatchesWarns(t *testing.T) {
 	// A query that matches nothing is reported as a warning (not a success), since
-	// the run silently falls back to summarizing the whole commit range.
+	// the run then treats every ticket as outside the release.
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(t, w, searchResponse{Issues: nil})
 	}))
@@ -354,8 +384,8 @@ func TestBuildSearchURL(t *testing.T) {
 		t.Errorf("first page should not carry a page token: %q", first)
 	}
 
-	if !strings.Contains(first, "fields=summary%2Cstatus") {
-		t.Errorf("expected only summary,status fields: %q", first)
+	if !strings.Contains(first, "fields=summary%2Cstatus%2Ccreated%2Cproject") {
+		t.Errorf("expected only summary,status,created,project fields: %q", first)
 	}
 
 	next := client.buildSearchURL(`key IN ("PROJ-1")`, "tok")
