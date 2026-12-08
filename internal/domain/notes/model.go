@@ -45,9 +45,10 @@ type ReleaseNotes struct {
 	ProjectsOrder []string          `json:"projects_order"`
 	Tickets       map[string]Ticket `json:"tickets"`
 	TicketsOrder  []string          `json:"tickets_order"` // oldest ticket first
-	// MissingTickets are the tickets the Jira filter query returned that no
-	// commit in the range carries, oldest first. They are not in Tickets.
-	MissingTickets []Ticket `json:"missing_tickets"`
+	// MissingTickets are the keys of the tickets the Jira filter query returned
+	// that no commit in the range carries, oldest first. Each is in Tickets,
+	// with MissingInRange set.
+	MissingTickets []string `json:"missing_tickets"`
 }
 
 // Group is one group of commits, with the tickets those commits carry. A ticket
@@ -111,6 +112,9 @@ type Ticket struct {
 	// MatchFilter is true when jira.filter.jql returned the ticket, or when no
 	// filter is set; false for a ticket outside the filter's result.
 	MatchFilter bool `json:"match_filter"`
+	// MissingInRange is true for a ticket the filter returned that no commit in
+	// the range carries; such a ticket has no commits.
+	MissingInRange bool `json:"missing_in_range"`
 	// Commits are the hashes of the ticket's commits, oldest first.
 	Commits []string `json:"commits"`
 }

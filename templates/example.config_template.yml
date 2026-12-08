@@ -119,7 +119,8 @@ jira:
     # Every ticket stays in the notes either way, with match_filter saying
     # whether the query returned it; route the commits that carry a ticket
     # outside the result with a ticket_filter_mismatch parser (below).
-    # Tickets it returns that no commit carries are listed as missing tickets.
+    # Tickets it returns that no commit carries are missing tickets: they stay
+    # in the notes with missing_in_range: true, and missing_tickets lists their keys.
     jql: fixVersion = earliestUnreleasedVersion(PROJ)
 
 git:
@@ -316,7 +317,8 @@ markdown:
     {{- if .missing_tickets }}
 
     ## Missing tickets
-    {{ range $ticket := .missing_tickets }}
+    {{ range $ticket_key := .missing_tickets }}
+      {{- $ticket := index $.tickets $ticket_key }}
     - [{{ $ticket.key }}]({{ $ticket.url }}) - {{ $ticket.title }}
     {{- end }}
     {{- end }}

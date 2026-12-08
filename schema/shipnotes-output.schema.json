@@ -66,9 +66,9 @@
       "items": { "type": "string" }
     },
     "missing_tickets": {
-      "description": "Tickets the jira.filter.jql query returned that no commit in the range carries, oldest first. They are not in tickets. [] without a filter.",
+      "description": "Keys of the tickets the jira.filter.jql query returned that no commit in the range carries, oldest first. Each is in tickets with missing_in_range true. [] without a filter.",
       "type": "array",
-      "items": { "$ref": "#/$defs/ticket" }
+      "items": { "type": "string" }
     }
   },
   "$defs": {
@@ -152,7 +152,7 @@
     "ticket": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["key", "project", "title", "status", "created_at", "url", "match_filter", "commits"],
+      "required": ["key", "project", "title", "status", "created_at", "url", "match_filter", "missing_in_range", "commits"],
       "properties": {
         "key": { "description": "Ticket key, such as PROJ-123.", "type": "string", "examples": ["PROJ-123"] },
         "project": { "description": "Project key.", "type": "string" },
@@ -161,6 +161,7 @@
         "created_at": { "description": "Creation time, RFC 3339. \"\" when unknown.", "type": "string", "examples": ["2026-12-07T10:04:46Z"] },
         "url": { "description": "The ticket's Jira page, ready to link. \"\" when Jira is off.", "type": "string", "examples": ["https://acme.atlassian.net/browse/PROJ-123"] },
         "match_filter": { "description": "true when jira.filter.jql returned the ticket or no filter is set; false for a ticket outside the filter's result. Its commits match a ticket_filter_mismatch: true parser.", "type": "boolean" },
+        "missing_in_range": { "description": "true for a ticket jira.filter.jql returned that no commit in the range carries (its key is in missing_tickets and it has no commits); false otherwise.", "type": "boolean" },
         "commits": {
           "description": "Hashes of the ticket's commits, oldest first. [] for a missing ticket.",
           "type": "array",

@@ -103,6 +103,7 @@
       "key": "FE",
       "title": "Frontend",
       "tickets": [
+        "FE-9",
         "FE-1"
       ]
     },
@@ -127,10 +128,22 @@
       "created_at": "2026-12-01T09:00:00Z",
       "url": "https://acme.atlassian.net/browse/FE-1",
       "match_filter": true,
+      "missing_in_range": false,
       "commits": [
         "1111111bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
         "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
       ]
+    },
+    "FE-9": {
+      "key": "FE-9",
+      "project": "FE",
+      "title": "Document the API",
+      "status": "In Progress",
+      "created_at": "2026-11-20T08:30:00+02:00",
+      "url": "https://acme.atlassian.net/browse/FE-9",
+      "match_filter": true,
+      "missing_in_range": true,
+      "commits": []
     },
     "OPS-2": {
       "key": "OPS-2",
@@ -140,25 +153,18 @@
       "created_at": "",
       "url": "https://acme.atlassian.net/browse/OPS-2",
       "match_filter": true,
+      "missing_in_range": false,
       "commits": [
         "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
       ]
     }
   },
   "tickets_order": [
+    "FE-9",
     "FE-1",
     "OPS-2"
   ],
   "missing_tickets": [
-    {
-      "key": "FE-9",
-      "project": "FE",
-      "title": "Document the API",
-      "status": "In Progress",
-      "created_at": "2026-11-20T08:30:00+02:00",
-      "url": "https://acme.atlassian.net/browse/FE-9",
-      "match_filter": true,
-      "commits": []
-    }
+    "FE-9"
   ]
 }

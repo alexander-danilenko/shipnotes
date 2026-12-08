@@ -97,6 +97,7 @@
         "created_at": "2026-11-01T10:00:00Z",
         "url": "https://acme.atlassian.net/browse/FE-3",
         "match_filter": true,
+        "missing_in_range": false,
         "commits": [
           "1111111eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
         ]
@@ -109,6 +110,7 @@
         "created_at": "2026-11-02T10:00:00Z",
         "url": "https://acme.atlassian.net/browse/FE-4",
         "match_filter": true,
+        "missing_in_range": false,
         "commits": [
           "2222222eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
         ]

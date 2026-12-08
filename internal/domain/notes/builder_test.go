@@ -245,11 +245,28 @@ func TestMissingTickets(t *testing.T) {
 	t.Run("a filter ticket no commit carries is missing", func(t *testing.T) {
 		model := build(t, provider, settings, []commit.Commit{mkCommit("a1", "FE-1: x")}, []string{"FE-1", "FE-9"})
 
-		assertEqual(t, "missing_tickets", model.MissingTickets, []notes.Ticket{{
-			Key: "FE-9", Project: "FE", Title: "FE-9 title", Status: "To Do", CreatedAt: "2026-01-09T09:00:00Z", MatchFilter: true,
-			Commits: []string{},
-		}})
-		assertEqual(t, "tickets_order", model.TicketsOrder, []string{"FE-1"})
+		assertEqual(t, "missing_tickets", model.MissingTickets, []string{"FE-9"})
+		assertEqual(t, "tickets.FE-9", model.Tickets["FE-9"], notes.Ticket{
+			Key: "FE-9", Project: "FE", Title: "FE-9 title", Status: "To Do", CreatedAt: "2026-01-09T09:00:00Z",
+			MatchFilter: true, MissingInRange: true, Commits: []string{},
+		})
+		assertEqual(t, "tickets.FE-1.missing_in_range", model.Tickets["FE-1"].MissingInRange, false)
+		assertEqual(t, "tickets_order", model.TicketsOrder, []string{"FE-1", "FE-9"})
+		assertEqual(t, "projects.FE.tickets", model.Projects["FE"].Tickets, []string{"FE-1", "FE-9"})
+		assertEqual(t, "groups", groupCommits(model), map[string][]string{})
+	})
+
+	t.Run("a missing ticket brings its project", func(t *testing.T) {
+		withBackend := &fakeProvider{issues: []issue.Issue{mkIssue("FE-1", "Done", day(1)), mkIssue("BE-2", "To Do", day(2))}}
+		grouping := settings
+		grouping.Rules = []parser.Rule{rule(t, "/^FE/", "Frontend")}
+
+		model := build(t, withBackend, grouping, []commit.Commit{mkCommit("a1", "FE-1: x")}, []string{"FE-1", "BE-2"})
+
+		assertEqual(t, "missing_tickets", model.MissingTickets, []string{"BE-2"})
+		assertEqual(t, "projects_order", model.ProjectsOrder, []string{"BE", "FE"})
+		assertEqual(t, "projects.BE.tickets", model.Projects["BE"].Tickets, []string{"BE-2"})
+		assertEqual(t, "groups.Frontend.tickets_order", model.Groups["Frontend"].TicketsOrder, []string{"FE-1"})
 	})
 
 	t.Run("no filter: empty, not null", func(t *testing.T) {
@@ -271,7 +288,7 @@ func TestMissingTickets(t *testing.T) {
 
 		model := build(t, provider, skipping, []commit.Commit{mkCommit("a1", "FE-1: x")}, []string{"FE-1"})
 
-		assertEqual(t, "missing_tickets", model.MissingTickets, []notes.Ticket{})
+		assertEqual(t, "missing_tickets", model.MissingTickets, []string{})
 		assertEqual(t, "tickets", model.Tickets, map[string]notes.Ticket{})
 	})
 }
@@ -290,7 +307,7 @@ func TestJiraOffGroupsBySubjectOnly(t *testing.T) {
 	assertEqual(t, "groups", groupCommits(model), map[string][]string{"Features": {"a1"}})
 	assertEqual(t, "tickets", model.Tickets, map[string]notes.Ticket{})
 	assertEqual(t, "projects", model.Projects, map[string]notes.Project{})
-	assertEqual(t, "missing_tickets", model.MissingTickets, []notes.Ticket{})
+	assertEqual(t, "missing_tickets", model.MissingTickets, []string{})
 	assertEqual(t, "commits.a1.tickets", model.Commits["a1"].Tickets, []string{})
 }
 
@@ -411,7 +428,7 @@ func TestLinksAndGenerationTimeAreInTheModel(t *testing.T) {
 	})
 	// The browse URL keeps only the Jira site's scheme and host.
 	assertEqual(t, "ticket url", model.Tickets["FE-1"].URL, "https://acme.atlassian.net/browse/FE-1")
-	assertEqual(t, "missing ticket url", model.MissingTickets[0].URL, "https://acme.atlassian.net/browse/FE-9")
+	assertEqual(t, "missing ticket url", model.Tickets["FE-9"].URL, "https://acme.atlassian.net/browse/FE-9")
 }
 
 func TestLinksAreEmptyWhenTheSitesAreUnknown(t *testing.T) {

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -121,10 +122,12 @@ func (b *Builder) Build(ctx context.Context, commits []commit.Commit, filterKeys
 		model.addCommit(k, tickets, inFilter, b.settings.Coordinates, links)
 	}
 
+	// Missing tickets join the tickets index before it is ordered, so they get
+	// the same ticket order and projects as every other ticket.
+	model.addMissingTickets(filterKeys, rangeKeys, tickets, b.settings.Coordinates)
 	model.GroupsOrder = orderNames(model.Groups, b.settings.Groups)
 	model.setTicketsOrder()
 	model.addProjects(b.settings.Projects, tickets)
-	model.MissingTickets = missingTickets(filterKeys, rangeKeys, tickets, b.settings.Coordinates)
 
 	return model, nil
 }
@@ -317,7 +320,7 @@ func newModel(settings Settings) ReleaseNotes {
 		ProjectsOrder:  []string{},
 		Tickets:        map[string]Ticket{},
 		TicketsOrder:   []string{},
-		MissingTickets: []Ticket{},
+		MissingTickets: []string{},
 	}
 }
 
@@ -362,7 +365,7 @@ func (m *ReleaseNotes) addCommit(
 	for _, key := range keys {
 		ticket, ok := m.Tickets[key]
 		if !ok {
-			ticket = newTicket(key, tickets, coords, matchesFilter(key, inFilter))
+			ticket = newTicket(key, tickets, coords, matchesFilter(key, inFilter), false)
 		}
 
 		ticket.Commits = append(ticket.Commits, hash)
@@ -387,7 +390,9 @@ func (m *ReleaseNotes) setTicketsOrder() {
 }
 
 // newTicket builds a ticket from what Jira returned for key, with no commits.
-func newTicket(key string, tickets map[string]issue.Issue, coords Coordinates, matchFilter bool) Ticket {
+func newTicket(
+	key string, tickets map[string]issue.Issue, coords Coordinates, matchFilter, missingInRange bool,
+) Ticket {
 	found := tickets[key]
 
 	createdAt := ""
@@ -396,14 +401,15 @@ func newTicket(key string, tickets map[string]issue.Issue, coords Coordinates, m
 	}
 
 	return Ticket{
-		Key:         key,
-		Project:     projectKey(key, found),
-		Title:       found.Title,
-		Status:      found.Status,
-		CreatedAt:   createdAt,
-		URL:         ticketURL(coords.JiraBaseURL, key),
-		MatchFilter: matchFilter,
-		Commits:     []string{},
+		Key:            key,
+		Project:        projectKey(key, found),
+		Title:          found.Title,
+		Status:         found.Status,
+		CreatedAt:      createdAt,
+		URL:            ticketURL(coords.JiraBaseURL, key),
+		MatchFilter:    matchFilter,
+		MissingInRange: missingInRange,
+		Commits:        []string{},
 	}
 }
 
@@ -504,24 +510,24 @@ func orderTickets(tickets map[string]Ticket) []string {
 	return keys
 }
 
-// missingTickets returns the filter's tickets that no commit in the range
-// carries, oldest first. rangeKeys holds every commit's keys from before any
-// parser skipped a commit, so a ticket whose commits were all skipped is not
-// missing: its work is in the range, the config just hides it.
-func missingTickets(
+// addMissingTickets adds the filter's tickets that no commit in the range
+// carries to the tickets index, and lists their keys, oldest first, as the
+// missing tickets. rangeKeys holds every commit's keys from before any parser
+// skipped a commit, so a ticket whose commits were all skipped is not missing:
+// its work is in the range, the config just hides it.
+func (m *ReleaseNotes) addMissingTickets(
 	filterKeys []string, rangeKeys map[string]bool, tickets map[string]issue.Issue, coords Coordinates,
-) []Ticket {
-	missing := []Ticket{}
+) {
+	missing := map[string]Ticket{}
 
 	for _, key := range filterKeys {
-		if !rangeKeys[key] && !slices.ContainsFunc(missing, func(t Ticket) bool { return t.Key == key }) {
-			missing = append(missing, newTicket(key, tickets, coords, true)) // the filter returned it
+		if !rangeKeys[key] {
+			missing[key] = newTicket(key, tickets, coords, true, true) // the filter returned it
 		}
 	}
 
-	slices.SortFunc(missing, compareTickets)
-
-	return missing
+	maps.Copy(m.Tickets, missing)
+	m.MissingTickets = orderTickets(missing)
 }
 
 // compareTickets orders tickets by creation date, oldest first. A ticket with

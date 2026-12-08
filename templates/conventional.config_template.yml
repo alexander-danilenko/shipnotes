@@ -122,7 +122,8 @@ markdown:
     {{- if .missing_tickets }}
 
     ## Missing tickets
-    {{ range $ticket := .missing_tickets }}
+    {{ range $ticket_key := .missing_tickets }}
+      {{- $ticket := index $.tickets $ticket_key }}
     - [{{ $ticket.key }}]({{ $ticket.url }}) - {{ $ticket.title }}
     {{- end }}
     {{- end }}

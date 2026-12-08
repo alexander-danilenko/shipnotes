@@ -69,6 +69,7 @@
       "created_at": "2026-11-03T10:00:00Z",
       "url": "https://acme.atlassian.net/browse/FE-5",
       "match_filter": true,
+      "missing_in_range": false,
       "commits": [
         "1111111fffffffffffffffffffffffffffffffff"
       ]
