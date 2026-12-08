@@ -163,23 +163,15 @@ func buildService(
 
 	repository, err := newResolver(repoDir).resolve(ctx, cfg.Github, cfg.Git, opts.ref, githubLinks)
 
-	// The notices print before the error, so a warning that came before a
-	// fatal error is still shown.
-	for _, notice := range repository.notices {
-		if notice.severity == noticeWarning {
-			console.Warn("⚠️  " + notice.text)
-		} else {
-			console.Dim(notice.text)
-		}
-	}
+	// Print before checking the error, so a warning that came before a fatal
+	// error is still shown.
+	printNotices(console, repository.notices)
 
 	if err != nil {
 		return nil, "", err
 	}
 
-	githubBaseURL := repository.githubBaseURL
-
-	coords := notes.Coordinates{GithubBaseURL: githubBaseURL}
+	coords := notes.Coordinates{GithubBaseURL: repository.githubBaseURL}
 
 	// The provider and searcher stay untyped nil when Jira is off: a nil
 	// *jira.Client stored in an interface would not compare equal to nil.
@@ -204,7 +196,7 @@ func buildService(
 
 	service := application.New(
 		git.New(repoDir, console, repository.shippedRef),
-		notes.NewBuilder(provider, newGithubIndex(ctx, githubLinks, repoDir, githubBaseURL), console, settings),
+		notes.NewBuilder(provider, newGithubIndex(ctx, githubLinks, repoDir, repository.githubBaseURL), console, settings),
 		renderer,
 		fileoutput.New(),
 		searcher,
@@ -212,6 +204,18 @@ func buildService(
 	)
 
 	return service, repository.rangeStart, nil
+}
+
+// printNotices shows the resolver's notices in order: a warning with a warning
+// sign, a note dimmed.
+func printNotices(console *terminal.Console, notices []notice) {
+	for _, notice := range notices {
+		if notice.severity == noticeWarning {
+			console.Warn("⚠️  " + notice.text)
+		} else {
+			console.Dim(notice.text)
+		}
+	}
 }
 
 // newRenderer returns the renderer --format picks: the JSON renderer, or the

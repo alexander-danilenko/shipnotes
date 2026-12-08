@@ -265,11 +265,13 @@ func TestResolve(t *testing.T) {
 				t.Fatalf("unexpected error: %v", err)
 			}
 
-			// With an error only the notices matter: the caller prints them
-			// and ignores the values.
-			if test.wantErr == "" && (got.githubBaseURL != test.want.githubBaseURL || got.shippedRef != test.want.shippedRef ||
-				got.rangeStart != test.want.rangeStart) {
-				t.Errorf("got %+v, want %+v", got, test.want)
+			// With an error the caller ignores the values, so only the
+			// notices are compared.
+			if test.wantErr == "" {
+				if got.githubBaseURL != test.want.githubBaseURL || got.shippedRef != test.want.shippedRef ||
+					got.rangeStart != test.want.rangeStart {
+					t.Errorf("got %+v, want %+v", got, test.want)
+				}
 			}
 
 			if !slices.Equal(got.notices, test.want.notices) {

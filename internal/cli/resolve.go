@@ -13,7 +13,6 @@ import (
 // highlighted with a warning sign.
 type noticeSeverity int
 
-// The two notice severities.
 const (
 	noticeNote noticeSeverity = iota
 	noticeWarning
@@ -229,12 +228,10 @@ func (r resolver) rangeStart(
 	return hash, nil
 }
 
-// warn adds a warning notice.
 func (c *repositoryContext) warn(text string) {
 	c.notices = append(c.notices, notice{severity: noticeWarning, text: text})
 }
 
-// note adds a note notice.
 func (c *repositoryContext) note(text string) {
 	c.notices = append(c.notices, notice{severity: noticeNote, text: text})
 }
