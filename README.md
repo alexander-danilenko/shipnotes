@@ -149,6 +149,18 @@ The flag changes nothing by itself. Route flagged commits with an `already_shipp
 
 `shipnotes` prints the shipped ref it settled on at the start of every run, because a wrong guess is otherwise silent: if your releases go out from `master` while `origin/HEAD` points at `develop`, the scan finds nothing. A copy behind the start of your range picked without `-x`, or a rewritten original, leaves no evidence. When nothing is found, the output is unchanged.
 
+## GitHub links
+
+Commit subjects often name a pull request, as `fix: login timeout (#1234)`, and messages name other commits, as `This reverts commit abc1234.` Turn on either setting to make those clickable in every template:
+
+```yaml
+github:
+  replace_pr_links: true    # (#1234) -> [(#1234)](https://github.com/org/repo/pull/1234)
+  replace_hash_links: true  # abc1234 -> [abc1234](https://github.com/org/repo/commit/<full hash>)
+```
+
+Only references that exist on GitHub are linked, checked with plain git: a pull request when the remote publishes it (`git ls-remote`), a commit when a fetched branch of your GitHub remote contains it. Anything else, such as an issue number in parentheses, stays plain text. The rewrite changes the commit's `topic` and `body`, so the JSON output holds the Markdown links too, while the commit parsers still match the original text. Either setting needs a repository on `github.com`; without one, `shipnotes` stops instead of writing notes without links.
+
 ## Output
 
 The default output is `SHIPNOTES.md`, written by a Go [`text/template`](https://pkg.go.dev/text/template) in `markdown.template`. Without one, shipnotes uses its built-in template: a heading per group over a plain list of commits, then Ungrouped and Missing tickets. The templates `init` writes each carry a template you can edit; the Jira ones list each ticket with its commits under every group:

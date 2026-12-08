@@ -92,7 +92,7 @@ Every config key is documented, with its default, in `templates/example.config_t
 
 With `jira.enabled: true`, `jira.base_url`, `jira.email` and `jira.token` are required. Keep the email and token in an env file (as `SHIPNOTES_JIRA_*`, or referenced as `token: ${JIRA_API_TOKEN}`) or `.shipnotes.local.yml`; a plain token in the committed `.shipnotes.yml` warns, a reference does not.
 
-`github.repo` is the GitHub repository used to build commit and pull-request links; it accepts a URL, an SSH remote, or the `org/repo` shorthand, and is **inferred from the repository's git remote** when left unset. `internal/infrastructure/git/remote.go` reads `origin` (then `upstream`), parses the org and repo out of the remote URL, and builds `https://<host>/<org>/<repo>` (`ParseGithubSpec` does the same for an explicit value, assuming `github.com` for the bare `org/repo` form). A custom SSH host alias (e.g. `git@github-work:org/repo.git` from `~/.ssh/config`) is resolved to its real hostname via `ssh -G`. The GitHub repository is optional: the cli's resolver (`cli.go`) warns and continues — omitting the links — when none resolves, and warns when the host is not `github.com`; an explicit value that cannot be parsed is fatal.
+`github.repo` is the GitHub repository used to build commit and pull-request links; it accepts a URL, an SSH remote, or the `org/repo` shorthand, and is **inferred from the repository's git remote** when left unset. `internal/infrastructure/git/remote.go` reads `origin` (then `upstream`), parses the org and repo out of the remote URL, and builds `https://<host>/<org>/<repo>` (`ParseGithubSpec` does the same for an explicit value, assuming `github.com` for the bare `org/repo` form). A custom SSH host alias (e.g. `git@github-work:org/repo.git` from `~/.ssh/config`) is resolved to its real hostname via `ssh -G`. The GitHub repository is optional: the cli's resolver (`cli.go`) warns and continues — omitting the links — when none resolves, and warns when the host is not `github.com`; an explicit value that cannot be parsed is fatal. The opt-in `github.replace_pr_links` and `github.replace_hash_links` rewrite each commit's `topic` and `body` so that `(#123)` and short hashes become Markdown links, only for pull requests (`git ls-remote` of `refs/pull/*/head`) and commits (contained in the GitHub remote's fetched branches) that exist; with either on, a missing or non-`github.com` repository is fatal.
 
 ## Architecture
 
@@ -119,7 +119,8 @@ shipnotes/
 │   │   ├── issue/    issue.go        #   Issue entity.
 │   │   │             provider.go     #   Port: load issues by key.
 │   │   ├── notes/    model.go        #   The shipnotes data model + Coordinates.
-│   │   │             links.go        #   Commit, pull-request and ticket URLs.
+│   │   │             links.go        #   Commit, pull-request and ticket URLs; GitHub link rewriting.
+│   │   │             github_index.go #   Port: which pull requests and commits exist on GitHub.
 │   │   │             builder.go      #   Domain service: commits + tickets + parsers → model.
 │   │   │             renderer.go     #   Port: render the model to text.
 │   │   ├── parser/   regex.go        #   /pattern/flags regex literals → Go regexp.
@@ -133,6 +134,7 @@ shipnotes/
 │   │   │                              #     branch's cherry-pick trailers (commit.Repository).
 │   │   │               parser.go     #     Raw `git log` text → commit.Commit values.
 │   │   │               remote.go     #     Infers/parses the GitHub base URL (remote or github.repo).
+│   │   │               github_index.go #   notes.GithubIndex via ls-remote and fetched branches.
 │   │   ├── jira/       client.go     #   Jira REST API → issue.Issue (issue.Provider + IssueSearcher).
 │   │   │               types.go      #     Jira API response types (JSON only).
 │   │   │               errors.go     #     Friendly network / API error messages.
