@@ -126,6 +126,7 @@
         "status": "Done",
         "created_at": "2026-12-01T09:00:00Z",
         "url": "https://acme.atlassian.net/browse/FE-1",
+        "match_filter": true,
         "commits": [
           "1111111bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
           "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
@@ -138,6 +139,7 @@
         "status": "",
         "created_at": "",
         "url": "https://acme.atlassian.net/browse/OPS-2",
+        "match_filter": true,
         "commits": [
           "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
         ]
@@ -155,6 +157,7 @@
         "status": "In Progress",
         "created_at": "2026-11-20T08:30:00+02:00",
         "url": "https://acme.atlassian.net/browse/FE-9",
+        "match_filter": true,
         "commits": []
       }
     ]

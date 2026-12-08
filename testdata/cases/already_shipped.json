@@ -96,6 +96,7 @@
         "status": "Done",
         "created_at": "2026-11-01T10:00:00Z",
         "url": "https://acme.atlassian.net/browse/FE-3",
+        "match_filter": true,
         "commits": [
           "1111111eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
         ]
@@ -107,6 +108,7 @@
         "status": "Ready for Release",
         "created_at": "2026-11-02T10:00:00Z",
         "url": "https://acme.atlassian.net/browse/FE-4",
+        "match_filter": true,
         "commits": [
           "2222222eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
         ]

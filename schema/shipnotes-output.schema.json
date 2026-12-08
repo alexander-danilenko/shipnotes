@@ -93,7 +93,7 @@
           "items": { "type": "string" }
         },
         "tickets": {
-          "description": "Keys of the commit's tickets that are in the notes.",
+          "description": "Keys of every ticket the commit carries, inside the Jira filter or not (see each ticket's match_filter).",
           "type": "array",
           "items": { "type": "string" }
         },
@@ -152,7 +152,7 @@
     "ticket": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["key", "project", "title", "status", "created_at", "url", "commits"],
+      "required": ["key", "project", "title", "status", "created_at", "url", "match_filter", "commits"],
       "properties": {
         "key": { "description": "Ticket key, such as PROJ-123.", "type": "string", "examples": ["PROJ-123"] },
         "project": { "description": "Project key.", "type": "string" },
@@ -160,6 +160,7 @@
         "status": { "description": "Status label from Jira. \"\" when Jira did not return the ticket.", "type": "string", "examples": ["In Progress"] },
         "created_at": { "description": "Creation time, RFC 3339. \"\" when unknown.", "type": "string", "examples": ["2026-12-07T10:04:46Z"] },
         "url": { "description": "The ticket's Jira page, ready to link. \"\" when Jira is off.", "type": "string", "examples": ["https://acme.atlassian.net/browse/PROJ-123"] },
+        "match_filter": { "description": "true when jira.filter.jql returned the ticket or no filter is set; false for a ticket outside the filter's result. Its commits match a ticket_filter_mismatch: true parser.", "type": "boolean" },
         "commits": {
           "description": "Hashes of the ticket's commits, oldest first. [] for a missing ticket.",
           "type": "array",

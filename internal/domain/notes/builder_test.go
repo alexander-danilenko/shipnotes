@@ -179,47 +179,75 @@ func TestTicketsOrderByCreationThenKey(t *testing.T) {
 	assertEqual(t, "tickets_order", model.TicketsOrder, []string{"FE-9", "FE-10", "FE-50", "FE-3", "FE-77"})
 	assertEqual(t, "tickets.FE-3.created_at", model.Tickets["FE-3"].CreatedAt, "2026-01-05T09:00:00Z")
 	assertEqual(t, "tickets.FE-77", model.Tickets["FE-77"],
-		notes.Ticket{Key: "FE-77", Project: "FE", Commits: []string{"d4"}})
+		notes.Ticket{Key: "FE-77", Project: "FE", MatchFilter: true, Commits: []string{"d4"}})
 }
 
-func TestFilterMovesOutsideTicketsToTheFilterGroup(t *testing.T) {
-	commits := []commit.Commit{mkCommit("a1", "FE-1: in"), mkCommit("b2", "FE-2: out")}
-	provider := &fakeProvider{issues: []issue.Issue{mkIssue("FE-1", "Done", day(1)), mkIssue("FE-2", "Done", day(2))}}
+// mismatchRule adds a commit carrying a ticket outside the filter to group.
+func mismatchRule(group string) parser.Rule {
+	mismatch := true
+
+	return parser.Rule{TicketFilterMismatch: &mismatch, Actions: []parser.Action{{Kind: parser.AddGroup, Group: group}}}
+}
+
+// Covers AE1 and AE5.
+func TestFilterKeepsOutsideTicketsAndFlagsThem(t *testing.T) {
+	commits := []commit.Commit{mkCommit("a1", "FE-1: in"), mkCommit("b2", "FE-9: both\n\nAlso FE-1")}
+	provider := &fakeProvider{issues: []issue.Issue{mkIssue("FE-1", "Done", day(1)), mkIssue("FE-9", "Done", day(2))}}
 	settings := notes.Settings{
 		TicketSubject: jiraKeys,
-		FilterGroup:   "Outside Release",
-		// A break on every commit must not hide the filter group.
-		Rules: []parser.Rule{{Actions: []parser.Action{{Kind: parser.AddGroup, Group: "All"}, {Kind: parser.Break}}}},
+		TicketBody:    regexp.MustCompile(`FE-[0-9]+`),
+		Rules:         []parser.Rule{mismatchRule("Outside Release"), {Actions: []parser.Action{{Kind: parser.AddGroup, Group: "All"}}}},
 	}
 
 	model := build(t, provider, settings, commits, []string{"FE-1"})
 
-	assertEqual(t, "tickets_order", model.TicketsOrder, []string{"FE-1"})
-	assertEqual(t, "projects.FE.tickets", model.Projects["FE"].Tickets, []string{"FE-1"})
+	assertEqual(t, "tickets_order", model.TicketsOrder, []string{"FE-1", "FE-9"})
+	assertEqual(t, "projects.FE.tickets", model.Projects["FE"].Tickets, []string{"FE-1", "FE-9"})
+	assertEqual(t, "tickets.FE-1.match_filter", model.Tickets["FE-1"].MatchFilter, true)
+	assertEqual(t, "tickets.FE-9.match_filter", model.Tickets["FE-9"].MatchFilter, false)
+	assertEqual(t, "commits.b2.tickets", model.Commits["b2"].Tickets, []string{"FE-9", "FE-1"})
 	assertEqual(t, "commits.b2.groups", model.Commits["b2"].Groups, []string{"Outside Release", "All"})
-	assertEqual(t, "commits.b2.tickets", model.Commits["b2"].Tickets, []string{})
 	assertEqual(t, "commits.a1.groups", model.Commits["a1"].Groups, []string{"All"})
+	assertEqual(t, "groups.Outside Release.tickets_order", model.Groups["Outside Release"].TicketsOrder, []string{"FE-1", "FE-9"})
+	assertEqual(t, "groups.All.tickets_order", model.Groups["All"].TicketsOrder, []string{"FE-1", "FE-9"})
+}
+
+// Covers AE2 and AE3.
+func TestNoFilterEveryTicketMatches(t *testing.T) {
+	commits := []commit.Commit{mkCommit("a1", "FE-9: x"), mkCommit("b2", "no ticket")}
+	provider := &fakeProvider{issues: []issue.Issue{mkIssue("FE-9", "Done", day(1))}}
+	notMismatch := false
+	settings := notes.Settings{TicketSubject: jiraKeys, Rules: []parser.Rule{
+		mismatchRule("Outside"),
+		{TicketFilterMismatch: &notMismatch, Actions: []parser.Action{{Kind: parser.AddGroup, Group: "Release"}}},
+	}}
+
+	model := build(t, provider, settings, commits, nil)
+
+	assertEqual(t, "tickets.FE-9.match_filter", model.Tickets["FE-9"].MatchFilter, true)
+	assertEqual(t, "groups", groupCommits(model), map[string][]string{"Release": {"a1", "b2"}})
 }
 
 func TestFilterThatMatchedNothingPutsEveryTicketOutside(t *testing.T) {
 	commits := []commit.Commit{mkCommit("a1", "FE-1: x"), mkCommit("b2", "no ticket")}
-	settings := notes.Settings{TicketSubject: jiraKeys, FilterGroup: "Outside"}
+	settings := notes.Settings{TicketSubject: jiraKeys, Rules: []parser.Rule{mismatchRule("Outside")}}
 
 	model := build(t, &fakeProvider{}, settings, commits, []string{})
 
 	assertEqual(t, "groups", groupCommits(model), map[string][]string{"Outside": {"a1"}})
-	assertEqual(t, "tickets", model.Tickets, map[string]notes.Ticket{})
+	assertEqual(t, "tickets.FE-1.match_filter", model.Tickets["FE-1"].MatchFilter, false)
 }
 
 func TestMissingTickets(t *testing.T) {
 	provider := &fakeProvider{issues: []issue.Issue{mkIssue("FE-1", "Done", day(1)), mkIssue("FE-9", "To Do", day(9))}}
-	settings := notes.Settings{TicketSubject: jiraKeys, FilterGroup: "Outside"}
+	settings := notes.Settings{TicketSubject: jiraKeys}
 
 	t.Run("a filter ticket no commit carries is missing", func(t *testing.T) {
 		model := build(t, provider, settings, []commit.Commit{mkCommit("a1", "FE-1: x")}, []string{"FE-1", "FE-9"})
 
 		assertEqual(t, "missing_tickets", model.MissingTickets, []notes.Ticket{{
-			Key: "FE-9", Project: "FE", Title: "FE-9 title", Status: "To Do", CreatedAt: "2026-01-09T09:00:00Z", Commits: []string{},
+			Key: "FE-9", Project: "FE", Title: "FE-9 title", Status: "To Do", CreatedAt: "2026-01-09T09:00:00Z", MatchFilter: true,
+			Commits: []string{},
 		}})
 		assertEqual(t, "tickets_order", model.TicketsOrder, []string{"FE-1"})
 	})
@@ -368,7 +396,6 @@ func TestLinksAndGenerationTimeAreInTheModel(t *testing.T) {
 	generated := time.Date(2026, 12, 8, 10, 30, 0, 0, time.UTC)
 	settings := notes.Settings{
 		TicketSubject: jiraKeys,
-		FilterGroup:   "Outside",
 		Coordinates:   notes.Coordinates{GithubBaseURL: "https://github.com/acme/widgets", JiraBaseURL: "https://acme.atlassian.net/jira"},
 		GeneratedAt:   generated,
 	}

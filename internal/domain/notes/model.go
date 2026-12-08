@@ -75,7 +75,8 @@ type Commit struct {
 	Authors []string `json:"authors"`
 	// Groups are the groups the commit joined, in the order it joined them.
 	Groups []string `json:"groups"`
-	// Tickets are the keys of the commit's tickets that are in the notes.
+	// Tickets are the keys of every ticket the commit carries, inside the Jira
+	// filter or not; each ticket's MatchFilter tells which.
 	Tickets []string `json:"tickets"`
 	// PullRequests are the pull requests the topic refers to as "(#123)", in
 	// the order they appear.
@@ -107,6 +108,9 @@ type Ticket struct {
 	CreatedAt string `json:"created_at"` // RFC 3339, or "" when unknown
 	// URL is the ticket's Jira page, or "" when the Jira site is unknown.
 	URL string `json:"url"`
+	// MatchFilter is true when jira.filter.jql returned the ticket, or when no
+	// filter is set; false for a ticket outside the filter's result.
+	MatchFilter bool `json:"match_filter"`
 	// Commits are the hashes of the ticket's commits, oldest first.
 	Commits []string `json:"commits"`
 }

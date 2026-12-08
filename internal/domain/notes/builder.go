@@ -30,9 +30,6 @@ type Settings struct {
 	Groups []string
 	// Projects are the configured Jira projects; their order is the output order.
 	Projects []ProjectName
-	// FilterGroup is the group a commit joins when it carries a ticket outside
-	// the filter query's result.
-	FilterGroup string
 	// Coordinates are the GitHub and Jira addresses the model's links are built on.
 	Coordinates Coordinates
 	// GeneratedAt is the time written as the notes' generation time; zero
@@ -113,7 +110,7 @@ func (b *Builder) Build(ctx context.Context, commits []commit.Commit, filterKeys
 
 	model := newModel(b.settings)
 	for _, k := range kept {
-		model.addCommit(k, tickets, b.settings.Coordinates, links)
+		model.addCommit(k, tickets, inFilter, b.settings.Coordinates, links)
 	}
 
 	model.GroupsOrder = orderNames(model.Groups, b.settings.Groups)
@@ -132,8 +129,8 @@ type keptCommit struct {
 	keys   []string
 }
 
-// classify runs every commit through the filter group and the parsers, and
-// returns the commits that are not skipped, in order. They are collected before
+// classify runs every commit through the parsers, and returns the commits that
+// are not skipped, in order. They are collected before
 // any is added to the model so the GitHub index is asked once for the range.
 func (b *Builder) classify(
 	commits []commit.Commit, keysByCommit map[string][]string, tickets map[string]issue.Issue, inFilter map[string]bool,
@@ -143,29 +140,21 @@ func (b *Builder) classify(
 	for _, c := range commits {
 		keys := keysByCommit[c.CanonicalHash]
 
-		var groups []string
-		if b.outsideFilter(keys, inFilter) {
-			// Joined before the parsers run, so a parser's break cannot hide it.
-			groups = append(groups, b.settings.FilterGroup)
-		}
-
 		result := parser.Classify(b.settings.Rules, parser.Input{
 			Subject:        c.Topic,
 			Body:           c.Message,
 			TicketStatuses: statuses(keys, tickets),
 			AlreadyShipped: c.IsAlreadyShipped,
+			TicketFilterMismatch: slices.ContainsFunc(keys, func(key string) bool {
+				return !matchesFilter(key, inFilter)
+			}),
 		})
 		if result.Skipped {
 			continue
 		}
 
-		for _, group := range result.Groups {
-			if !slices.Contains(groups, group) {
-				groups = append(groups, group)
-			}
-		}
-
-		kept = append(kept, keptCommit{commit: c, groups: groups, keys: keptKeys(keys, inFilter)})
+		// keys is non-nil so a commit with no tickets writes "tickets": [].
+		kept = append(kept, keptCommit{commit: c, groups: result.Groups, keys: append([]string{}, keys...)})
 	}
 
 	return kept
@@ -279,34 +268,10 @@ func (b *Builder) warnNoIssuesFound(keys []string) {
 	b.reporter.Warn(fmt.Sprintf("   Expected to find %d issues: %s", len(keys), strings.Join(keys, ", ")))
 }
 
-// outsideFilter reports whether a filter is set and the commit carries at least
-// one ticket the filter query did not return.
-func (b *Builder) outsideFilter(keys []string, inFilter map[string]bool) bool {
-	if inFilter == nil {
-		return false
-	}
-
-	for _, key := range keys {
-		if !inFilter[key] {
-			return true
-		}
-	}
-
-	return false
-}
-
-// keptKeys drops the keys outside the filter, so a commit never refers to a
-// ticket the model does not hold. With no filter, every key is kept.
-func keptKeys(keys []string, inFilter map[string]bool) []string {
-	kept := []string{}
-
-	for _, key := range keys {
-		if inFilter == nil || inFilter[key] {
-			kept = append(kept, key)
-		}
-	}
-
-	return kept
+// matchesFilter reports whether the ticket key is in the filter query's
+// result. With no filter (a nil set) every ticket matches.
+func matchesFilter(key string, inFilter map[string]bool) bool {
+	return inFilter == nil || inFilter[key]
 }
 
 // statuses returns the known statuses of the given tickets, for the parsers'
@@ -349,7 +314,9 @@ func newModel(settings Settings) ReleaseNotes {
 }
 
 // addCommit records one kept commit in the commits, groups and tickets.
-func (m *ReleaseNotes) addCommit(kept keptCommit, tickets map[string]issue.Issue, coords Coordinates, links linker) {
+func (m *ReleaseNotes) addCommit(
+	kept keptCommit, tickets map[string]issue.Issue, inFilter map[string]bool, coords Coordinates, links linker,
+) {
 	c, groups, keys := kept.commit, kept.groups, kept.keys
 	hash := c.CanonicalHash
 
@@ -388,6 +355,7 @@ func (m *ReleaseNotes) addCommit(kept keptCommit, tickets map[string]issue.Issue
 		ticket, ok := m.Tickets[key]
 		if !ok {
 			ticket = newTicket(key, tickets, coords)
+			ticket.MatchFilter = matchesFilter(key, inFilter)
 		}
 
 		ticket.Commits = append(ticket.Commits, hash)
@@ -539,7 +507,9 @@ func missingTickets(
 
 	for _, key := range filterKeys {
 		if !rangeKeys[key] && !slices.ContainsFunc(missing, func(t Ticket) bool { return t.Key == key }) {
-			missing = append(missing, newTicket(key, tickets, coords))
+			ticket := newTicket(key, tickets, coords)
+			ticket.MatchFilter = true // the filter returned it
+			missing = append(missing, ticket)
 		}
 	}
 
