@@ -258,7 +258,8 @@ When a release carrying a `Done` ticket reaches `main` (the confirmed `develop` 
 
 - **All development happens on `develop`.** Branch every feature branch from `develop`.
 - **Every PR from a feature branch targets `develop`** (`gh pr create --draft --base develop`), never `main`.
-- **Merge methods are fixed per branch** by repository rulesets: a PR into `develop` is rebase-merged, keeping each commit; the `develop` → `main` release PR is merged with a merge commit, so `develop` stays an ancestor of `main`. Both branches change only through a PR, with no direct pushes.
+- **`develop` takes direct pushes or PRs.** No PR is required, but a ruleset blocks force-pushes and deleting the branch. A PR into `develop` is rebase-merged, keeping each commit; nothing enforces this, so choose rebase when merging.
+- **`main` changes only through the `develop` → `main` release PR,** merged with a merge commit so `develop` stays an ancestor of `main`. A ruleset enforces this: no direct pushes, no force-pushes, no deletion.
 - **`develop` is the default branch,** so a `Closes #N` line closes its ticket when the PR lands on `develop`.
 - **`develop` triggers no build.** No workflow runs on it, so merging into it publishes nothing.
 - **Merging `develop` into `main` is a release.** It runs `.github/workflows/release.yml`, which tags and publishes. Do it only after the author explicitly confirms that merge, in the same conversation. Never merge, push to or open a PR into `main` on your own initiative.
