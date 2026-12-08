@@ -24,6 +24,9 @@ const (
 	codeRed    = "\033[31m"
 	codeYellow = "\033[33m"
 	codeDim    = "\033[2m"
+	// clearLine moves the cursor to the start of the line and erases it, so
+	// the next text replaces an in-progress status line.
+	clearLine = "\r\033[K"
 )
 
 // Console writes status messages. Create one with New and pass it to the
@@ -32,6 +35,9 @@ const (
 type Console struct {
 	out     io.Writer
 	colored bool
+	// statusShown is true while an in-progress status line is on screen,
+	// waiting to be replaced by the next message.
+	statusShown bool
 }
 
 // New builds a Console that writes to out. Colors are enabled only when out is
@@ -49,11 +55,17 @@ func (c *Console) Header() {
 	c.line(codeDim, strings.Repeat("━", separatorWidth))
 }
 
-// Status prints a "work in progress" line (for example "Validating commit...").
-// We keep it simple and print a single line rather than an animated spinner,
-// because the real output is the generated Markdown file.
+// Status shows a "work in progress" line (for example "Validating commit...")
+// on an interactive terminal, without a newline, so the next message replaces
+// it: once an action is done, only its result stays in the log. Redirected or
+// piped output gets no status lines at all, for the same reason.
 func (c *Console) Status(message string) {
-	c.line(codeCyan, "⏳ "+message)
+	if !c.colored {
+		return
+	}
+
+	fmt.Fprintf(c.out, "%s%s⏳ %s%s", clearLine, codeCyan, message, codeReset)
+	c.statusShown = true
 }
 
 // Success prints a green line, used for "✓ ..." confirmations.
@@ -78,12 +90,23 @@ func (c *Console) Dim(message string) {
 
 // Plain prints a line with no color at all.
 func (c *Console) Plain(message string) {
+	c.clearStatus()
 	fmt.Fprintln(c.out, message)
 }
 
+// clearStatus erases an in-progress status line still on screen.
+func (c *Console) clearStatus() {
+	if c.statusShown {
+		fmt.Fprint(c.out, clearLine)
+		c.statusShown = false
+	}
+}
+
 // line writes message wrapped in the given color code (or plain when colors are
-// disabled) followed by a newline.
+// disabled) followed by a newline, replacing any in-progress status line.
 func (c *Console) line(color, message string) {
+	c.clearStatus()
+
 	if c.colored {
 		fmt.Fprintf(c.out, "%s%s%s\n", color, message, codeReset)
 
