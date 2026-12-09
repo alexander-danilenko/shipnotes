@@ -14,21 +14,6 @@ import (
 	"github.com/alexander-danilenko/shipnotes/internal/domain/notes"
 )
 
-// Writer persists the rendered notes and reports the final path. The fileoutput
-// adapter implements it. It is an application port because writing the document
-// is orchestration plumbing, not domain logic.
-type Writer interface {
-	Write(content, path string) (string, error)
-}
-
-// IssueSearcher resolves a JQL query into the keys of the issues it matches,
-// used only when the config sets jira.filter.jql. The Jira client implements it. Keeping
-// it behind a port lets the use case turn the query into the release issue list
-// without the application layer depending on the Jira adapter.
-type IssueSearcher interface {
-	SearchByJQL(ctx context.Context, jql string) ([]string, error)
-}
-
 // Service runs the shipnotes use case. Build one with New.
 type Service struct {
 	repo     commit.Repository
@@ -58,25 +43,6 @@ func New(
 		searcher: searcher,
 		repoDir:  repoDir,
 	}
-}
-
-// Input is everything the use case needs from the caller.
-type Input struct {
-	CommitHash string
-	// OutputPath is the file to write; a relative path is placed inside the
-	// repository directory. It must not be empty: the caller names the file.
-	OutputPath string
-	// JQL is the optional jira.filter.jql query that selects the release's
-	// tickets, passed as configured. When empty, or when the Service has no
-	// searcher (Jira off), no filter applies and every ticket in the commit
-	// range is kept.
-	JQL string
-}
-
-// Result reports what happened, so the caller can print a friendly summary.
-type Result struct {
-	CommitCount int
-	OutputPath  string
 }
 
 // Run executes the full flow: validate the commit, read the commits, resolve the
