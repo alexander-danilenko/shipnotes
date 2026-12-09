@@ -234,7 +234,7 @@ Then review the resulting diff before committing it — the diff *is* the record
 - A commit that changes what ships (non-test `.go` files, `go.mod`, the embedded template) bumps it in the same commit. Any other commit leaves it alone, since each bump publishes a release.
 - While `develop` holds an unreleased version, a ticket does not bump it again: the next release ships that version.
 - `feat` → minor (`0.4.2` → `0.5.0`). Every other type → patch (`0.4.0` → `0.4.1`). A breaking change (`!`) → major once past `1.0.0`.
-- A bump reaching `main` (through the confirmed `develop` → `main` merge, see [Branches](#branches)) is a release: `.github/workflows/release.yml` runs the tests, tags `v<version>`, and GoReleaser (`.goreleaser.yaml`) publishes the GitHub Release. Never tag by hand. Try the config locally with `goreleaser release --snapshot --clean`.
+- A bump reaching `master` (through the confirmed `develop` → `master` merge, see [Branches](#branches)) is a release: `.github/workflows/release.yml` runs the tests, tags `v<version>`, and GoReleaser (`.goreleaser.yaml`) publishes the GitHub Release. Never tag by hand. Try the config locally with `goreleaser release --snapshot --clean`.
 
 ## Ticket management
 
@@ -254,7 +254,7 @@ The `Status` field moves through these values, in order:
 | `In review` | Waiting for a human review. Do not babysit the PR: no `ce-babysit-pr`, no CI or review watch. |
 | `Done` | The ticket's work landed on `develop`: its PR (or PRs) merged there, or its commits pushed there. |
 
-When a release carrying a `Done` ticket reaches `main` (the confirmed `develop` → `main` merge), archive the ticket's item on the project board: `gh project item-archive <number> --owner <owner> --id <item-id>`. Archiving hides the item from the board and keeps the issue.
+When a release carrying a `Done` ticket reaches `master` (the confirmed `develop` → `master` merge), archive the ticket's item on the project board: `gh project item-archive <number> --owner <owner> --id <item-id>`. Archiving hides the item from the board and keeps the issue.
 
 ## Git conventions
 
@@ -266,9 +266,9 @@ When a release carrying a `Done` ticket reaches `main` (the confirmed `develop` 
 ### Branches
 
 - **All development happens on `develop`.** Branch every feature branch from `develop`.
-- **Every PR from a feature branch targets `develop`** (`gh pr create --draft --base develop`), never `main`.
+- **Every PR from a feature branch targets `develop`** (`gh pr create --draft --base develop`), never `master`.
 - **`develop` takes direct pushes or PRs.** No PR is required, but a ruleset blocks force-pushes and deleting the branch. A PR into `develop` is rebase-merged, keeping each commit; nothing enforces this, so choose rebase when merging.
-- **`main` changes only through the `develop` → `main` release PR,** merged with a merge commit so `develop` stays an ancestor of `main`. A ruleset enforces this: no direct pushes, no force-pushes, no deletion.
+- **`master` changes only through the `develop` → `master` release PR,** merged with a merge commit so `develop` stays an ancestor of `master`. A ruleset enforces this: no direct pushes, no force-pushes, no deletion.
 - **`develop` is the default branch,** so a `Closes #N` line closes its ticket when the PR lands on `develop`.
 - **`develop` triggers no build.** No workflow runs on it, so merging into it publishes nothing.
-- **Merging `develop` into `main` is a release.** It runs `.github/workflows/release.yml`, which tags and publishes. Do it only after the author explicitly confirms that merge, in the same conversation. Never merge, push to or open a PR into `main` on your own initiative.
+- **Merging `develop` into `master` is a release.** It runs `.github/workflows/release.yml`, which tags and publishes. Do it only after the author explicitly confirms that merge, in the same conversation. Never merge, push to or open a PR into `master` on your own initiative.

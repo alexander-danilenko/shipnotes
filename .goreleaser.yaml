@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=https://goreleaser.com/static/schema.json
 # GoReleaser configuration — https://goreleaser.com
 #
-# Invoked by .github/workflows/release.yml when a push to main bumps const
+# Invoked by .github/workflows/release.yml when a push to master bumps const
 # version in main.go. The version lives in that const, not in ldflags.
 # It cross-compiles the binary for every supported platform, packages the
 # archives and a checksums file, and publishes them as a GitHub release.

@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/alexander-danilenko/shipnotes/main/schema/shipnotes.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/alexander-danilenko/shipnotes/master/schema/shipnotes.schema.json
 
 # Template "jira_conventional": Conventional Commits that name a Jira key in
 # the subject, such as "feat(PROJ-123): add login" or "fix: PROJ-7 nil check".

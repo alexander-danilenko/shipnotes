@@ -1,11 +1,11 @@
-# Publishes a release when a push to main carries a const version in main.go
+# Publishes a release when a push to master carries a const version in main.go
 # that has no tag yet: it tags v<version> and runs GoReleaser (.goreleaser.yaml).
 # main.go is the one source of the version: nobody tags by hand.
 name: release
 
 on:
   push:
-    branches: [main]
+    branches: [master]
 
 permissions:
   contents: write # push the tag, create the release and upload the binaries

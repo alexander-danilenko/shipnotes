@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/alexander-danilenko/shipnotes/main/schema/shipnotes.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/alexander-danilenko/shipnotes/master/schema/shipnotes.schema.json
 
 # Template "conventional": release notes from Conventional Commits
 # (https://www.conventionalcommits.org), one group per commit type. Jira is off.

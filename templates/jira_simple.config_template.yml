@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/alexander-danilenko/shipnotes/main/schema/shipnotes.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/alexander-danilenko/shipnotes/master/schema/shipnotes.schema.json
 
 # Template "jira_simple": commits whose subject starts with a Jira key, such as
 # "PROJ-123 Fix the login page". Every commit lands in Changes, linked to its

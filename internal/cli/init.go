@@ -11,10 +11,10 @@ import (
 	"github.com/alexander-danilenko/shipnotes/templates"
 )
 
-// schemaOnMain is the part of a template's $schema URL that names the main
+// schemaOnMaster is the part of a template's $schema URL that names the master
 // branch; init swaps it for this release's tag, so an editor checks the
 // written config against the schema of the binary that wrote it.
-const schemaOnMain = "/shipnotes/main/schema/"
+const schemaOnMaster = "/shipnotes/master/schema/"
 
 // configFileNames are the spellings of the main config file. init refuses to
 // write when any of them exists, so it never shadows or replaces a config.
@@ -55,7 +55,7 @@ func writeStarterConfig(dir, template, version string) (string, error) {
 		return "", err
 	}
 
-	_, err = file.WriteString(strings.Replace(text, schemaOnMain, "/shipnotes/v"+version+"/schema/", 1))
+	_, err = file.WriteString(strings.Replace(text, schemaOnMaster, "/shipnotes/v"+version+"/schema/", 1))
 	if closeErr := file.Close(); err == nil {
 		err = closeErr
 	}
