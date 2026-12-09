@@ -486,17 +486,17 @@ func compareKeys(a, b string) int {
 
 // splitKey splits "FE-12" into "FE" and 12. A key with no number gives 0.
 func splitKey(key string) (string, int) {
-	dash := strings.LastIndex(key, "-")
-	if dash < 0 {
+	project, digits, found := strings.CutLast(key, "-")
+	if !found {
 		return key, 0
 	}
 
-	number, err := strconv.Atoi(key[dash+1:])
+	number, err := strconv.Atoi(digits)
 	if err != nil {
 		return key, 0
 	}
 
-	return key[:dash], number
+	return project, number
 }
 
 // toSet turns a slice into a set for fast membership checks.

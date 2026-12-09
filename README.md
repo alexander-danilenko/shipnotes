@@ -84,7 +84,7 @@ Every key, with its documentation and default, is in [`templates/example.config_
 
 Download a prebuilt binary from the [latest release](https://github.com/alexander-danilenko/shipnotes/releases/latest). There are binaries for Linux, macOS and Windows, on amd64 and arm64. Extract the archive and put `shipnotes` on your `PATH`. To verify the download, use the `checksums.txt` file of the release.
 
-With [Go](https://go.dev/dl/) 1.26 or newer, you can install it instead:
+With [Go](https://go.dev/dl/) 1.27 or newer, you can install it instead:
 
 ```bash
 go install github.com/alexander-danilenko/shipnotes@latest
