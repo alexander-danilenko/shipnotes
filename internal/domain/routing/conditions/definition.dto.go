@@ -6,19 +6,8 @@ package conditions
 
 import (
 	"regexp"
-	"slices"
 
 	"github.com/alexander-danilenko/shipnotes/internal/domain/routing"
-)
-
-// ValueKind is the type of value a condition takes in the config.
-type ValueKind int
-
-const (
-	// Regex is one regex written /pattern/flags.
-	Regex ValueKind = iota + 1
-	// Bool is true or false.
-	Bool
 )
 
 // Definition describes one condition: its config key, what value it takes,
@@ -37,30 +26,4 @@ type Definition struct {
 	Regex func(re *regexp.Regexp) routing.Condition
 	// Bool builds the condition from its bool; set when Value is Bool.
 	Bool func(want bool) routing.Condition
-}
-
-// holdsFunc turns a plain function into a routing.Condition.
-type holdsFunc func(commit routing.Commit) bool
-
-func (f holdsFunc) Holds(commit routing.Commit) bool {
-	return f(commit)
-}
-
-// anyTicket holds when the test holds for at least one of the commit's
-// tickets, so a commit without tickets never matches.
-func anyTicket(test func(ticket routing.Ticket) bool) holdsFunc {
-	return func(commit routing.Commit) bool {
-		return slices.ContainsFunc(commit.Tickets, test)
-	}
-}
-
-// anyTicketMatches holds when the regex matches one ticket field on at least
-// one ticket. An empty field (a value Jira did not return) never matches, so
-// a regex that matches empty text does not catch tickets with no data.
-func anyTicketMatches(re *regexp.Regexp, field func(ticket routing.Ticket) string) holdsFunc {
-	return anyTicket(func(ticket routing.Ticket) bool {
-		text := field(ticket)
-
-		return text != "" && re.MatchString(text)
-	})
 }
