@@ -356,3 +356,20 @@ func TestPrintNotices(t *testing.T) {
 		t.Errorf("printed %q, want %q", out.String(), want)
 	}
 }
+
+// The JSON $schema names the release tag, or master for a dev build, which has none.
+func TestOutputSchemaURL(t *testing.T) {
+	t.Parallel()
+
+	const base = "https://raw.githubusercontent.com/alexander-danilenko/shipnotes/"
+
+	tests := map[string]string{
+		"1.2.0": base + "v1.2.0/schema/shipnotes-output.schema.json",
+		"dev":   base + "master/schema/shipnotes-output.schema.json",
+	}
+	for version, want := range tests {
+		if got := outputSchemaURL(version); got != want {
+			t.Errorf("outputSchemaURL(%q) = %q, want %q", version, got, want)
+		}
+	}
+}

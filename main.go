@@ -21,16 +21,32 @@ package main
 
 import (
 	"os"
+	"runtime/debug"
+	"strings"
 
 	"github.com/alexander-danilenko/shipnotes/internal/cli"
 )
 
-// version is the semantic version (semver.org) reported by `shipnotes --version`.
-// It is the one source of the release version: when a push to main changes it,
-// .github/workflows/release.yml tags v<version> and GoReleaser publishes the
-// release (see "Releases" in CLAUDE.md).
-const version = "1.0.0"
-
 func main() {
-	os.Exit(cli.Run(os.Args[1:], version))
+	var mainVersion string
+	if build, ok := debug.ReadBuildInfo(); ok {
+		mainVersion = build.Main.Version
+	}
+
+	os.Exit(cli.Run(os.Args[1:], releaseVersion(mainVersion)))
+}
+
+// releaseVersion turns the module version Go embeds in the binary into the
+// version `shipnotes --version` reports. The release tag is the one source of
+// the version: a build of a `v1.2.0` tag (GoReleaser, or `go install ...@v1.2.0`)
+// embeds "v1.2.0" and reports "1.2.0". Every other build reports "dev": an
+// untagged commit embeds a pseudo-version, uncommitted changes add "+dirty",
+// and a build without git embeds "(devel)".
+func releaseVersion(mainVersion string) string {
+	version, tagged := strings.CutPrefix(mainVersion, "v")
+	if !tagged || strings.ContainsAny(version, "-+") {
+		return cli.DevVersion
+	}
+
+	return version
 }

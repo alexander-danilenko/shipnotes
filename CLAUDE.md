@@ -197,13 +197,12 @@ Then review the resulting diff before committing it — the diff *is* the record
 
 ## Releases
 
-`const version` in `main.go` holds the [semver](https://semver.org) version that `shipnotes --version` reports. It is the one source of the release version.
+A pushed `v*` tag is a release, and the tag is the one source of the [semver](https://semver.org) version. Go embeds it in the binary at build time, so `shipnotes --version` reports `1.2.0` for a build of `v1.2.0` and `dev` for any untagged build; no file in the repository holds a version.
 
-- A commit that changes what ships (non-test `.go` files, `go.mod`, the embedded template) bumps it in the same commit. Any other commit leaves it alone, since each bump publishes a release.
-- While `develop` holds an unreleased version, a ticket does not bump it again: the next release ships that version.
-- `feat` → minor (`0.4.2` → `0.5.0`). Every other type → patch (`0.4.0` → `0.4.1`). A breaking change (`!`) → major once past `1.0.0`.
-- A bump reaching `master` (through the confirmed `develop` → `master` merge, see [Branches](#branches)) is a release: `.github/workflows/release.yml` runs the tests, tags `v<version>`, and GoReleaser (`.goreleaser.yaml`) publishes the GitHub Release. Never tag by hand. Try the config locally with `goreleaser release --snapshot --clean`.
-- The release body is written by shipnotes itself: before tagging, `release.yml` runs `go run .` at the released commit with the committed `.shipnotes.yml`, from the previous `v*` tag, and passes the Markdown to GoReleaser with `--release-notes`. Every commit subject is therefore release copy. A commit under "Ungrouped" on a release page means `.shipnotes.yml` needs a group and a routing rule for its type, and a shipnotes failure stops the release before any tag exists.
+- The author releases by tagging a commit on `master` by hand: `git tag v1.2.0 && git push origin v1.2.0`. Agents never create or push a `v*` tag. Commits and merges bump nothing.
+- Choose the next version from the commits since the last tag: any `feat` → minor (`0.4.2` → `0.5.0`), otherwise patch (`0.4.0` → `0.4.1`), a breaking change (`!`) → major. A `v2` or later tag also needs the module path in `go.mod` to end in `/v2`, as Go requires; without it the build reports `dev`.
+- The tag runs `.github/workflows/release.yml`: it runs the tests, then GoReleaser (`.goreleaser.yaml`) publishes the GitHub Release for that tag. Try the config locally with `goreleaser release --snapshot --clean`.
+- The release body is written by shipnotes itself: `release.yml` runs `go run .` at the tagged commit with the committed `.shipnotes.yml`, from the previous `v*` tag, and passes the Markdown to GoReleaser with `--release-notes`. Every commit subject is therefore release copy. A commit under "Ungrouped" on a release page means `.shipnotes.yml` needs a group and a routing rule for its type, and a shipnotes failure stops the release before anything is published (the tag stays; delete and re-push it after the fix).
 
 ## Ticket management
 
@@ -221,23 +220,22 @@ The `Status` field moves through these values, in order:
 | `Ready` | Ready to start: usually a full, detailed implementation plan with every tradeoff resolved and every decision made. |
 | `In progress` | Implementation has started: `/ce-work`, `/lfg`, or any other work that changes the code. Move the ticket here when it starts. |
 | `In review` | Waiting for a human review. Do not babysit the PR: no `ce-babysit-pr`, no CI or review watch. |
-| `Done` | The ticket's work landed on `develop`: its PR (or PRs) merged there, or its commits pushed there. |
+| `Done` | The ticket's work landed on `master`: its PR (or PRs) merged there. |
 
-When a release carrying a `Done` ticket reaches `master` (the confirmed `develop` → `master` merge), archive the ticket's item on the project board: `gh project item-archive <number> --owner <owner> --id <item-id>`. Archiving hides the item from the board and keeps the issue.
+Once a `Done` ticket's work is released (its PR merged into `master`), archive the ticket's item on the project board: `gh project item-archive <number> --owner <owner> --id <item-id>`. Archiving hides the item from the board and keeps the issue.
 
 ## Git conventions
 
 - **Conventional Commits.** Write every commit message as `type(scope): description`. Scope the type with the package or area touched when it helps, e.g. `feat(gitlog): …`, `fix(config): …`, `feat(cli): …`.
-- **Commit and push only when asked.** Agents commit only when explicitly asked, and never push without being asked. Never force-push.
+- **Commit and push only when asked.** Agents commit only when explicitly asked, and never push without being asked. A `/afg` run counts as asking, within its saved settings. Never force-push.
 - **Name the files.** Stage and commit files by name; never `git add -A` or `git add .`.
 - **No AI or tool attribution** in commits, PR descriptions or issues: no `Co-Authored-By` lines for a model, no badges, no "Generated with" footers.
 
 ### Branches
 
-- **All development happens on `develop`.** Branch every feature branch from `develop`.
-- **Every PR from a feature branch targets `develop`** (`gh pr create --draft --base develop`), never `master`.
-- **`develop` takes direct pushes or PRs.** No PR is required, but a ruleset blocks force-pushes and deleting the branch. A PR into `develop` is rebase-merged, keeping each commit; nothing enforces this, so choose rebase when merging.
-- **`master` changes only through the `develop` → `master` release PR,** merged with a merge commit so `develop` stays an ancestor of `master`. A ruleset enforces this: no direct pushes, no force-pushes, no deletion.
-- **`master` is the default branch,** so a `Closes #N` line closes its ticket only when the release reaches `master`, not when the PR lands on `develop`.
-- **`develop` publishes nothing.** A push to `develop` or `master`, and every PR, runs `.github/workflows/ci.yml` (`golangci-lint` and `go test ./...` as parallel jobs, the tests' coverage uploaded to Codecov); only `release.yml`, on `master`, publishes.
-- **Merging `develop` into `master` is a release.** It runs `.github/workflows/release.yml`, which tags and publishes. Do it only after the author explicitly confirms that merge, in the same conversation. Never merge, push to or open a PR into `master` on your own initiative.
+- **`master` is the only long-lived branch and the default branch.** All work happens on a feature branch cut from `master`.
+- **`master` changes only through a PR.** A ruleset enforces this: no direct pushes, no force-pushes, no deletion.
+- **Every feature branch opens a PR into `master`** (`gh pr create --draft --base master`). A PR is rebase-merged, keeping each commit, because every commit subject is release copy; nothing enforces this, so choose rebase when merging.
+- **A `Closes #N` line in the PR closes its ticket** when the PR merges into `master`.
+- **Every push to `master` and every PR runs `.github/workflows/ci.yml`** (`golangci-lint` and `go test ./...` as parallel jobs, the tests' coverage uploaded to Codecov).
+- **Merging a PR publishes nothing**; only a pushed `v*` tag releases (see [Releases](#releases)). A `/afg` run may rebase-merge a PR through its own script and within its saved settings; no other agent merges into `master`.

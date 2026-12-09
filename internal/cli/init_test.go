@@ -220,3 +220,17 @@ func TestRoutingRuleFromYAML(t *testing.T) {
 		}
 	}
 }
+
+// A dev build has no release tag to pin, so init keeps the $schema on master.
+func TestInitKeepsMasterSchemaForDevBuilds(t *testing.T) {
+	t.Parallel()
+
+	path, err := writeStarterConfig(t.TempDir(), "conventional", "dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if text, _ := os.ReadFile(path); !strings.Contains(string(text), "/shipnotes/master/schema/shipnotes.schema.json") {
+		t.Errorf("the $schema line does not name master:\n%s", text)
+	}
+}

@@ -55,7 +55,7 @@ func writeStarterConfig(dir, template, version string) (string, error) {
 		return "", err
 	}
 
-	_, err = file.WriteString(strings.Replace(text, schemaOnMaster, "/shipnotes/v"+version+"/schema/", 1))
+	_, err = file.WriteString(strings.Replace(text, schemaOnMaster, "/shipnotes/"+schemaRef(version)+"/schema/", 1))
 	if closeErr := file.Close(); err == nil {
 		err = closeErr
 	}

@@ -1,11 +1,11 @@
-# Checks every push to develop or master and every pull request: the linter and
+# Checks every push to master and every pull request: the linter and
 # the tests run as two parallel jobs, and the tests' coverage goes to Codecov.
 # It publishes nothing; release.yml does that.
 name: CI
 
 on:
   push:
-    branches: [develop, master]
+    branches: [master]
   pull_request:
 
 permissions:

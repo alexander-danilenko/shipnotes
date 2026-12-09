@@ -132,8 +132,22 @@ func loadConfig(console *terminal.Console, opts options, repoDir string) (config
 // outputSchemaURL is the JSON Schema of the JSON output, pinned to the tag of
 // the shipnotes version that writes it.
 func outputSchemaURL(version string) string {
-	return "https://raw.githubusercontent.com/alexander-danilenko/shipnotes/v" + version +
+	return "https://raw.githubusercontent.com/alexander-danilenko/shipnotes/" + schemaRef(version) +
 		"/schema/shipnotes-output.schema.json"
+}
+
+// DevVersion is the version of a build that is not a release tag: --version
+// reports it, and the schema URLs point at master instead of a tag.
+const DevVersion = "dev"
+
+// schemaRef is the git ref a schema URL points at: the release tag of the
+// version, or master for a dev build, which has no tag.
+func schemaRef(version string) string {
+	if version == DevVersion {
+		return "master"
+	}
+
+	return "v" + version
 }
 
 // printNotices shows the resolver's notices in order: a warning with a warning
