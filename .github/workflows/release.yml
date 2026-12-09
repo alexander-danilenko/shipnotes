@@ -1,20 +1,21 @@
-# Publishes a release when a push to master carries a const version in main.go
-# that has no tag yet: it tags v<version> and runs GoReleaser (.goreleaser.yaml).
-# main.go is the one source of the version: nobody tags by hand.
-# The release notes are written by shipnotes itself, built from the commit being
-# released and configured by .shipnotes.yml; if it fails, nothing is tagged.
+# Publishes a release when a v* tag is pushed: the author tags a commit on
+# master by hand (git tag v1.2.0 && git push origin v1.2.0), and this workflow
+# runs GoReleaser (.goreleaser.yaml) on that tag. The tag is the one source of
+# the version: Go embeds it in the binary, and `shipnotes --version` reports it.
+# The release notes are written by shipnotes itself, built from the tagged
+# commit and configured by .shipnotes.yml; if it fails, nothing is published.
 name: release
 
 on:
   push:
-    branches: [master]
+    tags: ["v*"]
 
 permissions:
-  contents: write # push the tag, create the release and upload the binaries
+  contents: write # create the release and upload the binaries
 
 jobs:
   release:
-    name: Tag and publish release
+    name: Publish release
     runs-on: ubuntu-latest
     steps:
       - name: Check out the repository
@@ -22,51 +23,24 @@ jobs:
         with:
           fetch-depth: 0 # shipnotes reads the full history and the tags
 
-      - name: Read the version and check it is not released yet
-        id: tag
-        run: |
-          version=$(sed -n 's/^const version = "\(.*\)"$/\1/p' main.go)
-          if [ -z "$version" ]; then
-            echo "no const version in main.go" >&2
-            exit 1
-          fi
-          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
-            echo "v$version is already released"
-            exit 0
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "new=true" >> "$GITHUB_OUTPUT"
-
-      - if: steps.tag.outputs.new == 'true'
-        name: Set up Go
+      - name: Set up Go
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
 
-      # Never tag a commit whose tests fail.
-      - if: steps.tag.outputs.new == 'true'
-        name: Run the tests
+      # Never publish a commit whose tests fail.
+      - name: Run the tests
         run: go test ./...
 
-      # Runs before the tag exists: the range starts at the previous v* tag, and a
-      # shipnotes failure stops the job before anything is published. The notes go
-      # to the runner's temp folder because GoReleaser refuses a dirty work tree.
-      - if: steps.tag.outputs.new == 'true'
-        name: Write the release notes
+      # The range starts at the v* tag before the pushed one: describing the
+      # tag's parent skips the pushed tag itself. The notes go to the runner's
+      # temp folder because GoReleaser refuses a dirty work tree.
+      - name: Write the release notes
         run: |
-          previous_tag=$(git describe --tags --abbrev=0 --match 'v*' HEAD)
+          previous_tag=$(git describe --tags --abbrev=0 --match 'v*' "$GITHUB_REF_NAME^")
           go run . "$previous_tag" -o "$RUNNER_TEMP/release-notes.md"
 
-      - if: steps.tag.outputs.new == 'true'
-        name: Tag the version
-        env:
-          VERSION: ${{ steps.tag.outputs.version }}
-        run: |
-          git tag "v$VERSION"
-          git push origin "v$VERSION"
-
-      - if: steps.tag.outputs.new == 'true'
-        name: Run GoReleaser
+      - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@v7
         with:
           version: "~> v2"
