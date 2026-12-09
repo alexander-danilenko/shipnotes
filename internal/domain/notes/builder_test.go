@@ -291,6 +291,16 @@ func TestMissingTickets(t *testing.T) {
 		assertEqual(t, "groups.Frontend.tickets_order", model.Groups["Frontend"].TicketsOrder, []string{"FE-1"})
 	})
 
+	t.Run("a project whose only ticket is missing still gets its title", func(t *testing.T) {
+		backend := mkIssue("BE-2", "To Do", day(2))
+		backend.ProjectName = "Backend"
+		withBackend := &fakeProvider{issues: []issue.Issue{mkIssue("FE-1", "Done", day(1)), backend}}
+
+		model := build(t, withBackend, settings, []commit.Commit{mkCommit("a1", "FE-1: x")}, []string{"FE-1", "BE-2"})
+
+		assertEqual(t, "projects.BE.title", model.Projects["BE"].Title, "Backend")
+	})
+
 	t.Run("no filter: empty, not null", func(t *testing.T) {
 		model := build(t, provider, settings, []commit.Commit{mkCommit("a1", "FE-1: x")}, nil)
 

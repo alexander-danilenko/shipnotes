@@ -252,6 +252,22 @@ preprocessors: [jira_markdown_links]
 	}
 }
 
+// A ticket condition with Jira off passes gates 1 and 2, since an override
+// could still turn Jira on, and is reported only at gate 3.
+func TestGates_TicketConditionWithJiraOffWaitsForGate3(t *testing.T) {
+	files := mustLoad(t, map[string]string{
+		".shipnotes.yml":       "routing:\n  - ticket_status_label: /^done/i\n    actions: [{add_group: Done}]\n",
+		".shipnotes.local.yml": "jira:\n  enabled: false\n",
+	})
+
+	_, err := Finalize(files, nil)
+
+	problems := gateError(t, err, GateOverrides).Problems
+	if len(problems) != 1 || problems[0].Path != "routing[0].ticket_status_label" {
+		t.Errorf("problems = %+v, want one on routing[0].ticket_status_label", problems)
+	}
+}
+
 func TestGate1_RegexProblems(t *testing.T) {
 	tests := map[string]struct {
 		literal  string
