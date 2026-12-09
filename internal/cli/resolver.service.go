@@ -9,33 +9,6 @@ import (
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/git"
 )
 
-// noticeSeverity says how a notice is printed: a note is dimmed, a warning is
-// highlighted with a warning sign.
-type noticeSeverity int
-
-const (
-	noticeNote noticeSeverity = iota
-	noticeWarning
-)
-
-// notice is one message the resolver wants shown to the user. The text holds
-// no emoji: the printer adds the warning sign to warnings.
-type notice struct {
-	severity noticeSeverity
-	text     string
-}
-
-// repositoryContext is what the resolver settled on: the GitHub base URL used
-// for links (empty when there is none), the ref that holds already-released
-// work (empty when already-shipped detection is off), the commit the range
-// starts after, and the notices to print, in order.
-type repositoryContext struct {
-	githubBaseURL string
-	shippedRef    string
-	rangeStart    string
-	notices       []notice
-}
-
 // resolver decides the repository context from the config, asking git only
 // when the config leaves a value open. The three lookups are fields, not
 // direct calls, so a test can replace them with fakes and run no git process.
@@ -226,12 +199,4 @@ func (r resolver) rangeStart(
 	result.note("Starting after the last release tag, " + tag + ".")
 
 	return hash, nil
-}
-
-func (c *repositoryContext) warn(text string) {
-	c.notices = append(c.notices, notice{severity: noticeWarning, text: text})
-}
-
-func (c *repositoryContext) note(text string) {
-	c.notices = append(c.notices, notice{severity: noticeNote, text: text})
 }

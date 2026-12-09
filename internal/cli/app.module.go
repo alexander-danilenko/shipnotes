@@ -1,0 +1,124 @@
+package cli
+
+import (
+	"context"
+	"slices"
+	"time"
+
+	"github.com/alexander-danilenko/shipnotes/internal/application"
+	"github.com/alexander-danilenko/shipnotes/internal/domain/issue"
+	"github.com/alexander-danilenko/shipnotes/internal/domain/notes"
+	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/config"
+	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/fileoutput"
+	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/git"
+	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/jira"
+	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/jsonoutput"
+	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/markdown"
+	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/terminal"
+)
+
+// This file is the composition root, the Go counterpart of a NestJS AppModule
+// or an ASP.NET Program.cs: the one place that knows which concrete adapter
+// backs each port. newAppModule builds the use case, and each provide function
+// builds one dependency. Every service takes its dependencies through its
+// constructor (application.New, notes.NewBuilder), so no DI container is needed.
+
+// newAppModule wires the concrete infrastructure adapters into the application
+// service, and resolves the range start.
+func newAppModule(
+	ctx context.Context, console *terminal.Console, cfg config.Config, opts options, repoDir, version string,
+) (*application.Service, string, error) {
+	settings, err := builderSettings(cfg)
+	if err != nil {
+		return nil, "", err
+	}
+
+	githubLinks := slices.Contains(cfg.Preprocessors, config.PreprocessorGithubLinks)
+
+	repository, err := newResolver(repoDir).resolve(ctx, cfg.Github, cfg.Git, opts.ref, githubLinks)
+
+	// Print before checking the error, so a warning that came before a fatal
+	// error is still shown.
+	printNotices(console, repository.notices)
+
+	if err != nil {
+		return nil, "", err
+	}
+
+	coords := notes.Coordinates{GithubBaseURL: repository.githubBaseURL}
+	if cfg.Jira.Enabled {
+		coords.JiraBaseURL = cfg.Jira.BaseURL
+	}
+
+	provider, searcher := provideIssueClient(cfg, console)
+
+	settings.Coordinates = coords
+	settings.GeneratedAt = time.Now()
+
+	renderer, err := provideRenderer(cfg, opts.format, version)
+	if err != nil {
+		return nil, "", err
+	}
+
+	githubIndex := provideGithubIndex(ctx, githubLinks, repoDir, repository.githubBaseURL)
+
+	service := application.New(
+		git.New(repoDir, console, repository.shippedRef),
+		notes.NewBuilder(provider, githubIndex, console, settings),
+		renderer,
+		fileoutput.New(),
+		searcher,
+		repoDir,
+	)
+
+	return service, repository.rangeStart, nil
+}
+
+// provideIssueClient returns the Jira client as both the issue provider and
+// the issue searcher, or two untyped nils when Jira is off, so a Jira-off run
+// never makes a network request (KTD7). The nils must stay untyped: a nil
+// *jira.Client stored in an interface would not compare equal to nil.
+//
+//nolint:ireturn // reason: the caller needs the two ports, and an untyped nil for each when Jira is off.
+func provideIssueClient(cfg config.Config, console *terminal.Console) (issue.Provider, application.IssueSearcher) {
+	if !cfg.Jira.Enabled {
+		return nil, nil
+	}
+
+	client := jira.New(cfg.Jira.BaseURL, cfg.Jira.Email, cfg.Jira.Token, console)
+
+	return client, client
+}
+
+// provideRenderer returns the renderer --format picks: the JSON renderer, or the
+// Markdown renderer that runs markdown.template on the JSON output.
+//
+//nolint:ireturn // reason: the caller needs the notes.Renderer port, not one of its two adapters.
+func provideRenderer(cfg config.Config, format, version string) (notes.Renderer, error) {
+	jsonRenderer := jsonoutput.New(outputSchemaURL(version))
+	if format != formatMarkdown {
+		return jsonRenderer, nil
+	}
+
+	// The config passed gate 3, so its template parses; an error here means
+	// the built-in template is broken.
+	markdownRenderer, err := markdown.New(cfg.Markdown.Template, jsonRenderer)
+	if err != nil {
+		return nil, err
+	}
+
+	return markdownRenderer, nil
+}
+
+// provideGithubIndex returns the GitHub index the builder asks which pull requests
+// and commits exist, or untyped nil when the github_markdown_links
+// preprocessor is off, so a run without it asks the remote nothing more.
+//
+//nolint:ireturn // reason: an untyped nil is needed; a nil *git.GithubIndex in the interface would not equal nil.
+func provideGithubIndex(ctx context.Context, githubLinks bool, repoDir, baseURL string) notes.GithubIndex {
+	if !githubLinks {
+		return nil
+	}
+
+	return git.NewGithubIndex(repoDir, git.MatchingRemote(ctx, repoDir, baseURL), baseURL)
+}
