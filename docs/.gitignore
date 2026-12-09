@@ -2,3 +2,5 @@
 /plans/
 /claude-plans/
 /brainstorms/
+# factory-local run ledgers: per-run scratch, read before opening PRs.
+/factory-runs/
