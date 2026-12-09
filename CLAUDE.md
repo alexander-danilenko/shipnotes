@@ -16,6 +16,10 @@ It is a single static binary that runs anywhere Go is installed, with no virtual
 
 `ARCHITECTURE.md` §12 maps each change to the exact section to edit. Keep edits surgical. Cosmetic edits (local renames, typos, intra-package refactors) need none.
 
+- **Record every architecture decision (ADR) in `ARCHITECTURE.md` §9.** A decision made in a ticket, plan, review or conversation that shapes structure, a contract or a trade-off gets a row there in the same change: the decision and its rationale, including the options rejected. A ticket comment or a plan is not the record; §9 is.
+- **Every diagram in `ARCHITECTURE.md` is Mermaid** (a ` ```mermaid ` fence, which GitHub renders). Never add a text or ASCII-art diagram there; replace one you find.
+- **Keep the sequence diagram in `ARCHITECTURE.md` §6 current.** It shows the layers, the key components and the actions of one run at a glance. When a change adds, removes or renames a component on it, or changes a step, its order or which component performs it, update the diagram in the same change. Keep it high level: one participant per component, one arrow per action, no internal helpers.
+
 ## Keep the JSON schemas and the code in sync (mandatory)
 
 The two JSON Schemas are contracts, and each has a Go twin. **A change to either side updates the other in the same change**, never as a follow-up:
@@ -212,7 +216,7 @@ Then review the resulting diff before committing it — the diff *is* the record
   npx markdownlint-cli2         # check only, no changes
   ```
 
-  The config disables the line-length rule (`MD013`, to allow long single-line paragraphs) and table-padding rule (`MD060`), and skips generated/locked files (`.remember/`, `testdata/`). ASCII diagrams use ` ```text ` fences.
+  The config disables the line-length rule (`MD013`, to allow long single-line paragraphs) and table-padding rule (`MD060`), and skips generated/locked files (`.remember/`, `testdata/`). ASCII diagrams outside `ARCHITECTURE.md` use ` ```text ` fences; `ARCHITECTURE.md` uses Mermaid only.
 
 ## Go concepts for non-Go readers
 

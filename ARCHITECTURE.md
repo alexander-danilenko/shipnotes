@@ -31,15 +31,12 @@ Format: **arc42 (light)** — a trimmed subset of the [arc42](https://arc42.org)
 
 ## 3. Context and scope
 
-```text
-            ┌──────────────────────────────────────────────┐
-   user  ─▶ │                  shipnotes                    │ ─▶ SHIPNOTES.md
- (CLI args, │ (single binary; reads git, calls Jira REST    │    or SHIPNOTES.json
-  config)   │  when jira.enabled)                           │
-            └───────────────┬───────────────────┬──────────┘
-                            │                   │
-                      `git` command        Jira REST API
-                     (local subprocess)     (network, read-only)
+```mermaid
+flowchart LR
+    User(["User<br/>CLI args, config"]) --> Shipnotes["shipnotes<br/>single binary"]
+    Shipnotes --> Output[/"SHIPNOTES.md<br/>or SHIPNOTES.json"/]
+    Shipnotes -->|local subprocess| Git[("git command")]
+    Shipnotes -.->|"HTTPS, read-only,<br/>when jira.enabled"| Jira[("Jira REST API")]
 ```
 
 **External interfaces:**
@@ -62,10 +59,11 @@ Format: **arc42 (light)** — a trimmed subset of the [arc42](https://arc42.org)
 
 ### Level 1 — layers
 
-```text
-cli  ──▶  application  ──▶  domain  ◀──  infrastructure
-(driving adapter +         (entities + ports;     (adapters that
- composition root)          no I/O)                 implement the ports)
+```mermaid
+flowchart LR
+    CLI["cli<br/>driving adapter +<br/>composition root"] --> App["application"]
+    App --> Domain["domain<br/>entities + ports, no I/O"]
+    Infra["infrastructure<br/>adapters that implement the ports"] --> Domain
 ```
 
 | Layer | Package(s) | Responsibility | May import |
@@ -113,10 +111,70 @@ cli  ──▶  application  ──▶  domain  ◀──  infrastructure
 
 The end-to-end flow (start reading at `internal/application/app.go`, `Run`):
 
-```text
-args ─▶ load + validate config (3 gates) ─▶ resolve range start ─▶ git log
-     ─▶ [Jira: JQL filter search, load tickets] ─▶ run routing rules ─▶ preprocessors
-     ─▶ build model ─▶ render Markdown or JSON ─▶ write file
+```mermaid
+flowchart LR
+    A[args] --> B["load + validate config<br/>(3 gates)"] --> C[resolve range start] --> D[git log]
+    D --> E["Jira, when enabled:<br/>JQL filter search, load tickets"] --> F[run routing rules] --> G[preprocessors]
+    G --> H[build model] --> I[render Markdown or JSON] --> J[write file]
+```
+
+The same run by layer and component. Keep this diagram current (see `CLAUDE.md`, "Keep ARCHITECTURE.md in sync"): one participant per component, one arrow per action.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User
+    box cli
+        participant CLI as cli.Run<br/>(composition root)
+        participant Resolver as cli resolver
+    end
+    box application
+        participant Service as application.Service
+    end
+    box domain
+        participant Builder as notes.Builder
+        participant Routing as routing.Classify
+    end
+    box infrastructure
+        participant Config as config
+        participant Git as git
+        participant Jira as jira
+        participant Renderer as markdown / jsonoutput
+        participant Writer as fileoutput
+    end
+
+    User->>CLI: shipnotes [ref] [--key=value] [flags]
+    CLI->>Config: LoadFiles (gates 1–2), LoadEnvFiles, Finalize (gate 3)
+    Config-->>CLI: Config with built routing conditions
+    CLI->>Resolver: GitHub base URL, shipped ref, range start
+    Resolver->>Git: infer remote, origin/HEAD, newest reachable tag
+    Resolver-->>CLI: values + notices
+    CLI->>Service: Run (adapters wired, Jira and GitHub index only when enabled)
+    Service->>Git: Validate, Log (range, shipped-ref trailers, patch ids)
+    Git-->>Service: commits, already-shipped flags
+    opt jira.filter.jql set
+        Service->>Jira: SearchByJQL
+        Jira-->>Service: filter ticket keys
+    end
+    Service->>Builder: Build(commits, filter keys)
+    opt commits or filter name tickets
+        Builder->>Jira: LoadByKeys
+        Jira-->>Builder: issues
+    end
+    loop each commit
+        Builder->>Routing: Classify(commit, rules)
+        Routing-->>Builder: groups or skip
+    end
+    opt github_markdown_links on
+        Builder->>Git: GithubIndex: PullRequests, Commits
+        Git-->>Builder: which exist
+    end
+    Builder-->>Service: notes.ReleaseNotes
+    Service->>Renderer: Render (JSON, or template over the JSON)
+    Renderer-->>Service: text
+    Service->>Writer: Write SHIPNOTES.md / .json
+    Service-->>CLI: result
+    CLI-->>User: commit count + output path
 ```
 
 Step by step:
@@ -201,10 +259,10 @@ This file is **not** auto-generated; it is maintained by whoever (human or AI) c
 |----------------|-------------------|
 | A package: add / remove / rename, or move responsibility between packages | §5 Building block view (and the directory map in `CLAUDE.md`) |
 | A **port** (interface in `domain/*` or `application/app.go`) or its adapter | §5 (Level 2 port/adapter tables) |
-| The end-to-end flow / order of steps in `application/app.go` or `cli/cli.go` | §6 Runtime view |
+| The end-to-end flow / order of steps in `application/app.go` or `cli/cli.go`, or a component on the sequence diagram | §6 Runtime view, including its sequence diagram |
 | Runtime requirements, build command, or configuration (env vars, `.env`, inference) | §2 Constraints, §7 Deployment, §8 Crosscutting |
 | Add or remove a dependency (`go.mod`) | §1 (goal 2), §2 Constraints, §9 Decisions |
-| A significant design decision or trade-off | §9 Architecture decisions |
+| A significant design decision or trade-off (an ADR), wherever it was made | §9 Architecture decisions |
 | The output contract (template / golden files) | §1 (goal 3), §10, §11 |
 
 If a change makes a statement here false, fix the statement — a drifted architecture doc is worse than none. Keep edits surgical: change the affected rows/sections, not the whole document.
