@@ -227,7 +227,7 @@ Once a `Done` ticket's work is released (its PR merged into `master`), archive t
 ## Git conventions
 
 - **Conventional Commits.** Write every commit message as `type(scope): description`. Scope the type with the package or area touched when it helps, e.g. `feat(gitlog): …`, `fix(config): …`, `feat(cli): …`.
-- **Commit and push only when asked.** Agents commit only when explicitly asked, and never push without being asked. Never force-push.
+- **Commit and push only when asked.** Agents commit only when explicitly asked, and never push without being asked. A `/afg` run counts as asking, within its saved settings. Never force-push.
 - **Name the files.** Stage and commit files by name; never `git add -A` or `git add .`.
 - **No AI or tool attribution** in commits, PR descriptions or issues: no `Co-Authored-By` lines for a model, no badges, no "Generated with" footers.
 
@@ -238,4 +238,4 @@ Once a `Done` ticket's work is released (its PR merged into `master`), archive t
 - **Every feature branch opens a PR into `master`** (`gh pr create --draft --base master`). A PR is rebase-merged, keeping each commit, because every commit subject is release copy; nothing enforces this, so choose rebase when merging.
 - **A `Closes #N` line in the PR closes its ticket** when the PR merges into `master`.
 - **Every push to `master` and every PR runs `.github/workflows/ci.yml`** (`golangci-lint` and `go test ./...` as parallel jobs, the tests' coverage uploaded to Codecov).
-- **Merging a PR that bumps the version is a release.** It runs `.github/workflows/release.yml`, which tags and publishes. Agents never merge a PR into `master`; the author does.
+- **Merging a PR that bumps the version is a release.** It runs `.github/workflows/release.yml`, which tags and publishes. Agents never merge a PR that bumps the version; the author does. A `/afg` run may rebase-merge a PR that leaves `const version` alone, through its own script and within its saved settings; no other agent merges into `master`.
