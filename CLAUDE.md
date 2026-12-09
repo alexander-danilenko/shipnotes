@@ -270,5 +270,5 @@ When a release carrying a `Done` ticket reaches `master` (the confirmed `develop
 - **`develop` takes direct pushes or PRs.** No PR is required, but a ruleset blocks force-pushes and deleting the branch. A PR into `develop` is rebase-merged, keeping each commit; nothing enforces this, so choose rebase when merging.
 - **`master` changes only through the `develop` → `master` release PR,** merged with a merge commit so `develop` stays an ancestor of `master`. A ruleset enforces this: no direct pushes, no force-pushes, no deletion.
 - **`develop` is the default branch,** so a `Closes #N` line closes its ticket when the PR lands on `develop`.
-- **`develop` triggers no build.** No workflow runs on it, so merging into it publishes nothing.
+- **`develop` publishes nothing.** A push to `develop` or `master`, and every PR, runs `.github/workflows/ci.yml` (`golangci-lint` and `go test ./...` as parallel jobs); only `release.yml`, on `master`, publishes.
 - **Merging `develop` into `master` is a release.** It runs `.github/workflows/release.yml`, which tags and publishes. Do it only after the author explicitly confirms that merge, in the same conversation. Never merge, push to or open a PR into `master` on your own initiative.

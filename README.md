@@ -3,7 +3,11 @@
 </p>
 
 <p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT"></a>
+  <a href="https://github.com/alexander-danilenko/shipnotes/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/alexander-danilenko/shipnotes/ci.yml?branch=develop&label=CI&logo=github" alt="CI"></a>
+  <a href="https://github.com/alexander-danilenko/shipnotes/releases/latest"><img src="https://img.shields.io/github/v/release/alexander-danilenko/shipnotes?label=release&logo=github&color=e05d44" alt="Latest release"></a>
+  <a href="go.mod"><img src="https://img.shields.io/github/go-mod/go-version/alexander-danilenko/shipnotes?label=Go&logo=go&logoColor=white&color=3b6fb6" alt="Go version"></a>
+  <a href="https://golangci-lint.run/"><img src="https://img.shields.io/badge/lint-golangci--lint-5bc0de?logo=go&logoColor=white" alt="Lint: golangci-lint"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/alexander-danilenko/shipnotes?label=license&color=7cb342" alt="License: MIT"></a>
 </p>
 
 > *Ship notes, not sh\*t notes* — one well-formed release-notes file beats a wall of raw `git log`.
