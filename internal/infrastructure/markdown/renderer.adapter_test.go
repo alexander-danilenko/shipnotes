@@ -112,22 +112,22 @@ func TestDefaultTemplateSections(t *testing.T) {
 	}{
 		{
 			name:       "multi_group",
-			contain:    []string{"## Fixes\n\n- ", "## Reverted\n"},
-			notContain: []string{"## Missing tickets", "## Ungrouped"},
+			contain:    []string{"### Fixes\n\n- ", "### Reverted\n"},
+			notContain: []string{"## Missing tickets", "### Ungrouped"},
 		},
 		{
 			name:    "ungrouped",
-			contain: []string{"## Features\n", "## Ungrouped\n\n- "},
+			contain: []string{"### Features\n", "### Ungrouped\n\n- "},
 		},
 		{
 			name:       "jira_filter_missing",
 			contain:    []string{"## Missing tickets\n\n- [FE-9](https://acme.atlassian.net/browse/FE-9) - Document the API\n"},
-			notContain: []string{"## Ungrouped"},
+			notContain: []string{"### Ungrouped"},
 		},
 		{
 			name: "conventional_no_jira",
 			// A commit with no known author leaves out "by".
-			contain:    []string{"- [1111111](https://github.com/acme/widgets/commit/1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa) feat: add UTF-8 export (#12) by `Jane Smith, bob`\n", "- [3333333](https://github.com/acme/widgets/commit/3333333aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa) feat: dark mode\n"},
+			contain:    []string{"- [`1111111`](https://github.com/acme/widgets/commit/1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa) feat: add UTF-8 export (#12) by `Jane Smith, bob`\n", "- [`3333333`](https://github.com/acme/widgets/commit/3333333aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa) feat: dark mode\n"},
 			notContain: []string{"/browse/"},
 		},
 	}
@@ -150,8 +150,13 @@ func TestDefaultTemplateSections(t *testing.T) {
 		})
 	}
 
+	// The notes open with the changelog: no title, date or repository line.
+	if got := mustRender(t, "", loadCase(t, "multi_group")); !strings.HasPrefix(got, "## Changelog\n\n### ") || strings.Contains(got, "Generated") {
+		t.Errorf("notes should start with ## Changelog and its first group:\n%s", got)
+	}
+
 	// A commit in two groups is listed under both.
-	if got := mustRender(t, "", loadCase(t, "multi_group")); strings.Count(got, "- [2222222](") != 2 {
+	if got := mustRender(t, "", loadCase(t, "multi_group")); strings.Count(got, "- [`2222222`](") != 2 {
 		t.Errorf("multi-group commit should appear twice:\n%s", got)
 	}
 }

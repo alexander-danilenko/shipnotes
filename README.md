@@ -42,30 +42,27 @@ shipnotes                     # write SHIPNOTES.md for the commits since the new
 With the `conventional` template, the `SHIPNOTES.md` for a range of (fake) kernel commits looks like this. The real file also links each commit hash to GitHub.
 
 ```markdown
-# Release notes
+## Changelog
 
-- **Generated:** 2026-12-09T11:20:00Z
-- **Repository:** https://github.com/torvalds/linux
-
-## Features
+### Features
 
 - `17dba74` feat: add /proc/coffee to report the caffeine level of the kernel by `Linus Torvalds`
 - `378e27f` feat(sched): let the scheduler take a nap on Friday afternoons by `Linus Torvalds`
 
-## Fixes
+### Fixes
 
 - `a906f1c` fix(mm): free the memory we forgot about in 1991 by `Linus Torvalds`
 - `67f011f` fix: indent with 8-character tabs, as nature intended by `Linus Torvalds`
 
-## Performance
+### Performance
 
 - `bbd04fb` perf: make the kernel faster by deleting the slow parts by `Linus Torvalds`
 
-## Documentation
+### Documentation
 
 - `5f21b51` docs: explain once more why we never break userspace by `Linus Torvalds`
 
-## Ungrouped
+### Ungrouped
 
 - `96d4ec6` it compiles, ship it by `Linus Torvalds`
 ```
@@ -289,11 +286,11 @@ markdown:
 The Jira templates list each ticket with its commits under every group:
 
 ```markdown
-## Fixes
+### Fixes
 
 - [PROJ-1](https://acme.atlassian.net/browse/PROJ-1) - Login page
-  - ccccccc PROJ-1: fix login typo by `Jane Smith, Bob`
-- ddddddd fix flaky upload test by `Bob`
+  - `ccccccc` PROJ-1: fix login typo by `Jane Smith, Bob`
+- `ddddddd` fix flaky upload test by `Bob`
 ```
 
 - Links are complete URLs: `$commit.url`, `$ticket.url` and each item of `$commit.pull_requests`. A URL is empty when the site is unknown.

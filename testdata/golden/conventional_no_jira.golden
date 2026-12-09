@@ -1,13 +1,10 @@
-# Release notes
+## Changelog
 
-- **Generated:** 2026-12-08T10:30:00Z
-- **Repository:** https://github.com/acme/widgets
+### Features
 
-## Features
+- [`1111111`](https://github.com/acme/widgets/commit/1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa) feat: add UTF-8 export (#12) by `Jane Smith, bob`
+- [`3333333`](https://github.com/acme/widgets/commit/3333333aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa) feat: dark mode
 
-- [1111111](https://github.com/acme/widgets/commit/1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa) feat: add UTF-8 export (#12) by `Jane Smith, bob`
-- [3333333](https://github.com/acme/widgets/commit/3333333aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa) feat: dark mode
+### Fixes
 
-## Fixes
-
-- [2222222](https://github.com/acme/widgets/commit/2222222aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa) fix: handle a|b in names by `Bob`
+- [`2222222`](https://github.com/acme/widgets/commit/2222222aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa) fix: handle a|b in names by `Bob`

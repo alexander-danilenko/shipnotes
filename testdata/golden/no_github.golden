@@ -1,7 +1,5 @@
-# Release notes
+## Changelog
 
-- **Generated:** 2026-12-08T10:30:00Z
+### Features
 
-## Features
-
-- 1111111 FE-5: export csv (#9) by `Jane Smith`
+- `1111111` FE-5: export csv (#9) by `Jane Smith`

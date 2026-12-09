@@ -2,17 +2,12 @@
   The built-in release notes template. It reads the same data that
   --format=json writes; schema/shipnotes-output.schema.json describes every key.
 */ -}}
-# Release notes
-
-- **Generated:** {{ .generated_at }}
-{{- if .repository_url }}
-- **Repository:** {{ .repository_url }}
-{{- end }}
+## Changelog
 
 {{- range $group_name := .groups_order }}
   {{- $group := index $.groups $group_name }}
 
-## {{ $group_name }}
+### {{ $group_name }}
 {{ range $commit_hash := $group.commits }}
   {{- $commit := index $.commits $commit_hash }}
 {{ template "commit line" $commit }}
@@ -21,7 +16,7 @@
 
 {{- if .ungrouped }}
 
-## Ungrouped
+### Ungrouped
 {{ range $commit_hash := .ungrouped }}
   {{- $commit := index $.commits $commit_hash }}
 {{ template "commit line" $commit }}
@@ -39,6 +34,6 @@
 
 {{- define "commit line" }}
   {{- $commit := . -}}
-  - {{ if $commit.url }}[{{ $commit.short_hash }}]({{ $commit.url }}){{ else }}{{ $commit.short_hash }}{{ end }} {{ $commit.topic }}
+  - {{ if $commit.url }}[`{{ $commit.short_hash }}`]({{ $commit.url }}){{ else }}`{{ $commit.short_hash }}`{{ end }} {{ $commit.topic }}
   {{- if $commit.authors }} by `{{ $commit.authors | join ", " }}`{{ end }}
 {{- end }}
