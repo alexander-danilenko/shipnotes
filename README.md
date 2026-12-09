@@ -8,73 +8,98 @@
 
 > *Ship notes, not sh\*t notes* — one well-formed release-notes file beats a wall of raw `git log`.
 
-`shipnotes` turns your git history into a release-notes file: Markdown laid out by a template you control, or JSON for other tools. It reads the commits since your last release, sorts them into the groups you define with ordered **routing rules**, and, when you turn Jira on, links each commit to its Jira tickets and their status.
+`shipnotes` turns your git history into a release-notes file. It reads the commits since your last release and sorts them into the sections you define. Then it writes Markdown in a layout you control, or JSON for other tools. When you turn Jira on, each commit also shows its Jira tickets and their status.
 
-It is **agnostic of your git workflow and commit conventions**: Conventional Commits, Jira keys in the subject, or a naming scheme of your own. Nothing about commit types, groups or ticket statuses is built in; the config decides all of it, and the [templates](templates/) give reasonable defaults to start from.
+## Why shipnotes
 
-- **Single static binary.** At runtime it needs only the `git` command, plus network access to the Jira REST API when Jira is enabled.
-- **Your groups, your rules.** A `.shipnotes.yml` in the repository decides the sections and how commits land in them. `shipnotes init <template>` writes a starter config from one of the [templates](templates/).
-- **Sensible defaults.** The range starts at the newest release tag, and the GitHub links come from your git remote. Jira is opt-in.
-- **Override anything for one run.** Every config key is also an environment variable and a `--dotted.key=` flag.
+- **Your commit style, not ours.** Conventional Commits, Jira keys in the subject, or your own naming scheme all work. Your config defines the sections and the rules. The tool has no built-in commit types, groups or ticket statuses.
+- **One static binary.** At runtime it needs only the `git` command, plus network access to the Jira REST API when Jira is on.
+- **Works with no arguments.** The range starts at your newest release tag, and the GitHub links come from your git remote.
+- **Nothing is hidden.** A commit that no rule puts in a section still appears, under "Ungrouped".
+- **Finds work that already shipped.** A fix that you cherry-picked to a release branch gets a flag, so it does not read as new work.
+- **Change anything for one run.** Every config key is also an environment variable and a `--dotted.key=` flag, which suits CI.
 
 ## Contents
 
+- [TL;DR](#tldr)
 - [Install](#install)
-- [Quick start](#quick-start)
 - [Usage](#usage)
-- [Configuration](#configuration)
-- [Overriding config for one run](#overriding-config-for-one-run)
-- [Already shipped](#already-shipped)
-- [Output](#output)
+- [Examples](#examples)
 - [Development](#development)
+
+## TL;DR
+
+```bash
+shipnotes init conventional   # write .shipnotes.yml once, then commit it
+shipnotes                     # write SHIPNOTES.md for the commits since the newest release tag
+```
+
+With the `conventional` template, the `SHIPNOTES.md` for a range of (fake) kernel commits looks like this. The real file also links each commit hash to GitHub.
+
+```markdown
+# Release notes
+
+- **Generated:** 2026-12-09T11:20:00Z
+- **Repository:** https://github.com/torvalds/linux
+
+## Features
+
+- `17dba74` feat: add /proc/coffee to report the caffeine level of the kernel by `Linus Torvalds`
+- `378e27f` feat(sched): let the scheduler take a nap on Friday afternoons by `Linus Torvalds`
+
+## Fixes
+
+- `a906f1c` fix(mm): free the memory we forgot about in 1991 by `Linus Torvalds`
+- `67f011f` fix: indent with 8-character tabs, as nature intended by `Linus Torvalds`
+
+## Performance
+
+- `bbd04fb` perf: make the kernel faster by deleting the slow parts by `Linus Torvalds`
+
+## Documentation
+
+- `5f21b51` docs: explain once more why we never break userspace by `Linus Torvalds`
+
+## Ungrouped
+
+- `96d4ec6` it compiles, ship it by `Linus Torvalds`
+```
+
+How the configuration works:
+
+1. **Range.** shipnotes reads `<ref>..HEAD`, oldest commit first. Without `<ref>`, the range starts at `git.last_ref`. If that is not set, it starts at the newest tag on `git.remote` that `HEAD` contains.
+2. **Config file.** `.shipnotes.yml` in the repository root holds all settings. An optional, uncommitted `.shipnotes.local.yml` merges over it. Without a config file, shipnotes stops and tells you to run `shipnotes init`.
+3. **Groups and routing.** `groups` lists the sections in order. `routing` is an ordered list of rules. Each rule has conditions, combined with `and`, `or` and `not`, plus actions: `add_group: <name>`, `skip` and `break`.
+4. **Preprocessors.** After routing, `github_markdown_links` and `jira_markdown_links` change pull-request numbers, commit hashes and ticket keys into links.
+5. **Output.** `--format=json` writes the release data. The Markdown output is a Go [`text/template`](https://pkg.go.dev/text/template) that reads the same JSON, so you control the layout.
+6. **Overrides.** Precedence, lowest to highest: `.shipnotes.yml`, `.shipnotes.local.yml`, `SHIPNOTES_*` environment variable, `--dotted.key=` flag. shipnotes validates every layer. Each problem names its source: the file and line, the variable, or the flag.
+
+Every key, with its documentation and default, is in [`templates/example.config_template.yml`](templates/example.config_template.yml). The config's [JSON Schema](schema/shipnotes.schema.json) gives editors with the YAML language server autocomplete and checks.
 
 ## Install
 
-Download a prebuilt binary from the [latest release](https://github.com/alexander-danilenko/shipnotes/releases/latest). Binaries are available for Linux, macOS, and Windows (amd64 and arm64). Extract it and put `shipnotes` on your `PATH`. Each release also publishes a `checksums.txt` to verify the download. To check your version, run `shipnotes --version`.
+Download a prebuilt binary from the [latest release](https://github.com/alexander-danilenko/shipnotes/releases/latest). There are binaries for Linux, macOS and Windows, on amd64 and arm64. Extract the archive and put `shipnotes` on your `PATH`. To verify the download, use the `checksums.txt` file of the release.
 
-Or, with [Go](https://go.dev/dl/) 1.26 or newer:
+With [Go](https://go.dev/dl/) 1.26 or newer, you can install it instead:
 
 ```bash
-# Install the latest release into $GOBIN (usually ~/go/bin):
 go install github.com/alexander-danilenko/shipnotes@latest
 ```
 
-Or build from a clone:
+To see the installed version, run `shipnotes --version`.
 
-```bash
-git clone https://github.com/alexander-danilenko/shipnotes.git
-cd shipnotes
-go build -o shipnotes .
-./shipnotes --help
-```
+### Choose a starter template
 
-You can also run it without building, straight from a checkout:
-
-```bash
-go run . [<ref>] [options]
-```
-
-## Quick start
-
-From inside your git repository, create the config once, then generate the notes:
-
-```bash
-shipnotes init conventional   # writes .shipnotes.yml in the repository root
-shipnotes                     # writes SHIPNOTES.md for the commits since the newest release tag
-```
-
-Commit `.shipnotes.yml` so your team shares it. `shipnotes` without a config file stops and tells you to run `shipnotes init`.
-
-Pick the template closest to how your team writes commits:
+Run `shipnotes init <template>` in your repository, then commit `.shipnotes.yml` so that your team shares it. Choose the template that is nearest to how your team writes commits:
 
 | Template | For |
 |---|---|
 | `conventional` | [Conventional Commits](https://www.conventionalcommits.org/), one group per type, Jira off |
-| `jira_simple` | a Jira key at the start of each subject (`PROJ-123 Fix login`); groups Changes and Outside Release |
-| `jira_conventional` | Conventional Commits naming a Jira key (`feat(PROJ-123): add login`) |
+| `jira_simple` | a Jira key at the start of each subject (`PROJ-123 Fix login`), groups Changes and Outside Release |
+| `jira_conventional` | Conventional Commits that name a Jira key (`feat(PROJ-123): add login`) |
 | `example` | every key, with its documentation and default |
 
-Each template skips merge commits. The output is described in [Output](#output).
+Each template skips merge commits.
 
 ## Usage
 
@@ -83,20 +108,20 @@ shipnotes [<ref>] [options] [--<config.key>=<value> ...]
 shipnotes init <template> [--repo-dir DIR]
 ```
 
-`<ref>` is where the range starts, and it's **exclusive**: the notes cover `<ref>..HEAD`, oldest commit first. It accepts a commit hash, `HEAD~N`, or a branch or tag name. When you leave it out, the range starts at `git.last_ref`, and when that is unset too, at the newest tag on `git.remote` that `HEAD` already contains.
+`<ref>` is where the range starts, and it is **exclusive**. It can be a commit hash, `HEAD~N`, or a branch or tag name. `init` must be the first argument. It refuses to overwrite a config that exists.
 
-`init` writes the named template from [`templates/`](templates/) as `.shipnotes.yml` in the repository root and refuses to overwrite an existing config. It must be the first argument.
+| Option | Meaning |
+|---|---|
+| `-o`, `--output FILE` | Output file. Default: `SHIPNOTES.md`, or `SHIPNOTES.json` with `--format=json`. A relative path is inside the repository. |
+| `--format FORMAT` | `markdown` (default) or `json`. |
+| `--repo-dir DIR` | Root of the git repository. Default: found from the current directory upward. Give the root, not a subdirectory, because the config is read from it. |
+| `--<config.key>=<value>` | Override one config key for this run. See [Override config for one run](#override-config-for-one-run). |
+| `-v`, `--version` | Show the version and exit. |
+| `-h`, `--help` | Show the full help and exit. |
 
-### Options
+## Examples
 
-- **`-o`, `--output FILE`** — Output file (default: `SHIPNOTES.md`, or `SHIPNOTES.json` with `--format=json`). A relative path is written inside the repository directory.
-- **`--format FORMAT`** — `markdown` (default) or `json`.
-- **`--repo-dir DIR`** — Root of the git repository to read (default: found by searching from the current directory upward). The config files are read from it, so give the root, not a subdirectory.
-- **`--<config.key>=<value>`** — Override one config key for this run. See [Overriding config for one run](#overriding-config-for-one-run).
-- **`-v`, `--version`** — Show the version and exit.
-- **`-h`, `--help`** — Show full help and exit.
-
-### Examples
+### Choose the range
 
 ```bash
 # Everything since the newest release tag:
@@ -105,31 +130,38 @@ shipnotes
 # Everything since a given tag, as JSON:
 shipnotes v1.0.0 --format=json
 
-# Since this branch diverged from main (notes for the current feature branch):
+# The commits of the current feature branch:
 shipnotes $(git merge-base origin/main HEAD)
-
-# Select the release tickets by fix version for this run only (Jira on):
-shipnotes --jira.filter.jql="project = PROJ AND fixVersion = earliestUnreleasedVersion(PROJ)"
-
-# Skip chore commits for this run, ahead of every configured routing rule:
-shipnotes --routing^='[{"subject":"/^chore/i","actions":["skip","break"]}]'
 ```
 
-## Configuration
+### Sort commits with routing rules
 
-The config is `.shipnotes.yml` in the repository root, with an optional, uncommitted `.shipnotes.local.yml` merged over it. It sets the groups, the routing rules that sort commits into them, the preprocessors that rewrite commit text, Jira, the env files that hold your secrets, and the git and GitHub settings.
-
-A routing rule is a map of conditions, which must all hold, and the actions to run when they do. Conditions combine with `and`, `or` and `not`:
+shipnotes runs each commit through the rules from top to bottom. A rule matches when all its conditions hold. Then its actions run: `add_group` adds the commit to a group, `skip` leaves the commit out, and `break` stops the later rules. A commit can be in more than one group.
 
 ```yaml
+groups:
+  - name: Breaking Changes
+  - name: Features
+  - name: Reverts
+
 routing:
+  # Leave out merge commits.
   - subject: /^merge /i
     actions: [skip, break]
+
+  # "feat!: ..." or a BREAKING CHANGE footer. No break, so the commit
+  # also goes into its type's group below.
   - or:
       - subject: '/^[a-z]+(\([^)]*\))?!:/i'
       - body: /^BREAKING[ -]CHANGE:/m
     actions:
       - add_group: Breaking Changes
+
+  - subject: /^feat/i
+    actions:
+      - add_group: Features
+
+  # A revert, but not a reapply.
   - and:
       - subject: /^revert\b/i
       - not: {subject: /^reapply\b/i}
@@ -137,74 +169,104 @@ routing:
       - add_group: Reverts
 ```
 
-The conditions are `subject`, `body`, `already_shipped`, and, with Jira on, `ticket_status_label`, `ticket_title`, `ticket_project_code`, `ticket_project_name` and `ticket_filter_match`. A ticket condition holds when any of the commit's tickets matches. Each regex condition takes one `/pattern/flags` regex; write several with `or`.
+The conditions are:
 
-**Every key is documented, with its default, in [`templates/example.config_template.yml`](templates/example.config_template.yml).** Start from `shipnotes init <template>` and copy what you need from there.
+- `subject` and `body`: a regex on the first line or on the full commit message.
+- `already_shipped`: `true` or `false`. See [Find work that already shipped](#find-work-that-already-shipped).
+- Jira only: `ticket_status_label`, `ticket_title`, `ticket_project_code`, `ticket_project_name` and `ticket_filter_match`. A ticket condition holds when any ticket of the commit matches.
 
-The config's [JSON Schema](schema/shipnotes.schema.json) gives editors with the YAML language server autocomplete and checks; the first line `shipnotes init` writes points at it.
+Each regex condition takes one regex, written `/pattern/flags` (flags `i`, `m`, `s`). To match one of several patterns, use `or`.
 
-## Overriding config for one run
+### Add Jira tickets and status
 
-Any key can be overridden without editing a file. Precedence, lowest to highest: `.shipnotes.yml`, `.shipnotes.local.yml`, environment variable, flag. Every layer is validated, and a problem names where it came from: the file and line, the environment variable, or the flag.
+Set `jira.enabled: true`, your site and a regex that finds the ticket key. Keep the email and the API token out of the committed file:
 
-- **Environment variable** — `SHIPNOTES_` plus the key in upper snake case, such as `SHIPNOTES_JIRA_FILTER_JQL`. `shipnotes` also loads the env files listed in `env_files` (see [`.env.example`](.env.example)); a real environment variable wins over them.
-- **Flag** — the dotted key, always written with `=`, such as `--jira.filter.jql="fixVersion = earliestUnreleasedVersion(PROJ)"`.
+```yaml
+jira:
+  enabled: true
+  base_url: https://acme.atlassian.net
+  commit_subject_regex: /\b([A-Z][A-Z0-9]+-[0-9]+)\b/
+  email: ${JIRA_EMAIL}        # read from the environment or an env file
+  token: ${JIRA_API_TOKEN}
+  filter:
+    jql: "fixVersion = earliestUnreleasedVersion(PROJ)"   # optional
 
-A scalar key takes the text as given. A list key takes a JSON array: `=` replaces the list, `+=` appends to it, and `^=` prepends to it. The environment form of `+=` and `^=` is a `__APPEND` or `__PREPEND` suffix:
+groups:
+  - name: Changes
+  - name: Incomplete
+  - name: Outside Release
 
-```bash
-shipnotes --routing+='[{"subject":"/^docs/i","actions":[{"add_group":"Docs"}]}]'
-SHIPNOTES_ROUTING__PREPEND='[{"subject":"/^wip/i","actions":["skip","break"]}]' shipnotes
+routing:
+  # Commits with a ticket that the JQL did not return. Without a JQL,
+  # every ticket counts as returned, so this rule matches no commit.
+  # A commit with no tickets never matches it.
+  - ticket_filter_match: false
+    actions:
+      - add_group: Outside Release
+      - break
+
+  # Commits with a ticket that has a status, and no ticket that is done.
+  - and:
+      - ticket_status_label: /./
+      - not: {ticket_status_label: /^(ready for release|done)$/i}
+    actions:
+      - add_group: Incomplete
+      - break
+
+  # All other commits.
+  - subject: /./
+    actions:
+      - add_group: Changes
 ```
 
-## Already shipped
+shipnotes loads the files in `env_files` (default `[.env]`) into the environment. A real environment variable wins over them. A plain token in the committed `.shipnotes.yml` gives a warning. See [`.env.example`](.env.example).
 
-Some work ships ahead of the release it belongs to. A fix lands on `develop`, you cherry-pick just that fix onto a release branch, and it ships from `main`. Weeks later you generate notes for the `develop` range, and the fix is sitting in it, reading as new work.
+`jira.filter.jql` is optional. Without it, shipnotes loads the tickets that the commits name and nothing more. The JQL only marks which tickets belong to the release:
 
-`shipnotes` recognizes it by reading `git.shipped_ref`. `git cherry-pick -x` records `(cherry picked from commit …)` on the **copy**, naming the original, so the evidence lives on the release branch, not on the commit in your range. `shipnotes` scans that branch for those trailers and flags any commit in your range they name.
+- **With a JQL:** a ticket that the query returns has `match_filter: true`, and all other tickets have `match_filter: false`. A ticket that the query returns but that no commit in the range carries appears under "Missing tickets".
+- **Without a JQL:** every ticket has `match_filter: true`. Thus `ticket_filter_match: false` matches no commit, and there are no missing tickets. You can keep the "Outside Release" rule in the config. It does nothing until you add a JQL.
+- **With a JQL that returns no tickets:** every ticket has `match_filter: false`, so `ticket_filter_match: false` matches every commit that has a ticket. shipnotes prints a warning.
 
-The same change can also land twice inside a single range: you apply a fix to `main` directly, then merge `develop` in, and the range holds both copies under different hashes. So `shipnotes` also pairs commits within the range, by a `cherry-pick -x` trailer naming another commit in the range, or by an identical `git patch-id` when the pick carried no trailer. Both copies are flagged. A merge commit has no patch of its own, and a change that was reverted and then reapplied is not treated as a copy.
+A commit with no tickets never matches `ticket_filter_match`, with or without a JQL.
 
-The flag changes nothing by itself. Route flagged commits with an `already_shipped: true` routing rule, as in [`templates/example.config_template.yml`](templates/example.config_template.yml).
-
-`shipnotes` prints the shipped ref it settled on at the start of every run, because a wrong guess is otherwise silent: if your releases go out from `master` while `origin/HEAD` points at `develop`, the scan finds nothing. A copy behind the start of your range picked without `-x`, or a rewritten original, leaves no evidence. When nothing is found, the output is unchanged.
-
-## GitHub links
-
-Commit subjects often name a pull request, as `fix: login timeout (#1234)`, and messages name other commits, as `This reverts commit abc1234.` List the `github_markdown_links` preprocessor to make those clickable in every template:
+### Make links clickable
 
 ```yaml
 preprocessors:
   - github_markdown_links  # (#1234) -> [(#1234)](https://github.com/org/repo/pull/1234)
                            # abc1234 -> [abc1234](https://github.com/org/repo/commit/<full hash>)
+  - jira_markdown_links    # PROJ-123 -> [PROJ-123](https://acme.atlassian.net/browse/PROJ-123)
 ```
 
-Only references that exist on GitHub are linked, checked with plain git: a pull request when the remote publishes it (`git ls-remote`), a commit when a fetched branch of your GitHub remote contains it. Anything else, such as an issue number in parentheses, stays plain text. The rewrite changes the commit's `topic` and `body`, so the JSON output holds the Markdown links too, while the routing rules, which run first, still match the original text. It needs a repository on `github.com`; without one, `shipnotes` stops instead of writing notes without links.
+- `github_markdown_links` links only pull requests and commits that exist on GitHub. Plain git checks this, without an API token. An issue number in parentheses stays plain text. It needs a repository on `github.com`. Without one, shipnotes stops.
+- `jira_markdown_links` links only the keys that the Jira regexes found in the commit. A word such as `UTF-8` stays plain text. It needs `jira.enabled: true`.
 
-## Jira links
+Both change the `topic` and `body` of each commit, so the JSON output holds the links too. Routing rules run first and match the original text.
 
-List the `jira_markdown_links` preprocessor to make the ticket keys in commit subjects and bodies clickable in every template:
+### Find work that already shipped
+
+Some work ships before the release that it belongs to. For example, a fix lands on `develop`, you cherry-pick it to a release branch, and it ships from `main`. Later, the fix is in the range for `develop` and reads as new work.
+
+shipnotes flags these commits in two ways:
+
+- `git cherry-pick -x` writes `(cherry picked from commit …)` on the copy. shipnotes reads these lines on `git.shipped_ref` (default: `origin/HEAD`) and flags the commits in your range that they name.
+- If both copies of a change are in one range, shipnotes pairs them by a `-x` line or by an identical `git patch-id`, and flags both.
+
+The flag changes nothing by itself. To route flagged commits, add a rule:
 
 ```yaml
-preprocessors:
-  - jira_markdown_links  # PROJ-123 -> [PROJ-123](https://acme.atlassian.net/browse/PROJ-123)
+routing:
+  - already_shipped: true
+    actions:
+      - add_group: Already shipped
+      - break
 ```
 
-Only the keys the commit's own regexes found (`jira.commit_subject_regex`, `jira.commit_body_regex`) are linked, so a word that only looks like a key, such as `UTF-8`, stays plain text. No request checks that the ticket exists. Like `github_markdown_links`, it rewrites the commit's `topic` and `body`, leaves text that is already a link or a URL alone, and the routing rules still match the original text. It needs `jira.enabled: true`.
+At the start of each run, shipnotes prints the shipped ref that it uses. If your releases ship from `master` but `origin/HEAD` points at `develop`, the scan finds nothing. In that case, set `git.shipped_ref`. A copy behind the range start that was picked without `-x` leaves no evidence.
 
-## Output
+### Write your own Markdown template
 
-The default output is `SHIPNOTES.md`, written by a Go [`text/template`](https://pkg.go.dev/text/template) in `markdown.template`. Without one, shipnotes uses its built-in template: a heading per group over a plain list of commits, then Ungrouped and Missing tickets. The templates `init` writes each carry a template you can edit; the Jira ones list each ticket with its commits under every group:
-
-```markdown
-## Fixes
-
-- [PROJ-1](https://acme.atlassian.net/browse/PROJ-1) - Login page
-  - ccccccc PROJ-1: fix login typo by `Jane Smith, Bob`
-- ddddddd fix flaky upload test by `Bob`
-```
-
-**The template reads exactly what `--format=json` writes**, by the same key names, so run `shipnotes --format=json` to see your data. Each kind of item (`commits`, `groups`, `projects`, `tickets`) is a map keyed by hash, name or key, with a matching `*_order` list; walk the list and look each item up with `index`:
+The template reads exactly what `--format=json` writes, with the same key names. To see your data, run `shipnotes --format=json`. Each kind of item (`commits`, `groups`, `projects`, `tickets`) is a map with a matching `*_order` list. Walk the list and get each item with `index`:
 
 ```yaml
 markdown:
@@ -219,21 +281,48 @@ markdown:
     {{- end }}
 ```
 
-- Links are ready to print: `$commit.url`, `$ticket.url` and each of `$commit.pull_requests` carry a complete URL, empty when the site is unknown.
-- Each group indexes its own tickets (`tickets` and `tickets_order`), so "ticket, then its commits" per group is a plain loop.
-- Missing tickets (the Jira filter returned them, no commit in the range carries them) are in `tickets` too, with `missing_in_range: true` and no commits; `missing_tickets` lists their keys, oldest first.
-- A key the data does not have is an error, so a typo never prints `<no value>`. A template that does not parse fails validation, naming its line in the config file.
-- `join` is the one function added to Go's own: `{{ $commit.authors | join ", " }}`.
-- `template: |` keeps the final newline; `|-` drops it. Every rule is in [`templates/example.config_template.yml`](templates/example.config_template.yml).
+The Jira templates list each ticket with its commits under every group:
 
-`--format=json` writes `SHIPNOTES.json`, the same data for other tools. [`schema/shipnotes-output.schema.json`](schema/shipnotes-output.schema.json) is its JSON Schema; every file names it in its `$schema` key, pinned to the shipnotes version that wrote it.
+```markdown
+## Fixes
+
+- [PROJ-1](https://acme.atlassian.net/browse/PROJ-1) - Login page
+  - ccccccc PROJ-1: fix login typo by `Jane Smith, Bob`
+- ddddddd fix flaky upload test by `Bob`
+```
+
+- Links are complete URLs: `$commit.url`, `$ticket.url` and each item of `$commit.pull_requests`. A URL is empty when the site is unknown.
+- Each group has its own `tickets` and `tickets_order`, so "ticket, then its commits" in a group is a plain loop.
+- A key that the data does not have is an error, so a typo never prints `<no value>`.
+- `join` is the one function added to the functions of Go.
+- `template: |` keeps the final newline. `|-` removes it.
+
+Without `markdown.template`, shipnotes uses its built-in template: a heading per group over a list of commits, then Ungrouped and Missing tickets. [`schema/shipnotes-output.schema.json`](schema/shipnotes-output.schema.json) is the JSON Schema of the output.
+
+### Override config for one run
+
+- **Environment variable:** `SHIPNOTES_` plus the key in upper snake case, such as `SHIPNOTES_JIRA_FILTER_JQL`.
+- **Flag:** the dotted key, always with `=`, such as `--jira.filter.jql="fixVersion = 1.2"`.
+
+A scalar key takes the text as given. A list key takes a JSON array: `=` replaces the list, `+=` appends to it and `^=` prepends to it. The environment form of `+=` and `^=` is a `__APPEND` or `__PREPEND` suffix:
+
+```bash
+# Skip chore commits for this run, before all configured rules:
+shipnotes --routing^='[{"subject":"/^chore/i","actions":["skip","break"]}]'
+
+# Add a Docs group rule at the end:
+shipnotes --routing+='[{"subject":"/^docs/i","actions":[{"add_group":"Docs"}]}]'
+
+# The same as the first example, from the environment:
+SHIPNOTES_ROUTING__PREPEND='[{"subject":"/^chore/i","actions":["skip","break"]}]' shipnotes
+```
 
 ## Development
 
 ```bash
-go test ./...              # run tests (includes golden-file output tests)
-go vet ./...               # built-in static analysis
-golangci-lint run ./...    # strict linting (expects 0 issues)
+go test ./...              # run the tests, including the golden-file output tests
+go vet ./...               # run the built-in static analysis
+golangci-lint run ./...    # run the strict linter (expects 0 issues)
 ```
 
-For the architecture, project rules, and a Go primer aimed at readers new to the language, see [`CLAUDE.md`](CLAUDE.md).
+For the design of shipnotes, read [`ARCHITECTURE.md`](ARCHITECTURE.md). For the project rules, read [`CLAUDE.md`](CLAUDE.md).
