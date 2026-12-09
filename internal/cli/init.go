@@ -12,7 +12,7 @@ import (
 )
 
 // schemaOnMaster is the part of a template's $schema URL that names the master
-// branch; init swaps it for this release's tag (a dev build keeps master), so an editor checks the
+// branch; init swaps it for this release's tag, so an editor checks the
 // written config against the schema of the binary that wrote it.
 const schemaOnMaster = "/shipnotes/master/schema/"
 

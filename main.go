@@ -28,7 +28,7 @@ import (
 )
 
 func main() {
-	mainVersion := "" // stays empty, so "dev", when the binary carries no build info
+	var mainVersion string
 	if build, ok := debug.ReadBuildInfo(); ok {
 		mainVersion = build.Main.Version
 	}
@@ -43,9 +43,10 @@ func main() {
 // untagged commit embeds a pseudo-version, uncommitted changes add "+dirty",
 // and a build without git embeds "(devel)".
 func releaseVersion(mainVersion string) string {
-	if !strings.HasPrefix(mainVersion, "v") || strings.ContainsAny(mainVersion, "-+") {
-		return "dev"
+	version, tagged := strings.CutPrefix(mainVersion, "v")
+	if !tagged || strings.ContainsAny(version, "-+") {
+		return cli.DevVersion
 	}
 
-	return strings.TrimPrefix(mainVersion, "v")
+	return version
 }

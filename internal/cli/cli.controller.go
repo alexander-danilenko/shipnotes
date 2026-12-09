@@ -136,10 +136,14 @@ func outputSchemaURL(version string) string {
 		"/schema/shipnotes-output.schema.json"
 }
 
+// DevVersion is the version of a build that is not a release tag: --version
+// reports it, and the schema URLs point at master instead of a tag.
+const DevVersion = "dev"
+
 // schemaRef is the git ref a schema URL points at: the release tag of the
 // version, or master for a dev build, which has no tag.
 func schemaRef(version string) string {
-	if version == "dev" {
+	if version == DevVersion {
 		return "master"
 	}
 
