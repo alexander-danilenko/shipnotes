@@ -9,3 +9,31 @@ cross_model_review_mode: off
 # After /ce-commit-push-pr opens a PR, do not start /ce-babysit-pr, which watches CI and reviews and pushes fixes until the PR is ready to merge.
 # The developer decides when to handle CI and review feedback. To watch one PR, run /ce-babysit-pr with its number.
 auto_babysit: false
+
+# --- Autonomous mode (afg) ---
+# A run may merge only PRs that leave `const version` alone; a version bump is a release and waits for the author (CLAUDE.md, Branches).
+autonomous_profile: hands-off
+autonomous_motions: [main-red, bugs, backlog, stack]
+autonomous_landing: pull-request
+autonomous_ci: if-running
+autonomous_merge_method: rebase
+autonomous_checks:
+  - { run: "go build ./... && go vet ./... && go test ./..." }
+  - { run: "golangci-lint run ./..." }
+  - { run: "npx --yes markdownlint-cli2" }
+autonomous_judges:
+  - .golangci.yml
+  - .markdownlint-cli2.yaml
+  - "**/*sync_test.go"
+  - testdata/golden/**
+  - .github/**
+autonomous_landing_steps:
+  - Write every commit message as type(scope): description
+  - No AI or tool attribution in commits, PR descriptions or issues
+  - "A `Closes #N` line in the PR closes its ticket"
+  - Always create GitHub PRs in Draft state
+autonomous_trusted_authors:
+  - alexander-danilenko
+  - codecov[bot]
+autonomous_rules:
+  - A PR that changes `const version` in main.go is a release and waits for me
