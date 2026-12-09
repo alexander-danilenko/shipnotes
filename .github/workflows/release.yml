@@ -1,11 +1,13 @@
-# Publishes a release when a push to main carries a const version in main.go
+# Publishes a release when a push to master carries a const version in main.go
 # that has no tag yet: it tags v<version> and runs GoReleaser (.goreleaser.yaml).
 # main.go is the one source of the version: nobody tags by hand.
+# The release notes are written by shipnotes itself, built from the commit being
+# released and configured by .shipnotes.yml; if it fails, nothing is tagged.
 name: release
 
 on:
   push:
-    branches: [main]
+    branches: [master]
 
 permissions:
   contents: write # push the tag, create the release and upload the binaries
@@ -16,9 +18,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out the repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
-          fetch-depth: 0 # GoReleaser builds the changelog from the previous tag
+          fetch-depth: 0 # shipnotes reads the full history and the tags
 
       - name: Read the version and check it is not released yet
         id: tag
@@ -37,7 +39,7 @@ jobs:
 
       - if: steps.tag.outputs.new == 'true'
         name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
 
@@ -45,6 +47,15 @@ jobs:
       - if: steps.tag.outputs.new == 'true'
         name: Run the tests
         run: go test ./...
+
+      # Runs before the tag exists: the range starts at the previous v* tag, and a
+      # shipnotes failure stops the job before anything is published. The notes go
+      # to the runner's temp folder because GoReleaser refuses a dirty work tree.
+      - if: steps.tag.outputs.new == 'true'
+        name: Write the release notes
+        run: |
+          previous_tag=$(git describe --tags --abbrev=0 --match 'v*' HEAD)
+          go run . "$previous_tag" -o "$RUNNER_TEMP/release-notes.md"
 
       - if: steps.tag.outputs.new == 'true'
         name: Tag the version
@@ -56,9 +67,10 @@ jobs:
 
       - if: steps.tag.outputs.new == 'true'
         name: Run GoReleaser
-        uses: goreleaser/goreleaser-action@v6
+        uses: goreleaser/goreleaser-action@v7
         with:
           version: "~> v2"
-          args: release --clean
+          # --release-notes, not --release-notes-tmpl: a commit subject may contain "{{".
+          args: release --clean --release-notes=${{ runner.temp }}/release-notes.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

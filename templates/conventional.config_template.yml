@@ -1,0 +1,131 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/alexander-danilenko/shipnotes/master/schema/shipnotes.schema.json
+
+# Template "conventional": release notes from Conventional Commits
+# (https://www.conventionalcommits.org), one group per commit type. Jira is off.
+# Every key is described in the "example" template (shipnotes init example).
+
+# Env files loaded into the environment, most specific first: the first file to
+# set a variable wins, and a real environment variable wins over all of them.
+# Relative paths start at this file's folder; missing files are skipped.
+# Default: [.env]
+env_files:
+  - .env.local
+  - .env
+
+# The sections of the notes, in this order. A commit no routing rule groups
+# is still listed, under "Ungrouped", so nothing is hidden.
+groups:
+  - name: Breaking Changes
+  - name: Features
+  - name: Fixes
+  - name: Performance
+  - name: Refactoring
+  - name: Documentation
+  - name: Chores
+  - name: Reverts
+
+# Each commit runs through the routing rules top to bottom. A rule matches
+# when all its conditions hold, then applies its actions: add_group: <name>,
+# skip (leave the commit out) or break (stop here). subject matches the first
+# line of the message, body the whole message; each takes one regex written
+# /pattern/flags (i: ignore case, m: multiline). Combine conditions with
+# or: [...], and: [...] and not: {...}. The "example" template lists every
+# condition.
+routing:
+  # Merge commits say nothing new: leave them out.
+  - subject: /^merge (branch|pull request|remote-tracking branch)/i
+    actions: [skip, break]
+
+  # "feat!: ..." or a BREAKING CHANGE footer. No break, so the commit also
+  # lands in its type's group below.
+  - or:
+      - subject: '/^[a-z]+(\([^)]*\))?!:/i'
+      - body: /^BREAKING[ -]CHANGE:/m
+    actions:
+      - add_group: Breaking Changes
+
+  - subject: /^feat\b/i
+    actions:
+      - add_group: Features
+  - subject: /^fix\b/i
+    actions:
+      - add_group: Fixes
+  - subject: /^perf\b/i
+    actions:
+      - add_group: Performance
+  - subject: /^refactor\b/i
+    actions:
+      - add_group: Refactoring
+  - subject: /^docs\b/i
+    actions:
+      - add_group: Documentation
+  - subject: /^(chore|style|test|build|ci)\b/i
+    actions:
+      - add_group: Chores
+  - subject: /^revert\b/i
+    actions:
+      - add_group: Reverts
+
+# git:
+  # The remote whose tags mark releases. Default: the first remote.
+  # remote: origin
+
+  # Where the range starts when no <ref> argument is given (exclusive).
+  # Default: the newest tag on the remote that HEAD already contains.
+  # last_ref: v1.0.0
+
+  # The branch with already-released work. Commits it got by `cherry-pick -x`
+  # are flagged as already shipped; an `already_shipped: true` routing rule can
+  # group them. Default: the repository's default branch.
+  # shipped_ref: origin/main
+
+# github:
+  # The repository for commit and pull-request links: a URL, an SSH remote or
+  # org/repo. Default: inferred from the git remote.
+  # repo: acme/widgets
+
+# The Markdown output (the default format), as a Go text/template
+# (https://pkg.go.dev/text/template). It reads the same data --format=json
+# writes; schema/shipnotes-output.schema.json describes every key. The
+# "example" template explains how to write one.
+markdown:
+  template: |
+    {{- /*
+      The built-in release notes template. It reads the same data that
+      --format=json writes; schema/shipnotes-output.schema.json describes every key.
+    */ -}}
+    ## Changelog
+
+    {{- range $group_name := .groups_order }}
+      {{- $group := index $.groups $group_name }}
+
+    ### {{ $group_name }}
+    {{ range $commit_hash := $group.commits }}
+      {{- $commit := index $.commits $commit_hash }}
+    {{ template "commit line" $commit }}
+    {{- end }}
+    {{- end }}
+
+    {{- if .ungrouped }}
+
+    ### Ungrouped
+    {{ range $commit_hash := .ungrouped }}
+      {{- $commit := index $.commits $commit_hash }}
+    {{ template "commit line" $commit }}
+    {{- end }}
+    {{- end }}
+
+    {{- if .missing_tickets }}
+
+    ## Missing tickets
+    {{ range $ticket_key := .missing_tickets }}
+      {{- $ticket := index $.tickets $ticket_key }}
+    - [{{ $ticket.key }}]({{ $ticket.url }}) - {{ $ticket.title }}
+    {{- end }}
+    {{- end }}
+
+    {{- define "commit line" }}
+      {{- $commit := . -}}
+      - {{ if $commit.url }}[`{{ $commit.short_hash }}`]({{ $commit.url }}){{ else }}`{{ $commit.short_hash }}`{{ end }} {{ $commit.topic }}
+      {{- if $commit.authors }} by `{{ $commit.authors | join ", " }}`{{ end }}
+    {{- end }}

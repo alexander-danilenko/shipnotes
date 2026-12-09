@@ -1,0 +1,6 @@
+# Compound Engineering plans and brainstorms: scratch for in-flight features; outcomes go through /ce-compound.
+/plans/
+/claude-plans/
+/brainstorms/
+# factory-local run ledgers: per-run scratch, read before opening PRs.
+/factory-runs/

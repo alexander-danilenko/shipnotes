@@ -2,8 +2,10 @@ package git
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -26,10 +28,38 @@ var validHost = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 // It is best-effort: when there is no remote, or its URL cannot be parsed, it
 // returns an empty string (and never an error). This lets the tool work with
 // zero configuration in the common case while still allowing the user to
-// override it with --github-repo or SHIPNOTES_GITHUB_REPO.
+// override it with the github.repo key (the --github.repo= flag, or
+// SHIPNOTES_GITHUB_REPO).
 func InferRemoteBaseURL(ctx context.Context, dir string) string {
-	raw := remoteURL(ctx, dir)
-	if raw == "" {
+	return baseURLFromRemote(ctx, remoteURL(ctx, dir))
+}
+
+// remoteNames lists the remotes that name the repository's own GitHub
+// repository, in the order they are tried: origin, then upstream.
+var remoteNames = []string{"origin", "upstream"}
+
+// MatchingRemote returns the name of the remote ("origin", then "upstream")
+// whose URL points at the repository with web base baseURL, or "" when neither
+// does, as when github.repo names a different repository than the clone's.
+func MatchingRemote(ctx context.Context, dir, baseURL string) string {
+	for _, remote := range remoteNames {
+		out, err := gitIn(ctx, dir, "remote", "get-url", remote)
+		if err != nil {
+			continue
+		}
+
+		if found := baseURLFromRemote(ctx, out); found != "" && strings.EqualFold(found, baseURL) {
+			return remote
+		}
+	}
+
+	return ""
+}
+
+// baseURLFromRemote turns a git remote URL into the repository's web base URL,
+// or "" when the URL cannot be parsed.
+func baseURLFromRemote(ctx context.Context, raw string) string {
+	if strings.TrimSpace(raw) == "" {
 		return ""
 	}
 
@@ -100,15 +130,12 @@ func ParseGithubSpec(spec string) (baseURL string, ok bool) {
 // or one cloned before that ref existed, yields an empty string and the caller
 // then treats already-shipped detection as unavailable.
 func InferDefaultBranchRef(ctx context.Context, dir string) string {
-	cmd := exec.CommandContext(ctx, "git", "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
-	cmd.Dir = dir
-
-	out, err := cmd.Output()
+	out, err := gitIn(ctx, dir, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
 	if err != nil {
 		return ""
 	}
 
-	ref := strings.TrimSpace(string(out))
+	ref := strings.TrimSpace(out)
 	if !IsValidRefName(ref) {
 		return ""
 	}
@@ -116,20 +143,120 @@ func InferDefaultBranchRef(ctx context.Context, dir string) string {
 	return ref
 }
 
+// ErrNoRangeStart means no tag on the remote is reachable from HEAD, so the
+// range has no default start and the user has to name one.
+var ErrNoRangeStart = errors.New(
+	"no release tag reachable from HEAD was found on the remote: pass a ref or set git.last_ref",
+)
+
+// NewestReachableTag returns the newest tag on remote whose commit is an
+// ancestor of HEAD: the last release this branch already contains, and so the
+// default start of the reported range. remote "" means the repository's first
+// remote.
+//
+// It returns the tag's name for display and the object hash it points at. The
+// hash is what to pass to Log, because the tag can exist on the remote without
+// being fetched under that name locally.
+//
+// Tags are tried newest version first (`--sort=-v:refname`). A tag whose commit
+// is missing locally, or that sits on a branch HEAD never merged, is skipped.
+// With no remote or no reachable tag it returns ErrNoRangeStart.
+func NewestReachableTag(ctx context.Context, dir, remote string) (tag, hash string, err error) {
+	if remote == "" {
+		remote = firstRemote(ctx, dir)
+		if remote == "" {
+			return "", "", ErrNoRangeStart
+		}
+	}
+
+	// A remote name shaped like an option would be read by git as one.
+	if !IsValidRefName(remote) {
+		return "", "", fmt.Errorf("invalid git remote name %q: expected a name such as \"origin\"", remote)
+	}
+
+	output, err := gitIn(ctx, dir, "ls-remote", "--tags", "--refs", "--sort=-v:refname", remote)
+	if err != nil {
+		return "", "", fmt.Errorf("could not list the tags on remote %q: %w", remote, err)
+	}
+
+	// Each line is "<hash>\trefs/tags/<name>".
+	for line := range strings.SplitSeq(output, "\n") {
+		hash, ref, ok := strings.Cut(strings.TrimSpace(line), "\t")
+		if !ok || !isValidHashFormat(hash) {
+			continue
+		}
+
+		// Exit status 0 means "is an ancestor"; 1 means it is not, and 128 means
+		// the object is not here. Both failures mean the same: skip the tag.
+		if _, err := gitIn(ctx, dir, "merge-base", "--is-ancestor", hash, "HEAD"); err == nil {
+			return strings.TrimPrefix(ref, "refs/tags/"), hash, nil
+		}
+	}
+
+	return "", "", ErrNoRangeStart
+}
+
+// firstRemote returns the first remote `git remote` lists, or "" when there is
+// none.
+func firstRemote(ctx context.Context, dir string) string {
+	output, err := gitIn(ctx, dir, "remote")
+	if err != nil {
+		return ""
+	}
+
+	name, _, _ := strings.Cut(strings.TrimSpace(output), "\n")
+
+	return name
+}
+
+// gitIn runs `git <args...>` in dir and returns its stdout.
+func gitIn(ctx context.Context, dir string, args ...string) (string, error) {
+	return gitWithEnv(ctx, dir, nil, args...)
+}
+
+// gitWithEnv runs `git <args...>` in dir with extra environment variables
+// (NAME=value) added to this process's own, and returns its stdout.
+//
+// Every git command in this package except the piped pair in runPiped runs
+// here. On failure the error carries git's own stderr, so the user reads git's
+// reason ("not a git repository", "could not read from remote repository")
+// instead of a bare "exit status 128".
+func gitWithEnv(ctx context.Context, dir string, env []string, args ...string) (string, error) {
+	//nolint:gosec // G204: the program is always "git"; callers format-check every ref and remote argument.
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = dir
+
+	if env != nil {
+		cmd.Env = append(os.Environ(), env...)
+	}
+
+	var stdout, stderr strings.Builder
+
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+
+	if err := cmd.Run(); err != nil {
+		stderrText := strings.TrimSpace(stderr.String())
+		if stderrText != "" {
+			return "", fmt.Errorf("%w: %s", err, stderrText)
+		}
+
+		return "", err
+	}
+
+	return stdout.String(), nil
+}
+
 // remoteURL returns the fetch URL of the repository's "origin" remote, falling
 // back to "upstream". It returns an empty string when neither exists.
 func remoteURL(ctx context.Context, dir string) string {
-	for _, remote := range []string{"origin", "upstream"} {
-		//nolint:gosec // G204: fixed git subcommand; the remote name is a hardcoded literal.
-		cmd := exec.CommandContext(ctx, "git", "remote", "get-url", remote)
-		cmd.Dir = dir
-
-		out, err := cmd.Output()
+	for _, remote := range remoteNames {
+		out, err := gitIn(ctx, dir, "remote", "get-url", remote)
 		if err != nil {
 			continue
 		}
 
-		if trimmed := strings.TrimSpace(string(out)); trimmed != "" {
+		if trimmed := strings.TrimSpace(out); trimmed != "" {
 			return trimmed
 		}
 	}

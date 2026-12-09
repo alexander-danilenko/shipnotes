@@ -1,0 +1,129 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/alexander-danilenko/shipnotes/master/schema/shipnotes.schema.json
+
+# Template "jira_simple": commits whose subject starts with a Jira key, such as
+# "PROJ-123 Fix the login page". Every commit lands in Changes, linked to its
+# tickets. Every key is described in the "example" template
+# (shipnotes init example).
+
+# Env files loaded into the environment, most specific first: the first file to
+# set a variable wins, and a real environment variable wins over all of them.
+# Relative paths start at this file's folder; missing files are skipped.
+env_files:
+  - .env.local
+  - .env
+
+groups:
+  - name: Changes
+  # Commits carrying a ticket outside the jira.filter.jql result.
+  - name: Outside Release
+
+jira:
+  enabled: true
+
+  # Your Jira site.
+  base_url: https://acme.atlassian.net
+
+  # The account email and an API token are required. Keep them out of this
+  # committed file: set SHIPNOTES_JIRA_EMAIL and SHIPNOTES_JIRA_TOKEN in
+  # .env.local, or refer to variables you already have:
+  # email: ${JIRA_EMAIL}
+  # token: ${JIRA_API_TOKEN}
+
+  # The ticket key at the start of the subject.
+  commit_subject_regex: /^[A-Z][A-Z0-9]+-[0-9]+/
+
+  filter:
+    # Optional: limit the release to the tickets this query returns, such as
+    # fixVersion = earliestUnreleasedVersion(PROJ). Empty: every ticket matches.
+    # Tickets outside the result stay in the notes; the routing rule below
+    # routes their commits.
+    jql: ""
+
+# Steps that rewrite each commit's subject and body after routing.
+# jira_markdown_links turns the commit's ticket keys into links to Jira:
+# "PROJ-123" -> "[PROJ-123](<base_url>/browse/PROJ-123)".
+preprocessors:
+  - jira_markdown_links
+
+# Each commit runs through the routing rules top to bottom. A rule matches
+# when all its conditions hold, then applies its actions: add_group: <name>,
+# skip (leave the commit out) or break (stop here). subject matches the first
+# line of the message, body the whole message; each takes one regex written
+# /pattern/flags (i: ignore case, m: multiline). Combine conditions with
+# or: [...], and: [...] and not: {...}. The "example" template lists every
+# condition.
+routing:
+  # Merge commits say nothing new: leave them out.
+  - subject: /^merge (branch|pull request|remote-tracking branch)/i
+    actions: [skip, break]
+
+  # Commits carrying a ticket outside the jira.filter.jql result. Drop break
+  # to let them join other groups too.
+  - ticket_filter_match: false
+    actions:
+      - add_group: Outside Release
+      - break
+
+  # Everything else is a change.
+  - subject: /./
+    actions:
+      - add_group: Changes
+
+# The Markdown output (the default format), as a Go text/template
+# (https://pkg.go.dev/text/template). It reads the same data --format=json
+# writes; schema/shipnotes-output.schema.json describes every key. The
+# "example" template explains how to write one.
+markdown:
+  template: |
+    {{- /*
+      Release notes grouped by Jira ticket. Under each group, every ticket is
+      listed once with its commits from that group; commits without a ticket
+      follow. The data is the same that --format=json writes, and
+      schema/shipnotes-output.schema.json describes every key.
+    */ -}}
+    ## Changelog
+
+    {{- range $group_name := .groups_order }}
+      {{- $group := index $.groups $group_name }}
+
+    ### {{ $group_name }}
+    {{ range $ticket_key := $group.tickets_order }}
+      {{- $ticket := index $.tickets $ticket_key }}
+    - [{{ $ticket.key }}]({{ $ticket.url }}) - {{ $ticket.title }}
+      {{- range $commit_hash := index $group.tickets $ticket_key }}
+        {{- $commit := index $.commits $commit_hash }}
+      {{ template "commit line" $commit }}
+      {{- end }}
+    {{- end }}
+
+    {{- range $commit_hash := $group.commits }}
+      {{- $commit := index $.commits $commit_hash }}
+      {{- if not $commit.tickets }}
+    {{ template "commit line" $commit }}
+      {{- end }}
+    {{- end }}
+    {{- end }}
+
+    {{- if .ungrouped }}
+
+    ### Ungrouped
+    {{ range $commit_hash := .ungrouped }}
+      {{- $commit := index $.commits $commit_hash }}
+    {{ template "commit line" $commit }}
+    {{- end }}
+    {{- end }}
+
+    {{- if .missing_tickets }}
+
+    ## Missing tickets
+    {{ range $ticket_key := .missing_tickets }}
+      {{- $ticket := index $.tickets $ticket_key }}
+    - [{{ $ticket.key }}]({{ $ticket.url }}) - {{ $ticket.title }}
+    {{- end }}
+    {{- end }}
+
+    {{- define "commit line" }}
+      {{- $commit := . -}}
+      - {{ if $commit.url }}[`{{ $commit.short_hash }}`]({{ $commit.url }}){{ else }}`{{ $commit.short_hash }}`{{ end }} {{ $commit.topic }}
+      {{- if $commit.authors }} by `{{ $commit.authors | join ", " }}`{{ end }}
+    {{- end }}

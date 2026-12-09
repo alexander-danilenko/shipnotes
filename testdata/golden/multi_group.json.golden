@@ -1,0 +1,69 @@
+{
+  "$schema": "https://example.com/shipnotes-output.schema.json",
+  "generated_at": "2026-12-08T10:30:00Z",
+  "repository_url": "https://github.com/acme/widgets",
+  "commits": {
+    "1111111ccccccccccccccccccccccccccccccccc": {
+      "hash": "1111111ccccccccccccccccccccccccccccccccc",
+      "short_hash": "1111111",
+      "url": "https://github.com/acme/widgets/commit/1111111ccccccccccccccccccccccccccccccccc",
+      "topic": "fix: retry uploads",
+      "body": "fix: retry uploads",
+      "authors": [
+        "Jane Smith"
+      ],
+      "groups": [
+        "Fixes"
+      ],
+      "tickets": [],
+      "pull_requests": []
+    },
+    "2222222ccccccccccccccccccccccccccccccccc": {
+      "hash": "2222222ccccccccccccccccccccccccccccccccc",
+      "short_hash": "2222222",
+      "url": "https://github.com/acme/widgets/commit/2222222ccccccccccccccccccccccccccccccccc",
+      "topic": "Revert \"fix: retry uploads\"",
+      "body": "Revert \"fix: retry uploads\"\n\nThis reverts commit 1111111ccccccccccccccccccccccccccccccccc.",
+      "authors": [
+        "Bob"
+      ],
+      "groups": [
+        "Fixes",
+        "Reverted"
+      ],
+      "tickets": [],
+      "pull_requests": []
+    }
+  },
+  "commits_order": [
+    "1111111ccccccccccccccccccccccccccccccccc",
+    "2222222ccccccccccccccccccccccccccccccccc"
+  ],
+  "groups": {
+    "Fixes": {
+      "commits": [
+        "1111111ccccccccccccccccccccccccccccccccc",
+        "2222222ccccccccccccccccccccccccccccccccc"
+      ],
+      "tickets": {},
+      "tickets_order": []
+    },
+    "Reverted": {
+      "commits": [
+        "2222222ccccccccccccccccccccccccccccccccc"
+      ],
+      "tickets": {},
+      "tickets_order": []
+    }
+  },
+  "groups_order": [
+    "Fixes",
+    "Reverted"
+  ],
+  "ungrouped": [],
+  "projects": {},
+  "projects_order": [],
+  "tickets": {},
+  "tickets_order": [],
+  "missing_tickets": []
+}

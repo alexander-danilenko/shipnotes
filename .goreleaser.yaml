@@ -1,13 +1,21 @@
 # yaml-language-server: $schema=https://goreleaser.com/static/schema.json
 # GoReleaser configuration — https://goreleaser.com
 #
-# Invoked by .github/workflows/release.yml when a push to main bumps const
+# Invoked by .github/workflows/release.yml when a push to master bumps const
 # version in main.go. The version lives in that const, not in ldflags.
 # It cross-compiles the binary for every supported platform, packages the
 # archives and a checksums file, and publishes them as a GitHub release.
 #
-# Try it locally without publishing:
-#   goreleaser release --snapshot --clean   # builds into ./dist, no upload
+# The release notes are not GoReleaser's changelog: release.yml writes them with
+# shipnotes (configured by .shipnotes.yml) and passes them in with
+# --release-notes, which skips GoReleaser's own changelog.
+#
+# Try it locally without publishing (builds into ./dist, no upload):
+#   go run . "$(git describe --tags --abbrev=0 --match 'v*')" -o /tmp/release-notes.md
+#   goreleaser release --snapshot --clean --release-notes=/tmp/release-notes.md
+# --snapshot skips the changelog step, so it never reads the notes file. To see
+# GoReleaser load it, tag a throwaway clone and run
+#   goreleaser release --clean --skip=publish,validate,announce --release-notes=<file>
 version: 2
 
 builds:
@@ -41,18 +49,6 @@ archives:
 
 checksum:
   name_template: checksums.txt
-
-changelog:
-  sort: asc
-  # Keep the auto-generated notes focused on user-facing changes.
-  filters:
-    exclude:
-      - "^docs:"
-      - "^test:"
-      - "^chore:"
-      - "^ci:"
-      - "Merge pull request"
-      - "Merge branch"
 
 release:
   draft: false

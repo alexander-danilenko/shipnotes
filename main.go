@@ -1,12 +1,15 @@
-// Command shipnotes generates a Markdown release notes file from git
-// history, enriching each commit with the status of its linked Jira issue.
+// Command shipnotes generates release notes from git history: it sorts the
+// commits since the last release into groups with the commit parsers in
+// .shipnotes.yml, optionally links them to their Jira tickets, and writes the
+// notes as Markdown or JSON.
 //
 // Usage:
 //
-//	shipnotes <commit_hash> [-o output.md] [--repo-dir DIR] [--jql "key IN (ABC-1, ABC-2)"]
+//	shipnotes init <template>
+//	shipnotes [<ref>] [-o FILE] [--format markdown|json] [--<config.key>=<value> ...]
 //
-// It is a single, dependency-free binary: the only thing it needs at runtime is
-// the git command and network access to the Jira REST API.
+// It is a single static binary: at runtime it needs only the git command, and
+// network access to the Jira REST API when Jira is enabled.
 //
 // The code is organized as a DDD / hexagonal architecture:
 //
@@ -26,7 +29,7 @@ import (
 // It is the one source of the release version: when a push to main changes it,
 // .github/workflows/release.yml tags v<version> and GoReleaser publishes the
 // release (see "Releases" in CLAUDE.md).
-const version = "0.5.1"
+const version = "1.0.0"
 
 func main() {
 	os.Exit(cli.Run(os.Args[1:], version))

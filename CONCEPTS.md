@@ -6,35 +6,53 @@ Shared domain vocabulary for this project — entities, named processes, and sta
 
 ### Range
 
-The commits between the ref the user names and the current checkout — the unit of work that one set of release notes describes. Everything reported is derived from the range: nothing outside it appears, and no commit inside it is ever dropped from the commit history.
+The commits between the range start and the current checkout — the unit of work that one set of release notes describes. The range start is the ref the user names, else `git.last_ref`, else the newest release tag `HEAD` contains. Everything reported is derived from the range: nothing outside it appears, and a commit inside it leaves the notes only when a routing rule says `skip`.
 
 ### Release list
 
-The issues the user declares this release is meant to contain, selected by a Jira query. When no release list is given, every issue the range references is summarized instead.
+The tickets the user declares this release is meant to contain, selected by the Jira query `jira.filter.jql`. When no query is set, every ticket the range references is kept.
 
 The release list is a claim about intent; the range is evidence about fact. The summary sections exist to show where the two disagree, which is why an issue can appear in more than one of them rather than being reconciled away.
 
-### Missing
+### Missing tickets
 
-An issue on the release list that no commit in the range carries — expected to ship, but nothing in the range delivers it.
+Tickets on the release list that no commit in the range carries — expected to ship, but nothing in the range delivers them. They stay in the notes like any other ticket, with no commits and `missing_in_range: true`.
 
-### Extra
+### Outside release
 
-An issue carried by a commit in the range that is not on the release list — delivered, but not expected. The counterpart of Missing.
+A commit carrying a ticket that is not on the release list — delivered, but not expected. Its tickets stay in the notes with `match_filter: false`, and a `ticket_filter_match: false` routing rule routes the commit like any other rule. The counterpart of Missing tickets; v1 called it Extra.
 
-## Gates
+## Classification
 
-### Gate
+### Group
 
-A rule that moves commits or issues out of the release summary and into a section of their own. The gates run in a fixed order — exclusion, then reverts, then already-shipped — and the earliest one to catch an item wins, so an excluded commit is never also reported as a revert.
+A named section of the notes. The config's `groups` list fixes their order; a commit can join several groups and is shown under each. A commit that joins none is shown under Ungrouped, so nothing is silently hidden.
 
-A gate relocates rather than deletes. The item is still shown, in a section that says why it does not count as new work, so the notes remain auditable and nothing is silently hidden.
+### Routing rule
+
+One ordered rule in `routing`: conditions on a commit that must all hold, and actions to apply when they do — add the commit to a group, `skip` it, or `break` so later rules do not run. Routing rules replaced v1's fixed gates, and the commit parsers of early v2.
+
+### Condition
+
+One test a routing rule applies to a commit: on the commit itself (`subject`, `body`, `already_shipped`) or on its tickets (`ticket_status_label`, `ticket_title`, `ticket_project_code`, `ticket_project_name`, `ticket_filter_match`). A ticket condition holds when any of the commit's tickets matches. Conditions combine with `and`, `or` and `not`; there are no negated `*_not` keys. Each condition is one file in `internal/domain/routing/conditions` and one entry in its registry. Not to be confused with `jira.filter`, the JQL query that names the release's tickets.
+
+### Preprocessor
+
+A named step that rewrites each commit's text after routing and before the output is built: `github_markdown_links` and `jira_markdown_links` turn references into Markdown links. Routing always sees the original text.
+
+### Gate (v1)
+
+In v1, a fixed rule that moved commits or issues out of the release summary into a section of their own — exclusion, then reverts, then already-shipped. Each became a routing rule the config controls: exclusion is a `skip`, reverts a `/^revert/i` rule, already-shipped an `already_shipped` condition. The principle carries over: work is relocated into a section that says why, rather than hidden.
+
+### Validation gate
+
+One of the three passes that check the config: the main file alone, then main + local file, then with every env and flag override. Each problem names its gate, key and source, so the user knows which layer to fix.
 
 ### Already shipped
 
-An issue with nothing left to ship in the range, because every commit carrying it re-lands a change that has already gone out. One such commit is not enough: an issue that also carries ordinary new work stays in the release, so a ticket spanning a hotfix and a follow-up is never erased.
+A commit that re-lands a change which has already gone out. It is a per-commit flag that the `already_shipped` condition reads; what the notes do with it is up to the config.
 
-A change can have gone out in two shapes. It was cherry-picked away to a release branch and shipped from there, leaving the record on the copy rather than on the commit in the range; or it was applied to the release branch directly and the development branch merged in afterwards, putting both copies of one change inside a single range under different hashes. In the second shape every copy counts as already shipped — flagging one side alone would leave the issue reading as new work.
+A change can have gone out in two shapes. It was cherry-picked away to a release branch and shipped from there, leaving the record on the copy rather than on the commit in the range; or it was applied to the release branch directly and the development branch merged in afterwards, putting both copies of one change inside a single range under different hashes. In the second shape every copy counts as already shipped — flagging one side alone would leave that change reading as new work.
 
 ### Shipped ref
 
@@ -45,3 +63,4 @@ It says *where* to look for evidence of an earlier release, never *what* counts 
 ## Flagged ambiguities
 
 - "Release branch" is used loosely in conversation for both the branch a release is cut *from* and the Shipped ref scanned for already-released work. These are frequently different branches; prefer Shipped ref when the scanned branch is meant.
+- "Gate" names two different things. In the v1 sense, a gate relocates commits or issues into a section of their own; in v2 that is a routing rule's job. The config validation passes are also called gates. Say "validation gate" for the second meaning.

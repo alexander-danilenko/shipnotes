@@ -1,0 +1,168 @@
+// Package cli is the interface layer: the command-line driving adapter and the
+// composition root. It parses arguments, loads the config, has app.module.go
+// build the concrete infrastructure adapters and wire them into the
+// application service, runs the use case, and presents the result. It is the
+// only place that imports every other layer.
+package cli
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/alexander-danilenko/shipnotes/internal/application"
+	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/config"
+	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/terminal"
+)
+
+// Run is the program's real entry point: it returns a process exit code. The
+// version string comes from main.version and is reported by --version. Keeping
+// Run separate from main makes the program straightforward to test.
+func Run(args []string, version string) int {
+	console := terminal.New(os.Stdout)
+
+	options, err := parseArgs(args)
+	if err != nil {
+		// -h/--help is not a failure: the help text has already been printed.
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+
+		return usageError(console, err)
+	}
+
+	// --version short-circuits before any git or config work: print and exit.
+	if options.showVersion {
+		console.Plain("shipnotes " + version)
+
+		return 0
+	}
+
+	repoDir, err := resolveRepoDir(options.repoDir)
+	if err != nil {
+		console.Failure("💥 " + err.Error())
+
+		return 1
+	}
+
+	if options.init {
+		return runInit(console, repoDir, options.template, version)
+	}
+
+	// From here on the run is under way, so the banner goes up first and the
+	// resolution notes and warnings below it read as part of the run rather than
+	// as stray output above the title.
+	console.Header()
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	cfg, err := loadConfig(console, options, repoDir)
+	if err != nil {
+		printConfigError(console, err)
+
+		return 1
+	}
+
+	service, ref, err := newAppModule(ctx, console, cfg, options, repoDir, version)
+	if err != nil {
+		return usageError(console, err)
+	}
+
+	return generate(ctx, console, service, application.Input{
+		CommitHash: ref,
+		OutputPath: options.outputPath(),
+		JQL:        cfg.Jira.Filter.JQL,
+	})
+}
+
+// runInit writes the named config template into the repository root and says
+// what to do next. It never edits .gitignore (KTD12); it only prints the hint.
+func runInit(console *terminal.Console, repoDir, template, version string) int {
+	path, err := writeStarterConfig(repoDir, template, version)
+	if err != nil {
+		console.Failure("💥 " + err.Error())
+
+		return 1
+	}
+
+	console.Success("✨ Wrote " + path)
+	console.Dim("Add .shipnotes.local.yml to .gitignore: it is meant for your own secrets and overrides.")
+
+	return 0
+}
+
+// usageError reports a bad argument the same way everywhere: the message, then
+// the pointer to --help, then the failing exit code the caller returns.
+func usageError(console *terminal.Console, err error) int {
+	console.Failure("💥 " + err.Error())
+	console.Dim("Run 'shipnotes --help' for usage.")
+
+	return 1
+}
+
+// loadConfig reads the config files (gates 1 and 2), loads the env files, and
+// applies the env and flag overrides (gate 3), in that order (R7): env
+// overrides first, so a flag wins.
+func loadConfig(console *terminal.Console, opts options, repoDir string) (config.Config, error) {
+	files, err := config.LoadFiles(repoDir)
+	if err != nil {
+		return config.Config{}, err
+	}
+
+	if warning, ok := config.CommittedTokenWarning(files.Main); ok {
+		console.Warn("⚠️  " + warning)
+	}
+
+	// env_files itself may be overridden, so the overrides are read twice:
+	// once to find the env files, and again with the variables they set.
+	if err := config.LoadEnvFiles(files, append(config.EnvOverrides(os.LookupEnv), opts.overrides...)); err != nil {
+		return config.Config{}, err
+	}
+
+	overrides := append(config.EnvOverrides(os.LookupEnv), opts.overrides...)
+
+	return config.Finalize(files, overrides)
+}
+
+// outputSchemaURL is the JSON Schema of the JSON output, pinned to the tag of
+// the shipnotes version that writes it.
+func outputSchemaURL(version string) string {
+	return "https://raw.githubusercontent.com/alexander-danilenko/shipnotes/v" + version +
+		"/schema/shipnotes-output.schema.json"
+}
+
+// printNotices shows the resolver's notices in order: a warning with a warning
+// sign, a note dimmed.
+func printNotices(console *terminal.Console, notices []notice) {
+	for _, notice := range notices {
+		if notice.severity == noticeWarning {
+			console.Warn("⚠️  " + notice.text)
+		} else {
+			console.Dim(notice.text)
+		}
+	}
+}
+
+// generate runs the use case and presents the outcome, returning the process
+// exit code.
+func generate(
+	ctx context.Context, console *terminal.Console, service *application.Service, input application.Input,
+) int {
+	result, err := service.Run(ctx, input)
+	if err != nil {
+		console.Failure("\n💥 Failed to generate release notes\n")
+		console.Plain(err.Error())
+
+		return 1
+	}
+
+	console.Success(fmt.Sprintf("\n✨ Generated release notes for %d commits", result.CommitCount))
+	console.Dim("📄 Written to: " + result.OutputPath)
+
+	return 0
+}

@@ -1,0 +1,14 @@
+## Changelog
+
+### Ready
+
+- [`1111111`](https://github.com/acme/widgets/commit/1111111bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) fe-1: add login (#7) by `Jane Smith`
+- [`2222222`](https://github.com/acme/widgets/commit/2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) OPS-2 FE-1: tune pool by `Jane Smith, Bob`
+
+### Outside release
+
+- [`3333333`](https://github.com/acme/widgets/commit/3333333bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) FE-50: unrelated tweak by `Bob`
+
+## Missing tickets
+
+- [FE-9](https://acme.atlassian.net/browse/FE-9) - Document the API

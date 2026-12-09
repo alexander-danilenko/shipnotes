@@ -1,0 +1,59 @@
+{
+  "$schema": "https://example.com/shipnotes-output.schema.json",
+  "generated_at": "2026-12-08T10:30:00Z",
+  "repository_url": "https://github.com/acme/widgets",
+  "commits": {
+    "1111111ddddddddddddddddddddddddddddddddd": {
+      "hash": "1111111ddddddddddddddddddddddddddddddddd",
+      "short_hash": "1111111",
+      "url": "https://github.com/acme/widgets/commit/1111111ddddddddddddddddddddddddddddddddd",
+      "topic": "feat: search",
+      "body": "feat: search",
+      "authors": [
+        "Jane Smith"
+      ],
+      "groups": [
+        "Features"
+      ],
+      "tickets": [],
+      "pull_requests": []
+    },
+    "2222222ddddddddddddddddddddddddddddddddd": {
+      "hash": "2222222ddddddddddddddddddddddddddddddddd",
+      "short_hash": "2222222",
+      "url": "https://github.com/acme/widgets/commit/2222222ddddddddddddddddddddddddddddddddd",
+      "topic": "wip",
+      "body": "wip",
+      "authors": [
+        "Bob"
+      ],
+      "groups": [],
+      "tickets": [],
+      "pull_requests": []
+    }
+  },
+  "commits_order": [
+    "1111111ddddddddddddddddddddddddddddddddd",
+    "2222222ddddddddddddddddddddddddddddddddd"
+  ],
+  "groups": {
+    "Features": {
+      "commits": [
+        "1111111ddddddddddddddddddddddddddddddddd"
+      ],
+      "tickets": {},
+      "tickets_order": []
+    }
+  },
+  "groups_order": [
+    "Features"
+  ],
+  "ungrouped": [
+    "2222222ddddddddddddddddddddddddddddddddd"
+  ],
+  "projects": {},
+  "projects_order": [],
+  "tickets": {},
+  "tickets_order": [],
+  "missing_tickets": []
+}

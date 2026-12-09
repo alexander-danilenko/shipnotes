@@ -1,78 +1,39 @@
-# Release Notes
+{{- /*
+  The built-in release notes template. It reads the same data that
+  --format=json writes; schema/shipnotes-output.schema.json describes every key.
+*/ -}}
+## Changelog
 
-- **Generated:** {{ .Header.Date }}
-{{ if .Header.Repository }}- **Repository:** {{ .Header.Repository }}
-{{ end }}
-{{ if .Summary -}}
-## Release summary
+{{- range $group_name := .groups_order }}
+  {{- $group := index $.groups $group_name }}
 
-{{ range .Summary.ByStatus }}{{ if .Issues -}}
-### {{ .Status }}
+### {{ $group_name }}
+{{ range $commit_hash := $group.commits }}
+  {{- $commit := index $.commits $commit_hash }}
+{{ template "commit line" $commit }}
+{{- end }}
+{{- end }}
 
-{{ range .Issues -}}
-- [{{ if .Checked }}x{{ else }} {{ end }}] [{{ .Key }}]({{ .URL }}) {{ .Title }}
-{{ end }}
-{{ end }}{{ end }}
-{{ if .Summary.Missing -}}
-## Missing
+{{- if .ungrouped }}
 
-{{ range .Summary.Missing -}}
-- [{{ if .Checked }}x{{ else }} {{ end }}] [{{ .Key }}]({{ .URL }}) {{ .Title }}
-{{ end }}
-{{ end }}
-{{ if .Summary.Extra -}}
-## Extra (not in release list)
+### Ungrouped
+{{ range $commit_hash := .ungrouped }}
+  {{- $commit := index $.commits $commit_hash }}
+{{ template "commit line" $commit }}
+{{- end }}
+{{- end }}
 
-{{ range .Summary.Extra }}{{ if .Issues -}}
-**{{ .Status }}**
-{{ range .Issues -}}
-- [{{ if .Checked }}x{{ else }} {{ end }}] [{{ .Key }}]({{ .URL }}) {{ .Title }}
-{{ end }}
-{{ end }}{{ end -}}
-{{ end }}
-{{ if .Summary.AlreadyShipped -}}
-## Already shipped
+{{- if .missing_tickets }}
 
-{{ range .Summary.AlreadyShipped }}{{ if .Issues -}}
-**{{ .Status }}**
-{{ range .Issues -}}
-- [{{ if .Checked }}x{{ else }} {{ end }}] [{{ .Key }}]({{ .URL }}) {{ .Title }}
-{{ end }}
-{{ end }}{{ end -}}
-{{ end -}}
-{{ if .Summary.Reverted -}}
-## Reverted commits
+## Missing tickets
+{{ range $ticket_key := .missing_tickets }}
+  {{- $ticket := index $.tickets $ticket_key }}
+- [{{ $ticket.key }}]({{ $ticket.url }}) - {{ $ticket.title }}
+{{- end }}
+{{- end }}
 
-{{ range .Summary.Reverted -}}
-- [ ] {{ if .URL }}[`{{ .Hash }}`]({{ .URL }}){{ else }}`{{ .Hash }}`{{ end }} {{ .FormattedTopic }}
-{{ end }}
-{{ end -}}
-{{ if .Summary.Reapplied -}}
-## Reapplied commits
-
-{{ range .Summary.Reapplied -}}
-- [ ] {{ if .URL }}[`{{ .Hash }}`]({{ .URL }}){{ else }}`{{ .Hash }}`{{ end }} {{ .FormattedTopic }}
-{{ end }}
-{{ end -}}
-{{ if .Summary.Excluded -}}
-## Excluded commits
-
-{{ range .Summary.Excluded -}}
-- [ ] {{ if .URL }}[`{{ .Hash }}`]({{ .URL }}){{ else }}`{{ .Hash }}`{{ end }} {{ .FormattedTopic }}
-{{ end }}
-{{ end -}}
-{{ end -}}
-{{ if .Authors -}}
-## Participants
-
-{{ range .Authors -}}
-- `{{ . }}`
-{{ end }}
-{{ end -}}
-## Commit history
-
-| Hash | Jira Key | Jira Status | Commit Message | Authors |
-|------|----------|-------------|----------------|---------|
-{{ range .Commits -}}
-| {{ if .URL }}[`{{ .Hash }}`]({{ .URL }}){{ else }}`{{ .Hash }}`{{ end }} | {{ if .JiraIssueKey }}[{{ .JiraIssueKey }}]({{ .JiraIssueURL }}){{ else }}N/A{{ end }} | {{ .Status }} | {{ .FormattedTopic }} | {{ .Authors }} |
-{{ end -}}
+{{- define "commit line" }}
+  {{- $commit := . -}}
+  - {{ if $commit.url }}[`{{ $commit.short_hash }}`]({{ $commit.url }}){{ else }}`{{ $commit.short_hash }}`{{ end }} {{ $commit.topic }}
+  {{- if $commit.authors }} by `{{ $commit.authors | join ", " }}`{{ end }}
+{{- end }}
