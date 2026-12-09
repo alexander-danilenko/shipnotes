@@ -29,6 +29,15 @@ The two JSON Schemas are contracts, and each has a Go twin. **A change to either
 
 `config/schema_sync_test.go` and `jsonoutput/schema_sync_test.go` catch drift in key names and required lists only; types, descriptions and defaults are kept in step by hand.
 
+## Keep package READMEs in sync (mandatory)
+
+Every package and every layer folder under `internal/` (`application`, `cli`, `domain`, `infrastructure` and each package inside them) has a `README.md`, so a reader can orient in a folder without opening its files. **A change that adds, removes, renames or re-roles a file or sub-folder updates that folder's `README.md` in the same change.** A README holds:
+
+- `# <package> — <what it is>`, then a short paragraph: what the package is for and what it does, in plain English for a reader who has never written Go.
+- `## File map`: a ` ```text ` block listing every entry in the folder (tests and sub-folders included, the README itself excluded), grouped by role. A group name sits on its own unindented line; each entry is indented two spaces, then its name, then a one-line description. Groups follow the role order of "File naming": Module, Controller, Services, Entities, Conditions, Ports, Adapters, Mappers, DTOs, Enums, Errors, Helpers (plain-named `.go` files), Package doc (`doc.go`), Folders (sub-folders, written `name/`), Other, Tests. Leave out empty groups.
+
+A layer folder holding only packages (`domain/`, `infrastructure/`) lists them under Folders. A folder of assets alone, such as `markdown/templates/`, needs no README; its parent lists it. `readme_sync_test.go` fails when a README is missing, or when its File map misses an entry, lists one that no longer exists, or puts one under the wrong group; descriptions are kept true by hand.
+
 ## Keep the JSON output index-rich (mandatory)
 
 A Markdown template (`markdown.template`) reads exactly the `--format=json` document and nothing else, so **anything a template could need must be in the JSON**: a user must be able to iterate over anything and reference anything without computing it.
@@ -113,10 +122,12 @@ Prefer the **Go language server (`gopls`) via the LSP tool** when it is availabl
 ```text
 shipnotes/
 ├── main.go                          # Thin entry point: calls cli.Run.
+├── readme_sync_test.go              # Keeps each internal/ README's File map in step with its folder.
 ├── CONCEPTS.md                      # Shared domain vocabulary (range, gates, already
 │                                    #   shipped, shipped ref) — relevant when orienting
 │                                    #   to the codebase or discussing domain concepts.
 ├── internal/                         # Files are <subject>.<role>.go: see "File naming" below.
+│                                     #   Every package and layer has a README.md with its File map.
 │   ├── domain/                       # THE CORE — entities + ports, no I/O.
 │   │   ├── commit/   commit.entity.go       #   Commit entity + cherry-pick/revert-trailer rules.
 │   │   │             repository.port.go     #   Port: read commits (Validate, Log).
