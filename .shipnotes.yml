@@ -1,0 +1,54 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/alexander-danilenko/shipnotes/master/schema/shipnotes.schema.json
+
+# shipnotes' own release notes. .github/workflows/release.yml runs shipnotes
+# with this file on every release and publishes the Markdown as the GitHub
+# Release body, so every commit subject here is release copy.
+# Every key is described in templates/example.config_template.yml.
+
+# One group per Conventional Commit type this repository uses. A type with no
+# rule below (perf, revert, style, build) lands under "Ungrouped": add a group
+# and a rule for it here when that happens.
+groups:
+  - name: Breaking Changes
+  - name: Features
+  - name: Fixes
+  - name: Refactoring
+  - name: Documentation
+  - name: Tests
+  - name: CI
+  - name: Chores
+
+routing:
+  # Merge commits say nothing new: leave them out.
+  - subject: /^merge (branch|pull request|remote-tracking branch)/i
+    actions: [skip, break]
+
+  # "feat!: ..." or a BREAKING CHANGE footer. No break, so the commit also
+  # lands in its type's group below.
+  - or:
+      - subject: '/^[a-z]+(\([^)]*\))?!:/i'
+      - body: /^BREAKING[ -]CHANGE:/m
+    actions:
+      - add_group: Breaking Changes
+
+  - subject: /^feat\b/i
+    actions:
+      - add_group: Features
+  - subject: /^fix\b/i
+    actions:
+      - add_group: Fixes
+  - subject: /^refactor\b/i
+    actions:
+      - add_group: Refactoring
+  - subject: /^docs\b/i
+    actions:
+      - add_group: Documentation
+  - subject: /^test\b/i
+    actions:
+      - add_group: Tests
+  - subject: /^ci\b/i
+    actions:
+      - add_group: CI
+  - subject: /^chore\b/i
+    actions:
+      - add_group: Chores

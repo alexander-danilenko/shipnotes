@@ -203,6 +203,7 @@ Then review the resulting diff before committing it — the diff *is* the record
 - While `develop` holds an unreleased version, a ticket does not bump it again: the next release ships that version.
 - `feat` → minor (`0.4.2` → `0.5.0`). Every other type → patch (`0.4.0` → `0.4.1`). A breaking change (`!`) → major once past `1.0.0`.
 - A bump reaching `master` (through the confirmed `develop` → `master` merge, see [Branches](#branches)) is a release: `.github/workflows/release.yml` runs the tests, tags `v<version>`, and GoReleaser (`.goreleaser.yaml`) publishes the GitHub Release. Never tag by hand. Try the config locally with `goreleaser release --snapshot --clean`.
+- The release body is written by shipnotes itself: before tagging, `release.yml` runs `go run .` at the released commit with the committed `.shipnotes.yml`, from the previous `v*` tag, and passes the Markdown to GoReleaser with `--release-notes`. Every commit subject is therefore release copy. A commit under "Ungrouped" on a release page means `.shipnotes.yml` needs a group and a routing rule for its type, and a shipnotes failure stops the release before any tag exists.
 
 ## Ticket management
 
