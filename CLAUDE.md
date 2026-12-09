@@ -8,11 +8,11 @@ This file tells Claude Code (and any human) how to work in this project.
 
 It is a single static binary that runs anywhere Go is installed, with no virtual environment or package install step — the only thing it needs at runtime is the `git` command, plus network access to the Jira REST API when Jira is enabled.
 
-> **Workflow-agnostic by design.** The Go code holds no notion of commit types, groups or "done" statuses: every opinion lives in the config. `groups` lists the sections and their order. `routing` is an ordered list of rules; each is a tree of conditions (`subject`, `body`, `already_shipped`, and the Jira-only `ticket_status_label`, `ticket_title`, `ticket_project_code`, `ticket_project_name` and `ticket_filter_match`) combined with `and`, `or` and `not`, plus actions (`add_group: <name>`, `skip`, `break`). Each condition is one file in `internal/domain/routing/conditions` plus one entry in its registry, which the config's one rule walk (`internal/infrastructure/config/rule.go`) reads to check and build every rule. `preprocessors` lists the steps that rewrite commit text after routing (`github_markdown_links`, `jira_markdown_links`). A commit no routing rule groups still appears, under "Ungrouped", so nothing is silently hidden. Jira is opt-in (`jira.enabled`); `jira.filter.jql` optionally names the release's tickets: every ticket stays in the notes with `match_filter` saying whether the query returned it, a `ticket_filter_match: false` routing rule routes the commits carrying one it did not, and returned tickets no commit carries are listed under "Missing tickets". Already-shipped detection is evidence rather than opinion. When a fix is cherry-picked *out* to a release branch, git writes the `cherry picked from commit …` trailer on the **copy**, so shipnotes scans `git.shipped_ref` (default: the repository's default branch) for those trailers and flags any commit in the range they name. When the fix was applied to the release branch directly and the development branch merged in afterwards, both copies sit in one range, so shipnotes also pairs commits *within* the range, by an `-x` trailer naming another in-range commit or by an identical `git patch-id`. The result is only a per-commit flag that a routing rule's `already_shipped` condition may route. `shipnotes init <template>` writes one of the config templates in `templates/` (`conventional`, `jira_simple`, `jira_conventional`, `example`); with no config file, shipnotes stops and points at `init`.
+> **Workflow-agnostic by design.** The Go code holds no notion of commit types, groups or "done" statuses: every opinion lives in the config. `groups` lists the sections and their order. `routing` is an ordered list of rules; each is a tree of conditions (`subject`, `body`, `already_shipped`, and the Jira-only `ticket_status_label`, `ticket_title`, `ticket_project_code`, `ticket_project_name` and `ticket_filter_match`) combined with `and`, `or` and `not`, plus actions (`add_group: <name>`, `skip`, `break`). Each condition is one file in `internal/domain/routing/conditions` plus one entry in its registry, which the config's one rule walk (`internal/infrastructure/config/rule_walk.go`) reads to check and build every rule. `preprocessors` lists the steps that rewrite commit text after routing (`github_markdown_links`, `jira_markdown_links`). A commit no routing rule groups still appears, under "Ungrouped", so nothing is silently hidden. Jira is opt-in (`jira.enabled`); `jira.filter.jql` optionally names the release's tickets: every ticket stays in the notes with `match_filter` saying whether the query returned it, a `ticket_filter_match: false` routing rule routes the commits carrying one it did not, and returned tickets no commit carries are listed under "Missing tickets". Already-shipped detection is evidence rather than opinion. When a fix is cherry-picked *out* to a release branch, git writes the `cherry picked from commit …` trailer on the **copy**, so shipnotes scans `git.shipped_ref` (default: the repository's default branch) for those trailers and flags any commit in the range they name. When the fix was applied to the release branch directly and the development branch merged in afterwards, both copies sit in one range, so shipnotes also pairs commits *within* the range, by an `-x` trailer naming another in-range commit or by an identical `git patch-id`. The result is only a per-commit flag that a routing rule's `already_shipped` condition may route. `shipnotes init <template>` writes one of the config templates in `templates/` (`conventional`, `jira_simple`, `jira_conventional`, `example`); with no config file, shipnotes stops and points at `init`.
 
 ## Keep ARCHITECTURE.md in sync (mandatory)
 
-[`ARCHITECTURE.md`](./ARCHITECTURE.md) (arc42-light) is the contract for this codebase's structure. **When a change crosses an architectural boundary, update `ARCHITECTURE.md` in the same change** — it's part of the task, not a follow-up. Boundary-crossing means: adding/removing/renaming/moving a package; changing a **port** (interface in `internal/domain/*` or `internal/application/app.go`) or its adapter; changing the flow in `app.go`/`cli.go`; changing runtime/build/config (env vars, `.env`, remote inference); changing `go.mod` deps; changing the output contract (template or golden files); or recording a design decision.
+[`ARCHITECTURE.md`](./ARCHITECTURE.md) (arc42-light) is the contract for this codebase's structure. **When a change crosses an architectural boundary, update `ARCHITECTURE.md` in the same change** — it's part of the task, not a follow-up. Boundary-crossing means: adding/removing/renaming/moving a package; changing a **port** (a `*.port.go` interface in `internal/domain/*` or `internal/application`) or its adapter; changing the flow in `application/generate_notes.service.go`, `cli/cli.controller.go` or the wiring in `cli/app.module.go`; changing runtime/build/config (env vars, `.env`, remote inference); changing `go.mod` deps; changing the output contract (template or golden files); or recording a design decision.
 
 `ARCHITECTURE.md` §12 maps each change to the exact section to edit. Keep edits surgical. Cosmetic edits (local renames, typos, intra-package refactors) need none.
 
@@ -24,8 +24,8 @@ It is a single static binary that runs anywhere Go is installed, with no virtual
 
 The two JSON Schemas are contracts, and each has a Go twin. **A change to either side updates the other in the same change**, never as a follow-up:
 
-- `schema/shipnotes.schema.json` ↔ the config structs in `internal/infrastructure/config/types.go`, plus `templates/example.config_template.yml`. A new, renamed or removed key, a changed type, default or allowed value changes all of them.
-- `schema/shipnotes-output.schema.json` ↔ the `notes` model in `internal/domain/notes/model.go` (its JSON tags) and the JSON golden files. A new, renamed or removed field changes the model, the schema (`properties` and `required`) and the goldens.
+- `schema/shipnotes.schema.json` ↔ the config structs (`internal/infrastructure/config/*.dto.go`, rooted at `config.dto.go`), plus `templates/example.config_template.yml`. A new, renamed or removed key, a changed type, default or allowed value changes all of them.
+- `schema/shipnotes-output.schema.json` ↔ the `notes` model (`internal/domain/notes/*.dto.go`, rooted at `release_notes.dto.go`; its JSON tags) and the JSON golden files. A new, renamed or removed field changes the model, the schema (`properties` and `required`) and the goldens.
 
 `config/schema_sync_test.go` and `jsonoutput/schema_sync_test.go` catch drift in key names and required lists only; types, descriptions and defaults are kept in step by hand.
 
@@ -96,13 +96,13 @@ Every config key is documented, with its default, in `templates/example.config_t
 
 With `jira.enabled: true`, `jira.base_url`, `jira.email` and `jira.token` are required. Keep the email and token in an env file (as `SHIPNOTES_JIRA_*`, or referenced as `token: ${JIRA_API_TOKEN}`) or `.shipnotes.local.yml`; a plain token in the committed `.shipnotes.yml` warns, a reference does not.
 
-`github.repo` is the GitHub repository used to build commit and pull-request links; it accepts a URL, an SSH remote, or the `org/repo` shorthand, and is **inferred from the repository's git remote** when left unset. `internal/infrastructure/git/remote.go` reads `origin` (then `upstream`), parses the org and repo out of the remote URL, and builds `https://<host>/<org>/<repo>` (`ParseGithubSpec` does the same for an explicit value, assuming `github.com` for the bare `org/repo` form). A custom SSH host alias (e.g. `git@github-work:org/repo.git` from `~/.ssh/config`) is resolved to its real hostname via `ssh -G`. The GitHub repository is optional: the cli's resolver (`cli/resolve.go`) warns and continues — omitting the links — when none resolves, and warns when the host is not `github.com`; an explicit value that cannot be parsed is fatal. The opt-in `github_markdown_links` preprocessor rewrites each commit's `topic` and `body` so that `(#123)` and short hashes become Markdown links, only for pull requests (`git ls-remote` of `refs/pull/*/head`) and commits (contained in the GitHub remote's fetched branches) that exist; with it on, a missing or non-`github.com` repository is fatal. The opt-in `jira_markdown_links` preprocessor does the same for the ticket keys the commit's regexes found, linking each to its ticket's browse page with no existence check; it needs `jira.enabled`.
+`github.repo` is the GitHub repository used to build commit and pull-request links; it accepts a URL, an SSH remote, or the `org/repo` shorthand, and is **inferred from the repository's git remote** when left unset. `internal/infrastructure/git/remote.go` reads `origin` (then `upstream`), parses the org and repo out of the remote URL, and builds `https://<host>/<org>/<repo>` (`ParseGithubSpec` does the same for an explicit value, assuming `github.com` for the bare `org/repo` form). A custom SSH host alias (e.g. `git@github-work:org/repo.git` from `~/.ssh/config`) is resolved to its real hostname via `ssh -G`. The GitHub repository is optional: the cli's resolver (`cli/resolver.service.go`) warns and continues — omitting the links — when none resolves, and warns when the host is not `github.com`; an explicit value that cannot be parsed is fatal. The opt-in `github_markdown_links` preprocessor rewrites each commit's `topic` and `body` so that `(#123)` and short hashes become Markdown links, only for pull requests (`git ls-remote` of `refs/pull/*/head`) and commits (contained in the GitHub remote's fetched branches) that exist; with it on, a missing or non-`github.com` repository is fatal. The opt-in `jira_markdown_links` preprocessor does the same for the ticket keys the commit's regexes found, linking each to its ticket's browse page with no existence check; it needs `jira.enabled`.
 
 ## Architecture
 
 The architecture is documented in [`ARCHITECTURE.md`](./ARCHITECTURE.md) (arc42-light) — the single source of truth for the DDD / hexagonal layering (`cli → application → domain ← infrastructure`), the ports and their adapters, the runtime flow, and the design decisions. Read it before changing structure, and keep it in sync (see [Keep ARCHITECTURE.md in sync](#keep-architecturemd-in-sync-mandatory) above).
 
-When reading the code, start at `internal/application/app.go` — the use case that orchestrates the whole flow through the ports. The file map below is the quick index for *where things live*; ARCHITECTURE.md explains *what and why*.
+When reading the code, start at `internal/application/generate_notes.service.go` — the use case that orchestrates the whole flow through the ports. The file map below is the quick index for *where things live*; ARCHITECTURE.md explains *what and why*.
 
 ### Navigating the code
 
@@ -116,53 +116,61 @@ shipnotes/
 ├── CONCEPTS.md                      # Shared domain vocabulary (range, gates, already
 │                                    #   shipped, shipped ref) — relevant when orienting
 │                                    #   to the codebase or discussing domain concepts.
-├── internal/
+├── internal/                         # Files are <subject>.<role>.go: see "File naming" below.
 │   ├── domain/                       # THE CORE — entities + ports, no I/O.
-│   │   ├── commit/   commit.go       #   Commit entity + cherry-pick/revert-trailer rules.
-│   │   │             repository.go   #   Port: read commits (Validate, Log).
-│   │   ├── issue/    issue.go        #   Issue entity.
-│   │   │             provider.go     #   Port: load issues by key.
-│   │   ├── notes/    model.go        #   The shipnotes data model + Coordinates.
-│   │   │             links.go        #   Commit, pull-request and ticket URLs; GitHub link rewriting.
-│   │   │             github_index.go #   Port: which pull requests and commits exist on GitHub.
-│   │   │             builder.go      #   Domain service: commits + tickets + routing rules → model.
-│   │   │             ticket.go       #   Resolves each ticket once: project, title, filter, dates.
-│   │   │             renderer.go     #   Port: render the model to text.
-│   │   ├── routing/  regex.go        #   /pattern/flags regex literals → Go regexp.
-│   │   │             condition.go    #   Condition interface, Commit/Ticket view, All/Any/Not.
-│   │   │             rule.go         #   Rule (a condition + actions).
-│   │   │             classify.go     #   Classify: ordered rules → a commit's groups or skip.
-│   │   │   conditions/ registry.go   #   Registry: every leaf condition, one file each.
-│   │   └── report/   reporter.go     #   Port: progress messages.
-│   ├── application/ app.go           # Use case: orchestrates the whole flow via
-│   │                                 #   ports (+ Writer and IssueSearcher ports).
+│   │   ├── commit/   commit.entity.go       #   Commit entity + cherry-pick/revert-trailer rules.
+│   │   │             repository.port.go     #   Port: read commits (Validate, Log).
+│   │   ├── issue/    issue.entity.go        #   Issue entity.
+│   │   │             provider.port.go       #   Port: load issues by key.
+│   │   ├── notes/    release_notes.dto.go   #   The data model (+ group, commit, ticket, project,
+│   │   │                                    #     pull_request, coordinates .dto.go).
+│   │   │             builder.service.go     #   Domain service: commits + tickets + routing rules → model
+│   │   │                                    #     (settings.dto.go; helpers in ordering.go and
+│   │   │                                    #     release_notes_assembly.go).
+│   │   │             resolved_ticket.go     #   Resolves each ticket once: project, title, filter, dates.
+│   │   │             links.go               #   Commit, pull-request and ticket URLs; GitHub link rewriting.
+│   │   │             github_index.port.go   #   Port: which pull requests and commits exist on GitHub.
+│   │   │             renderer.port.go       #   Port: render the model to text.
+│   │   ├── routing/  condition.port.go      #   Condition interface; all/any/not.condition.go combine.
+│   │   │             commit.dto.go          #   The Commit/Ticket view a condition reads (+ ticket.dto.go).
+│   │   │             rule.entity.go         #   Rule (a condition + actions: action.dto.go, action_kind.enum.go).
+│   │   │             classify.service.go    #   Classify: ordered rules → a commit's groups or skip.
+│   │   │             regex.go               #   /pattern/flags regex literals → Go regexp.
+│   │   │   conditions/ registry.go          #   Registry: every leaf condition, one <key>.condition.go each.
+│   │   └── report/   reporter.port.go       #   Port: progress messages.
+│   ├── application/ generate_notes.service.go # Use case: orchestrates the whole flow via ports
+│   │                                    #   (+ writer.port.go, issue_searcher.port.go, input/result DTOs).
 │   ├── infrastructure/               # ADAPTERS — implement the ports.
-│   │   ├── git/         repository.go #   Runs `git`; validates refs; reads the release
-│   │   │                              #     branch's cherry-pick trailers (commit.Repository).
-│   │   │               parser.go     #     Raw `git log` text → commit.Commit values.
-│   │   │               remote.go     #     Infers/parses the GitHub base URL (remote or github.repo).
-│   │   │               github_index.go #   notes.GithubIndex via ls-remote and fetched branches.
-│   │   ├── jira/       client.go     #   Jira REST API → issue.Issue (issue.Provider + IssueSearcher).
-│   │   │               types.go      #     Jira API response types (JSON only).
-│   │   │               errors.go     #     Friendly network / API error messages.
-│   │   ├── markdown/   renderer.go   #   Runs markdown.template on the JSON output (notes.Renderer).
-│   │   │               parse.go      #     ParseTemplate (+ join); also used by config validation.
-│   │   │               templates/shipnotes.tmpl  # The built-in template.
-│   │   ├── jsonoutput/ renderer.go   #   encoding/json render, with $schema (notes.Renderer).
-│   │   ├── config/     file.go       #   Reads + merges .shipnotes(.local).yml (gates 1-2).
-│   │   │               override.go   #     Env + --dotted.key= overrides; validate.go: gate 3.
-│   │   │               rule.go       #     The one routing rule walk: checks and builds each rule.
-│   │   │               dotenv.go     #     env_files reader (LoadEnvFiles, in config.go).
-│   │   │               secret.go     #     Warns about a plain jira.token in the committed file.
-│   │   ├── terminal/   terminal.go   #   Colored console output (report.Reporter).
-│   │   └── fileoutput/ writer.go     #   Writes the output file (application.Writer).
-│   └── cli/         cli.go           # Interface layer + composition root.
-│                    args.go          #   Pre-scan of --<config.key>= overrides, fixed flags, usage.
-│                    init.go          #   `shipnotes init <template>`: writes an embedded template.
-│                    repo.go          #   Resolves the repository directory.
-│                    resolve.go       #   Resolves the GitHub base URL, shipped ref and range
-│                                     #     start; returns notices instead of printing.
-│                    errors.go        #   Prints config-validation problems.
+│   │   ├── git/        repository.adapter.go    #   Runs `git`; validates refs; reads the release
+│   │   │                                        #     branch's cherry-pick trailers (commit.Repository).
+│   │   │               parser.go                #     Raw `git log` text → commit.Commit values.
+│   │   │               remote.go                #     Infers/parses the GitHub base URL (remote or github.repo).
+│   │   │               github_index.adapter.go  #   notes.GithubIndex via ls-remote and fetched branches.
+│   │   ├── jira/       client.adapter.go        #   Jira REST API (issue.Provider + IssueSearcher).
+│   │   │               issue.mapper.go          #     Jira JSON → issue.Issue; api_*.dto.go are the wire types.
+│   │   │               api.errors.go            #     Friendly API error messages (+ network.errors.go).
+│   │   ├── markdown/   renderer.adapter.go      #   Runs markdown.template on the JSON output (notes.Renderer).
+│   │   │               parse.go                 #     ParseTemplate (+ join); also used by config validation.
+│   │   │               templates/shipnotes.tmpl #     The built-in template.
+│   │   ├── jsonoutput/ renderer.adapter.go      #   encoding/json render, with $schema (notes.Renderer).
+│   │   ├── config/     config.dto.go            #   Config and its key structs (*.dto.go, *.enum.go).
+│   │   │               file.go                  #     Reads + merges .shipnotes(.local).yml (gates 1-2).
+│   │   │               override.go              #     Env + --dotted.key= overrides.
+│   │   │               finalize.go              #     Gate 3; checker.service.go runs every gate's checks.
+│   │   │               rule_walk.go             #     The one routing rule walk: checks and builds each rule.
+│   │   │               env_files.go             #     LoadEnvFiles; dotenv.go reads one env file.
+│   │   │               secret.go                #     Warns about a plain jira.token in the committed file.
+│   │   ├── terminal/   console.adapter.go       #   Colored console output (report.Reporter).
+│   │   └── fileoutput/ writer.adapter.go        #   Writes the output file (application.Writer).
+│   └── cli/         cli.controller.go    # Interface layer: args → config → module → Run → exit code.
+│                    app.module.go        #   Composition root: builds every adapter, wires the service.
+│                    settings.mapper.go   #   config.Config → notes.Settings.
+│                    args.go              #   Pre-scan of --<config.key>= overrides, fixed flags, usage.
+│                    init.go              #   `shipnotes init <template>`: writes an embedded template.
+│                    repo.go              #   Resolves the repository directory.
+│                    resolver.service.go  #   Resolves the GitHub base URL, shipped ref and range
+│                                         #     start; returns notices instead of printing.
+│                    print_config_error.go #  Prints config-validation problems.
 ├── templates/                        # Config templates `init` writes (<name>.config_template.yml,
 │                                     #   embedded by templates.go); example is the full key reference.
 ├── schema/shipnotes.schema.json      # Config JSON Schema for editors; a test keeps its
@@ -185,7 +193,7 @@ shipnotes/
 
 ## The golden-file strategy
 
-`testdata/cases/*.json` are sample inputs: each one is a `notes.ReleaseNotes` model under `notes`, links included. `testdata/golden/*.golden` are the **exact** Markdown the built-in template produces for those inputs, `testdata/golden/*.json.golden` the exact JSON, and `testdata/golden/template_<name>.golden` the Markdown of each config template in `templates/` for the `tickets_across_groups` case. `internal/infrastructure/markdown/renderer_test.go`, `internal/infrastructure/jsonoutput/renderer_test.go` and `internal/cli/template_markdown_test.go` render them and assert the bytes match. This is how an unintended rendering change is caught.
+`testdata/cases/*.json` are sample inputs: each one is a `notes.ReleaseNotes` model under `notes`, links included. `testdata/golden/*.golden` are the **exact** Markdown the built-in template produces for those inputs, `testdata/golden/*.json.golden` the exact JSON, and `testdata/golden/template_<name>.golden` the Markdown of each config template in `templates/` for the `tickets_across_groups` case. `internal/infrastructure/markdown/renderer.adapter_test.go`, `internal/infrastructure/jsonoutput/renderer.adapter_test.go` and `internal/cli/template_markdown_test.go` render them and assert the bytes match. This is how an unintended rendering change is caught.
 
 To regenerate the golden files after an intentional template or model change:
 
@@ -198,6 +206,24 @@ Then review the resulting diff before committing it — the diff *is* the record
 ## Coding rules
 
 - **Formatting:** `gofmt`/`gofumpt` decide formatting. Never hand-format.
+- **File naming:** a file is named `<subject>.<role>.go`, where `<subject>` is the snake_case name of what it holds and the role says what kind of thing that is, so a reader from C#/.NET or NestJS can orient by file name. Folders stay feature packages inside the layers; the suffix, not the folder, carries the role (ARCHITECTURE.md §9). The roles:
+
+  | Suffix | Holds |
+  |---|---|
+  | `.entity.go` | a domain type with rules (methods) |
+  | `.dto.go` | a data carrier: fields only, plus (un)marshal hooks or `String` |
+  | `.enum.go` | a named type whose values are constants |
+  | `.port.go` | an interface (port); no `I` prefix |
+  | `.service.go` | domain or use-case logic |
+  | `.condition.go` | one routing condition |
+  | `.adapter.go` | an infrastructure type implementing a port |
+  | `.errors.go` | an error type |
+  | `.mapper.go` | conversion between two layers' shapes |
+  | `.controller.go` | the driving adapter (the cli entry) |
+  | `.module.go` | the composition root |
+
+  A file holding only helper functions keeps a plain name (`regex.go`, `dotenv.go`), and a package doc comment whose file has nothing else lives in `doc.go`. A test is named after the file it tests: `<subject>.<role>_test.go`, or `<subject>_<theme>.<role>_test.go` for a themed test of the same subject.
+- **One type per file:** each file holds one named struct, interface or enum type, with its constructor, methods and file-private helpers. Exceptions: a small unexported helper type used only in one file stays there; unexported methods that serve only one service may live in a plain companion file named after the work (`release_notes_assembly.go`, like a C# partial class); compiled regexps and constants stay beside their only user.
 - **Linting:** The linter is configured to be as strict as is practical (`.golangci.yml` enables *every* linter, then disables a documented few). Fix issues rather than adding `//nolint` — and when a `//nolint` is truly warranted, it must include a `// reason`.
 - **Naming:** Files are lowercase, one clear responsibility each. Exported names (capitalized) are part of a package's public surface; keep them small.
 - **Errors:** Return errors, don't panic (the one exception is `template.Must` at startup, where a broken bundled template is a build-time bug). Handle errors with the early-return guard pattern. User-facing error text is intentionally descriptive prose.
