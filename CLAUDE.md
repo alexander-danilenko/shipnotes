@@ -111,90 +111,21 @@ With `jira.enabled: true`, `jira.base_url`, `jira.email` and `jira.token` are re
 
 The architecture is documented in [`ARCHITECTURE.md`](./ARCHITECTURE.md) (arc42-light) — the single source of truth for the DDD / hexagonal layering (`cli → application → domain ← infrastructure`), the ports and their adapters, the runtime flow, and the design decisions. Read it before changing structure, and keep it in sync (see [Keep ARCHITECTURE.md in sync](#keep-architecturemd-in-sync-mandatory) above).
 
-When reading the code, start at `internal/application/generate_notes.service.go` — the use case that orchestrates the whole flow through the ports. The file map below is the quick index for *where things live*; ARCHITECTURE.md explains *what and why*.
+When reading the code, start at `internal/application/generate_notes.service.go` — the use case that orchestrates the whole flow through the ports. Each folder's `README.md` is the quick index for *where things live* (see "Where things live"); ARCHITECTURE.md explains *what and why*.
 
 ### Navigating the code
 
 Prefer the **Go language server (`gopls`) via the LSP tool** when it is available — `goToDefinition`, `findReferences`, `documentSymbol`/`workspaceSymbol`, and `goToImplementation` (e.g. "which adapter implements this port?") are faster and more precise than text search across this small hexagonal codebase. It is optional: if `gopls` is not on `PATH`, fall back to `rg`/`fd`. Install it once with `go install golang.org/x/tools/gopls@latest` (it never ships in the binary — dev-only tooling, like `golangci-lint`).
 
-## Directory map
+## Where things live
 
-```text
-shipnotes/
-├── main.go                          # Thin entry point: calls cli.Run.
-├── readme_sync_test.go              # Keeps each internal/ README's File map in step with its folder.
-├── CONCEPTS.md                      # Shared domain vocabulary (range, gates, already
-│                                    #   shipped, shipped ref) — relevant when orienting
-│                                    #   to the codebase or discussing domain concepts.
-├── internal/                         # Files are <subject>.<role>.go: see "File naming" below.
-│                                     #   Every package and layer has a README.md with its File map.
-│   ├── domain/                       # THE CORE — entities + ports, no I/O.
-│   │   ├── commit/   commit.entity.go       #   Commit entity + cherry-pick/revert-trailer rules.
-│   │   │             repository.port.go     #   Port: read commits (Validate, Log).
-│   │   ├── issue/    issue.entity.go        #   Issue entity.
-│   │   │             provider.port.go       #   Port: load issues by key.
-│   │   ├── notes/    release_notes.dto.go   #   The data model (+ group, commit, ticket, project,
-│   │   │                                    #     pull_request, coordinates .dto.go).
-│   │   │             builder.service.go     #   Domain service: commits + tickets + routing rules → model
-│   │   │                                    #     (settings.dto.go; helpers in ordering.go and
-│   │   │                                    #     release_notes_assembly.go).
-│   │   │             resolved_ticket.go     #   Resolves each ticket once: project, title, filter, dates.
-│   │   │             links.go               #   Commit, pull-request and ticket URLs; GitHub link rewriting.
-│   │   │             github_index.port.go   #   Port: which pull requests and commits exist on GitHub.
-│   │   │             renderer.port.go       #   Port: render the model to text.
-│   │   ├── routing/  condition.port.go      #   Condition interface; all/any/not.condition.go combine.
-│   │   │             commit.dto.go          #   The Commit/Ticket view a condition reads (+ ticket.dto.go).
-│   │   │             rule.entity.go         #   Rule (a condition + actions: action.dto.go, action_kind.enum.go).
-│   │   │             classify.service.go    #   Classify: ordered rules → a commit's groups or skip.
-│   │   │             regex.go               #   /pattern/flags regex literals → Go regexp.
-│   │   │   conditions/ registry.go          #   Registry: every leaf condition, one <key>.condition.go each.
-│   │   └── report/   reporter.port.go       #   Port: progress messages.
-│   ├── application/ generate_notes.service.go # Use case: orchestrates the whole flow via ports
-│   │                                    #   (+ writer.port.go, issue_searcher.port.go, input/result DTOs).
-│   ├── infrastructure/               # ADAPTERS — implement the ports.
-│   │   ├── git/        repository.adapter.go    #   Runs `git`; validates refs; reads the release
-│   │   │                                        #     branch's cherry-pick trailers (commit.Repository).
-│   │   │               parser.go                #     Raw `git log` text → commit.Commit values.
-│   │   │               remote.go                #     Infers/parses the GitHub base URL (remote or github.repo).
-│   │   │               github_index.adapter.go  #   notes.GithubIndex via ls-remote and fetched branches.
-│   │   ├── jira/       client.adapter.go        #   Jira REST API (issue.Provider + IssueSearcher).
-│   │   │               issue.mapper.go          #     Jira JSON → issue.Issue; api_*.dto.go are the wire types.
-│   │   │               api.errors.go            #     Friendly API error messages (+ network.errors.go).
-│   │   ├── markdown/   renderer.adapter.go      #   Runs markdown.template on the JSON output (notes.Renderer).
-│   │   │               parse.go                 #     ParseTemplate (+ join); also used by config validation.
-│   │   │               templates/shipnotes.tmpl #     The built-in template.
-│   │   ├── jsonoutput/ renderer.adapter.go      #   encoding/json render, with $schema (notes.Renderer).
-│   │   ├── config/     config.dto.go            #   Config and its key structs (*.dto.go, *.enum.go).
-│   │   │               file.go                  #     Reads + merges .shipnotes(.local).yml (gates 1-2).
-│   │   │               override.go              #     Env + --dotted.key= overrides.
-│   │   │               finalize.go              #     Gate 3; checker.service.go runs every gate's checks.
-│   │   │               rule_walk.go             #     The one routing rule walk: checks and builds each rule.
-│   │   │               env_files.go             #     LoadEnvFiles; dotenv.go reads one env file.
-│   │   │               secret.go                #     Warns about a plain jira.token in the committed file.
-│   │   ├── terminal/   console.adapter.go       #   Colored console output (report.Reporter).
-│   │   └── fileoutput/ writer.adapter.go        #   Writes the output file (application.Writer).
-│   └── cli/         cli.controller.go    # Interface layer: args → config → module → Run → exit code.
-│                    app.module.go        #   Composition root: builds every adapter, wires the service.
-│                    settings.mapper.go   #   config.Config → notes.Settings.
-│                    args.go              #   Pre-scan of --<config.key>= overrides, fixed flags, usage.
-│                    init.go              #   `shipnotes init <template>`: writes an embedded template.
-│                    repo.go              #   Resolves the repository directory.
-│                    resolver.service.go  #   Resolves the GitHub base URL, shipped ref and range
-│                                         #     start; returns notices instead of printing.
-│                    print_config_error.go #  Prints config-validation problems.
-├── templates/                        # Config templates `init` writes (<name>.config_template.yml,
-│                                     #   embedded by templates.go); example is the full key reference.
-├── schema/shipnotes.schema.json      # Config JSON Schema for editors; a test keeps its
-│                                     #   keys in step with the Go config structs.
-├── schema/shipnotes-output.schema.json # JSON output schema; named in every output's
-│                                     #   $schema; a test keeps it in step with the model.
-├── testdata/                         # Test fixtures + golden output (see below).
-└── docs/solutions/                   # Documented solutions to past problems (bugs,
-                                      #   best practices, design patterns), organized by
-                                      #   category with YAML frontmatter (module, tags,
-                                      #   problem_type). Relevant when implementing or
-                                      #   debugging in documented areas.
-```
+Each folder under `internal/` has a `README.md` with what it is for and a File map of every file, grouped by role: read the README of the folder you are working in instead of listing it. `internal/` holds the four layers (`domain/`, `application/`, `infrastructure/`, `cli/`); the rest of the repository:
+
+- `main.go`: thin entry point, calls `cli.Run`; `readme_sync_test.go` keeps every README's File map in step with its folder.
+- `templates/`: the config templates `init` writes (`<name>.config_template.yml`); `example` is the full key reference.
+- `schema/`: `shipnotes.schema.json` (config, for editors) and `shipnotes-output.schema.json` (the JSON output), each kept in step with its Go twin by a test.
+- `testdata/`: test fixtures and golden output (see below).
+- `docs/solutions/`: documented solutions to past problems, by category, with YAML frontmatter; read them when working in an area they cover. `CONCEPTS.md` is the shared domain vocabulary.
 
 ## Plans vs. solutions
 
