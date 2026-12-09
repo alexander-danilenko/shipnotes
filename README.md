@@ -4,6 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/alexander-danilenko/shipnotes/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/alexander-danilenko/shipnotes/ci.yml?branch=master&label=CI&logo=github" alt="CI"></a>
+  <a href="https://codecov.io/gh/alexander-danilenko/shipnotes"><img src="https://img.shields.io/codecov/c/github/alexander-danilenko/shipnotes/master?label=coverage&logo=codecov&logoColor=white" alt="Coverage"></a>
   <a href="https://github.com/alexander-danilenko/shipnotes/releases/latest"><img src="https://img.shields.io/github/v/release/alexander-danilenko/shipnotes?label=release&logo=github&color=e05d44" alt="Latest release"></a>
   <a href="go.mod"><img src="https://img.shields.io/github/go-mod/go-version/alexander-danilenko/shipnotes?label=Go&logo=go&logoColor=white&color=3b6fb6" alt="Go version"></a>
   <a href="https://golangci-lint.run/"><img src="https://img.shields.io/badge/lint-golangci--lint-5bc0de?logo=go&logoColor=white" alt="Lint: golangci-lint"></a>

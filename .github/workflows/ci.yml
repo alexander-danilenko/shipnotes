@@ -1,5 +1,6 @@
 # Checks every push to develop or master and every pull request: the linter and
-# the tests run as two parallel jobs. It publishes nothing; release.yml does that.
+# the tests run as two parallel jobs, and the tests' coverage goes to Codecov.
+# It publishes nothing; release.yml does that.
 name: CI
 
 on:
@@ -46,4 +47,10 @@ jobs:
           go-version-file: go.mod
 
       - name: Run the tests
-        run: go test ./...
+        run: go test -coverprofile=coverage.out ./...
+
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@v7
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: coverage.out
