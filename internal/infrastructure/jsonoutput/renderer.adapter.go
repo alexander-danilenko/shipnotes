@@ -22,14 +22,6 @@ func New(schemaURL string) *Renderer {
 	return &Renderer{schemaURL: schemaURL}
 }
 
-// document is the written JSON: "$schema" first, then the model's own keys.
-// The embedded struct's fields are flattened into the same object. JSON keys
-// follow field order, so the embedded field must come second.
-type document struct {
-	Schema             string `json:"$schema"`
-	notes.ReleaseNotes        //nolint:embeddedstructfieldcheck // "$schema" must be the first key.
-}
-
 // Render writes the model as JSON, after its "$schema" key, indented by two spaces, ending in a newline.
 // Keys follow the model's struct field order, and map keys are sorted, so the
 // same model always gives the same bytes. Characters such as <, > and & are

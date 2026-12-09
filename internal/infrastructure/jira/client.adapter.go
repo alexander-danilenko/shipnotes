@@ -53,14 +53,6 @@ func New(baseURL, email, apiToken string, reporter report.Reporter) *Client {
 	}
 }
 
-// searchResponse is the slice of Jira's response we care about. The /search/jql
-// endpoint paginates with an opaque nextPageToken (it ignores the older startAt
-// parameter), so that token is how we know whether more pages remain.
-type searchResponse struct {
-	Issues        []apiIssue `json:"issues"`
-	NextPageToken string     `json:"nextPageToken"`
-}
-
 // LoadByKeys fetches every requested issue and maps it onto the domain issue
 // entity, splitting the work into batches and following Jira's pagination within
 // each batch.
@@ -153,28 +145,6 @@ func (c *Client) SearchByJQL(ctx context.Context, jql string) ([]string, error) 
 	))
 
 	return keys, nil
-}
-
-// toDomain maps a Jira API issue onto the clean domain entity. A missing status
-// or project becomes an empty string, and a missing or unreadable creation date
-// the zero time: a ticket's display must not fail the whole run.
-func toDomain(raw apiIssue) issue.Issue {
-	mapped := issue.Issue{Key: raw.Key, Title: raw.Fields.Summary}
-
-	if raw.Fields.Status != nil {
-		mapped.Status = raw.Fields.Status.Name
-	}
-
-	if raw.Fields.Project != nil {
-		mapped.Project = raw.Fields.Project.Key
-		mapped.ProjectName = raw.Fields.Project.Name
-	}
-
-	if created, err := time.Parse(createdLayout, raw.Fields.Created); err == nil {
-		mapped.Created = created
-	}
-
-	return mapped
 }
 
 // fetchBatch retrieves one batch of issues by key, building the JQL clause from

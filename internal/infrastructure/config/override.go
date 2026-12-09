@@ -11,25 +11,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Op is how an override changes the current value of its key.
-type Op string
-
-// The override operations. Append and Prepend work only on list keys (R9).
-const (
-	OpReplace Op = "="
-	OpAppend  Op = "+="
-	OpPrepend Op = "^="
-)
-
-// Override is one value given for a config key from outside the config files:
-// an env var or a `--<dotted.path>=<value>` flag.
-type Override struct {
-	Path   string // the dotted key path, such as `jira.filter.jql`
-	Op     Op
-	Value  string // the raw text, read by the key's kind when applied
-	Source string // where it came from, such as `env SHIPNOTES_JIRA_TOKEN`; never holds the value, which may be a secret
-}
-
 // EnvOverrides returns the overrides set in the environment, read through
 // lookup (os.LookupEnv in production). For each known key it reads
 // SHIPNOTES_<KEY>, then SHIPNOTES_<KEY>__PREPEND, then SHIPNOTES_<KEY>__APPEND,

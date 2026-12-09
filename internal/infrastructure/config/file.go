@@ -23,21 +23,6 @@ const (
 // .yaml). The cli turns it into a hint to run `shipnotes init`.
 var ErrNotFound = errors.New("no .shipnotes.yml config file found")
 
-// Document is one parsed config file: its path and its top-level YAML map. The
-// nodes keep their line numbers, so later checks can point at the exact line.
-type Document struct {
-	Path string
-	Root *yaml.Node
-}
-
-// Files is the config as read from disk, before any env or flag override.
-type Files struct {
-	Main   *Document  // .shipnotes.yml, always present
-	Local  *Document  // .shipnotes.local.yml, nil when the file does not exist
-	Merged *yaml.Node // Main with Local merged over it (see mergeNodes)
-	Config Config     // Merged, decoded into typed structs
-}
-
 // LoadFiles reads .shipnotes.yml from dir, and .shipnotes.local.yml when it
 // exists, and runs the first two validation gates: gate 1 checks the main file
 // on its own, and gate 2 checks the local file merged over it. A problem
@@ -238,7 +223,7 @@ func isUnknownKey(message string) bool {
 
 // unmarshalerType is the interface of types that read their own YAML shape
 // (Rule, Action, Project); checkKeys leaves their insides to them. A rule's
-// condition keys are checked by the gate checker's rule walk (rule.go).
+// condition keys are checked by the gate checker's rule walk (rule_walk.go).
 var unmarshalerType = reflect.TypeFor[yaml.Unmarshaler]()
 
 // checkKeys records every map key in node that the Go type t has no yaml tag

@@ -1,0 +1,12 @@
+package config
+
+import (
+	"gopkg.in/yaml.v3"
+)
+
+// Document is one parsed config file: its path and its top-level YAML map. The
+// nodes keep their line numbers, so later checks can point at the exact line.
+type Document struct {
+	Path string
+	Root *yaml.Node
+}

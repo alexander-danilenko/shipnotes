@@ -12,17 +12,6 @@ import (
 // "template: markdown.template:3: …", pointing at the config key.
 const templateName = "markdown.template"
 
-// TemplateError is a template that does not parse, with the line inside the
-// template where the parser stopped.
-type TemplateError struct {
-	Line    int
-	Message string
-}
-
-func (e *TemplateError) Error() string {
-	return fmt.Sprintf("template line %d: %s", e.Line, e.Message)
-}
-
 // parseErrorPattern splits Go's parse error text, "template: NAME:LINE: message".
 // text/template has no structured parse error, so its text is the only source
 // of the line; parse_test.go pins the format.
