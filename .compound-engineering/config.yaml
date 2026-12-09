@@ -11,7 +11,7 @@ cross_model_review_mode: off
 auto_babysit: false
 
 # --- Autonomous mode (afg) ---
-# A run may merge only PRs that leave `const version` alone; a version bump is a release and waits for the author (CLAUDE.md, Branches).
+# A merge publishes nothing: a release is a v* tag only the author pushes (CLAUDE.md, Releases).
 autonomous_profile: hands-off
 autonomous_motions: [main-red, bugs, backlog, stack]
 autonomous_landing: pull-request
@@ -35,5 +35,3 @@ autonomous_landing_steps:
 autonomous_trusted_authors:
   - alexander-danilenko
   - codecov[bot]
-autonomous_rules:
-  - A PR that changes `const version` in main.go is a release and waits for me
