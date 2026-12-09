@@ -45,14 +45,11 @@ func newAppModule(
 		return nil, "", err
 	}
 
-	coords := notes.Coordinates{GithubBaseURL: repository.githubBaseURL}
+	settings.Coordinates = notes.Coordinates{GithubBaseURL: repository.githubBaseURL}
 	if cfg.Jira.Enabled {
-		coords.JiraBaseURL = cfg.Jira.BaseURL
+		settings.Coordinates.JiraBaseURL = cfg.Jira.BaseURL
 	}
 
-	provider, searcher := provideIssueClient(cfg, console)
-
-	settings.Coordinates = coords
 	settings.GeneratedAt = time.Now()
 
 	renderer, err := provideRenderer(cfg, opts.format, version)
@@ -60,6 +57,7 @@ func newAppModule(
 		return nil, "", err
 	}
 
+	provider, searcher := provideIssueClient(cfg, console)
 	githubIndex := provideGithubIndex(ctx, githubLinks, repoDir, repository.githubBaseURL)
 
 	service := application.New(
