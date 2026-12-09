@@ -29,8 +29,28 @@ var validRefName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]*$`)
 
 // IsValidRefName reports whether ref is safe to pass to git as a branch or tag
 // name. The cli uses it to reject an explicit --shipped-ref typo up front.
+//
+// Beyond the allowed characters, it applies the `git check-ref-format` rules
+// those characters can still break, so a bad name fails here with shipnotes'
+// own message instead of later with git's: no "..", no "//", no path component
+// starting with "." or ending with ".lock", and no trailing "/" or ".".
 func IsValidRefName(ref string) bool {
-	return validRefName.MatchString(ref)
+	if !validRefName.MatchString(ref) {
+		return false
+	}
+
+	if strings.Contains(ref, "..") || strings.HasSuffix(ref, ".") {
+		return false
+	}
+
+	// An empty component is a "//" or a trailing "/".
+	for component := range strings.SplitSeq(ref, "/") {
+		if component == "" || strings.HasPrefix(component, ".") || strings.HasSuffix(component, ".lock") {
+			return false
+		}
+	}
+
+	return true
 }
 
 // Repository runs git commands inside a specific repository directory. It

@@ -100,10 +100,13 @@ func TestRepositoryAgainstRealRepo(t *testing.T) {
 }
 
 func TestIsValidRefName(t *testing.T) {
-	valid := []string{"master", "main", "origin/main", "release/2.1", "v1.0.0", "a"}
+	valid := []string{"master", "main", "origin/main", "release/2.1", "v1.0.0", "a", "v1.2.3-rc.1", "feature/a.b"}
 	// An argument starting with "-" would be read by git as an option, not a ref;
-	// the rest are shapes a branch name cannot take.
-	invalid := []string{"", "-", "--upload-pack=evil", "-b", "origin/main; rm -rf /", "with space", "/leading"}
+	// the rest are shapes `git check-ref-format` rejects.
+	invalid := []string{
+		"", "-", "--upload-pack=evil", "-b", "origin/main; rm -rf /", "with space", "/leading",
+		"bad..ref", "release//2.1", "release/.hidden", "trailing/", "trailing.", "main.lock", "release.lock/2.1",
+	}
 
 	for _, ref := range valid {
 		if !IsValidRefName(ref) {
