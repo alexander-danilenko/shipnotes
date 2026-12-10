@@ -177,6 +177,39 @@ func TestRunEndToEndPrependedRuleSkips(t *testing.T) {
 	}
 }
 
+// A fail action, or a fail_on check that finds anything, still writes the
+// notes, prints each failure and exits with code 2; with fail_on emptied for
+// the run and no fail action, the same range exits 0.
+func TestRunGateFailureExitsTwoAfterWritingTheNotes(t *testing.T) {
+	repoDir := releaseRepo(t)
+	notesPath := filepath.Join(repoDir, "SHIPNOTES.md")
+
+	var stderr strings.Builder
+
+	code := Run([]string{
+		"--repo-dir", repoDir,
+		`--routing=[{"subject":"/^fix/i","actions":[{"fail":"fixes need a ticket"},{"add_group":"Fixes"}]}]`,
+		`--fail_on=["ungrouped"]`,
+	}, "test", io.Discard, &stderr)
+	if code != exitGateFailed {
+		t.Fatalf("exit code = %d, want %d; stderr:\n%s", code, exitGateFailed, stderr.String())
+	}
+
+	if _, err := os.Stat(notesPath); err != nil {
+		t.Errorf("the notes were not written: %v", err)
+	}
+
+	for _, want := range []string{"Release gate failed (3)", "fixes need a ticket: ", "fix: b", "commit is in no group: "} {
+		if !strings.Contains(stderr.String(), want) {
+			t.Errorf("stderr misses %q:\n%s", want, stderr.String())
+		}
+	}
+
+	if code := Run([]string{"--repo-dir", repoDir, "--fail_on=[]"}, "test", io.Discard, io.Discard); code != exitOK {
+		t.Errorf("exit code with the gate off = %d, want %d", code, exitOK)
+	}
+}
+
 // The positional ref wins over the default range start, and with no --format
 // the notes are Markdown from the built-in template, in SHIPNOTES.md.
 func TestRunEndToEndRefAndMarkdown(t *testing.T) {

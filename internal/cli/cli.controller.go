@@ -16,6 +16,7 @@ import (
 	"syscall"
 
 	"github.com/alexander-danilenko/shipnotes/internal/application"
+	"github.com/alexander-danilenko/shipnotes/internal/domain/notes"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/config"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/terminal"
 )
@@ -37,7 +38,7 @@ func Run(args []string, version string, stdout, stderr io.Writer) int {
 		if errors.Is(err, flag.ErrHelp) {
 			fmt.Fprint(stdout, usageText)
 
-			return 0
+			return exitOK
 		}
 
 		return usageError(console, err)
@@ -47,14 +48,14 @@ func Run(args []string, version string, stdout, stderr io.Writer) int {
 	if options.showVersion {
 		fmt.Fprintln(stdout, "shipnotes "+version)
 
-		return 0
+		return exitOK
 	}
 
 	repoDir, err := resolveRepoDir(options.repoDir)
 	if err != nil {
 		console.Failure("💥 " + err.Error())
 
-		return 1
+		return exitError
 	}
 
 	if options.init {
@@ -73,7 +74,7 @@ func Run(args []string, version string, stdout, stderr io.Writer) int {
 	if err != nil {
 		printConfigError(console, err)
 
-		return 1
+		return exitError
 	}
 
 	service, ref, err := newAppModule(ctx, console, stdout, cfg, options, repoDir, version)
@@ -95,13 +96,13 @@ func runInit(console *terminal.Console, repoDir, template, version string) int {
 	if err != nil {
 		console.Failure("💥 " + err.Error())
 
-		return 1
+		return exitError
 	}
 
 	console.Success("✨ Wrote " + path)
 	console.Dim("Add .shipnotes.local.yml to .gitignore: it is meant for your own secrets and overrides.")
 
-	return 0
+	return exitOK
 }
 
 // usageError reports a bad argument the same way everywhere: the message, then
@@ -110,7 +111,7 @@ func usageError(console *terminal.Console, err error) int {
 	console.Failure("💥 " + err.Error())
 	console.Dim("Run 'shipnotes --help' for usage.")
 
-	return 1
+	return exitError
 }
 
 // loadConfig reads the config files (gates 1 and 2), loads the env files, and
@@ -170,8 +171,17 @@ func printNotices(console *terminal.Console, notices []notice) {
 	}
 }
 
+// The process exit codes, part of the stable contract: CI tells a blocked
+// release from a broken run by them.
+const (
+	exitOK         = 0
+	exitError      = 1
+	exitGateFailed = 2 // the notes were written, but the release gate failed
+)
+
 // generate runs the use case and presents the outcome, returning the process
-// exit code.
+// exit code: exitGateFailed, after the notes are written, when the release gate
+// failed.
 func generate(
 	ctx context.Context, console *terminal.Console, service *application.Service, input application.Input,
 ) int {
@@ -180,11 +190,36 @@ func generate(
 		console.Failure("\n💥 Failed to generate release notes\n")
 		console.Plain(err.Error())
 
-		return 1
+		return exitError
 	}
 
 	console.Success(fmt.Sprintf("\n✨ Generated release notes for %d commits", result.CommitCount))
 	console.Dim("📄 Written to: " + result.OutputPath)
 
-	return 0
+	failures := result.Notes.GateFailures
+	if len(failures) == 0 {
+		return exitOK
+	}
+
+	console.Failure(fmt.Sprintf("\n🚫 Release gate failed (%d)", len(failures)))
+
+	for _, failure := range failures {
+		console.Plain(gateFailureLine(result.Notes, failure))
+	}
+
+	return exitGateFailed
+}
+
+// gateFailureLine is one gate failure as the console shows it: the reason,
+// then the commit's short hash and topic, or the ticket's key and title.
+func gateFailureLine(model notes.ReleaseNotes, failure notes.GateFailure) string {
+	if failure.Ticket != "" {
+		ticket := model.Tickets[failure.Ticket]
+
+		return fmt.Sprintf("   %s: %s %s", failure.Reason, ticket.Key, ticket.Title)
+	}
+
+	commit := model.Commits[failure.Commit]
+
+	return fmt.Sprintf("   %s: %s %s", failure.Reason, commit.ShortHash, commit.Topic)
 }
