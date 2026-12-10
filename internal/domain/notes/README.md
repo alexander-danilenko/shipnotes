@@ -1,6 +1,6 @@
 # `notes` — the release-notes model
 
-The release-notes model and the builder that assembles it. The builder takes the range's commits, finds each commit's ticket keys, loads the tickets, runs the routing rules, orders groups, projects and tickets, and optionally rewrites pull-request, hash and ticket references into links. The model is index-rich: it is exactly what the JSON output and every Markdown template read.
+The release-notes model and the builder that assembles it. The builder takes the range's commits, finds each commit's ticket keys, loads the tickets, runs the routing rules, orders groups, projects and tickets, and optionally rewrites pull-request, hash and ticket references into links. It also records how the run chose its range, what each routing rule matched, the commits a rule skipped, and why a commit counts as already shipped. The model is index-rich: it is exactly what the JSON output and every Markdown template read.
 
 ## File map
 
@@ -20,17 +20,30 @@ DTOs
   project.dto.go                        One Jira project with tickets in the notes.
   project_name.dto.go                   A configured Jira project title.
   pull_request.dto.go                   A pull request a commit refers to.
+  range_end.dto.go                      The range's last commit: HEAD and its hash.
+  range_start.dto.go                    The commit the range starts after, and where it came from.
+  routing_step.dto.go                   What one matching routing rule did to a commit.
+  rule.dto.go                           One routing rule, its actions, and the commits it matched.
+  rule_action.dto.go                    One action of a routing rule.
+  run.dto.go                            How the run chose its range, shipped ref and Jira filter.
   settings.dto.go                       The configured rules the builder follows.
+  shipped_evidence.dto.go               One reason a commit counts as already shipped.
+  shipped_ref.dto.go                    The ref scanned for released work, and where it came from.
+  skipped_commit.dto.go                 One commit a routing rule's skip dropped.
   ticket.dto.go                         One Jira ticket in the notes.
+Enums
+  evidence_location.enum.go             Where the commit a piece of evidence names is: commits, skipped commits or shipped ref.
+  range_start_source.enum.go            Where the range start came from: argument, last_ref or newest tag.
+  shipped_ref_source.enum.go            Where the shipped ref came from: config, default branch or none.
 Helpers
   links.go                              Commit, pull-request and ticket URLs; link rewriting in commit text.
   ordering.go                           Ordering helpers: config order first, tickets by date then key.
-  release_notes_assembly.go             Builder-only ReleaseNotes methods that add commits, projects and tickets.
+  release_notes_assembly.go             Builder-only ReleaseNotes methods that add commits, skipped commits, rules, projects and tickets.
   resolved_ticket.go                    Everything derived about one ticket key, worked out once.
 Package doc
   doc.go                                Package documentation.
 Tests
-  builder.service_test.go               Grouping, ordering, filters and missing tickets.
+  builder.service_test.go               Grouping, ordering, filters, missing tickets, the routing record and shipped evidence.
   builder_github_links.service_test.go  GitHub link rewriting.
   builder_ticket_links.service_test.go  Jira ticket link rewriting.
 ```

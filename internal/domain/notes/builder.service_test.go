@@ -362,6 +362,127 @@ func TestSkippedCommitAppearsNowhere(t *testing.T) {
 	}
 }
 
+// The model records what every rule matched and keeps the commits a skip
+// dropped, with raw text and no tickets or groups.
+func TestRoutingRecordIsInTheModel(t *testing.T) {
+	const base = "https://github.com/acme/widgets"
+
+	merge := mkCommit("b2", "Merge branch 'FE-2' (#7)")
+	settings := notes.Settings{
+		TicketSubject: jiraKeys,
+		Coordinates:   notes.Coordinates{GithubBaseURL: base},
+		Rules: []routing.Rule{
+			{
+				ID: "skip_merges", Name: "skip_merges", When: when(t, "subject", "/^merge/i"),
+				Actions: []routing.Action{{Kind: routing.Skip}, {Kind: routing.Break}},
+			},
+			{ID: "routing[1]", When: when(t, "subject", "/^feat/i"), Actions: addTo("Features")},
+			{ID: "routing[2]", When: when(t, "subject", "/^never/"), Actions: addTo("Never")},
+		},
+	}
+	provider := &fakeProvider{issues: []issue.Issue{mkIssue("FE-2", "Done", day(1))}}
+
+	model := build(t, provider, settings, []commit.Commit{mkCommit("a1", "feat: x"), merge, mkCommit("c3", "chore: y")}, nil)
+
+	assertEqual(t, "skipped_commits_order", model.SkippedCommitsOrder, []string{"b2"})
+	assertEqual(t, "skipped_commits", model.SkippedCommits, map[string]notes.SkippedCommit{
+		"b2": {
+			Hash: "b2", ShortHash: "b2", URL: base + "/commit/b2",
+			Topic: merge.Topic, Body: merge.Message, Authors: []string{"Jane"},
+			RoutedBy:        []notes.RoutingStep{{Rule: "skip_merges", AddedGroups: []string{}, Stopped: true}},
+			ShippedEvidence: []notes.ShippedEvidence{},
+		},
+	})
+
+	assertEqual(t, "rules_order", model.RulesOrder, []string{"skip_merges", "routing[1]", "routing[2]"})
+	assertEqual(t, "rules", model.Rules, map[string]notes.Rule{
+		"skip_merges": {
+			ID: "skip_merges", Name: "skip_merges", Index: 0,
+			Actions: []notes.RuleAction{{Kind: "skip"}, {Kind: "break"}},
+			Commits: []string{}, SkippedCommits: []string{"b2"},
+		},
+		"routing[1]": {
+			ID: "routing[1]", Index: 1, Actions: []notes.RuleAction{{Kind: "add_group", Group: "Features"}},
+			Commits: []string{"a1"}, SkippedCommits: []string{},
+		},
+		"routing[2]": {
+			ID: "routing[2]", Index: 2, Actions: []notes.RuleAction{{Kind: "add_group", Group: "Never"}},
+			Commits: []string{}, SkippedCommits: []string{},
+		},
+	})
+
+	assertEqual(t, "commits.a1.routed_by", model.Commits["a1"].RoutedBy,
+		[]notes.RoutingStep{{Rule: "routing[1]", AddedGroups: []string{"Features"}}})
+	assertEqual(t, "commits.c3.routed_by", model.Commits["c3"].RoutedBy, []notes.RoutingStep{})
+	// A ticket only a skipped commit carries is in the range, so not missing,
+	// and the skipped commit does not list it.
+	assertEqual(t, "tickets", model.Tickets, map[string]notes.Ticket{})
+}
+
+// Each piece of evidence says where the commit it names is: kept, skipped, or
+// on the shipped ref outside the range.
+func TestShippedEvidenceLocations(t *testing.T) {
+	const base = "https://github.com/acme/widgets"
+
+	kept := mkCommit("a1", "fix: x")
+	kept.ShippedEvidence = []commit.ShippedEvidence{
+		{Method: commit.ShippedRefTrailer, Hash: "ffff0000", ShortHash: "ffff000", Ref: "origin/main"},
+		{Method: commit.ShippedRefTrailer, Hash: "c3", ShortHash: "c3", Ref: "origin/main"},
+		{Method: commit.PatchID, Hash: "b2", ShortHash: "b2"},
+	}
+	skipped := mkCommit("b2", "skip me")
+	skipped.ShippedEvidence = []commit.ShippedEvidence{{Method: commit.PatchID, Hash: "a1", ShortHash: "a1"}}
+
+	settings := notes.Settings{
+		Coordinates: notes.Coordinates{GithubBaseURL: base},
+		Rules:       []routing.Rule{skipRule(t, "/^skip/")},
+	}
+
+	model := build(t, nil, settings, []commit.Commit{kept, skipped, mkCommit("c3", "chore: z")}, nil)
+
+	assertEqual(t, "commits.a1.already_shipped", model.Commits["a1"].AlreadyShipped, true)
+	assertEqual(t, "commits.a1.shipped_evidence", model.Commits["a1"].ShippedEvidence, []notes.ShippedEvidence{
+		{
+			Method: commit.ShippedRefTrailer, Hash: "ffff0000", ShortHash: "ffff000", URL: base + "/commit/ffff0000",
+			Location: notes.OnShippedRef, Ref: "origin/main",
+		},
+		{
+			Method: commit.ShippedRefTrailer, Hash: "c3", ShortHash: "c3", URL: base + "/commit/c3",
+			Location: notes.InCommits, Ref: "origin/main",
+		},
+		{
+			Method: commit.PatchID, Hash: "b2", ShortHash: "b2", URL: base + "/commit/b2",
+			Location: notes.InSkippedCommits,
+		},
+	})
+	assertEqual(t, "skipped_commits.b2.shipped_evidence", model.SkippedCommits["b2"].ShippedEvidence,
+		[]notes.ShippedEvidence{{
+			Method: commit.PatchID, Hash: "a1", ShortHash: "a1", URL: base + "/commit/a1", Location: notes.InCommits,
+		}})
+	assertEqual(t, "skipped_commits.b2.already_shipped", model.SkippedCommits["b2"].AlreadyShipped, true)
+	assertEqual(t, "commits.c3.already_shipped", model.Commits["c3"].AlreadyShipped, false)
+	assertEqual(t, "commits.c3.shipped_evidence", model.Commits["c3"].ShippedEvidence, []notes.ShippedEvidence{})
+}
+
+// The run record passes through as given, and an empty range still writes
+// every map and list.
+func TestEmptyRangeKeepsTheRunAndEveryList(t *testing.T) {
+	run := notes.Run{
+		RangeStart: notes.RangeStart{Ref: "v1.0.0", Hash: "aaaa", Source: notes.RangeStartFromNewestTag},
+		RangeEnd:   notes.RangeEnd{Ref: "HEAD", Hash: "aaaa"},
+		ShippedRef: notes.ShippedRef{Source: notes.ShippedRefNone},
+	}
+	settings := notes.Settings{Run: run, Rules: []routing.Rule{{ID: "routing[0]", Actions: addTo("All")}}}
+
+	model := build(t, nil, settings, nil, nil)
+
+	assertEqual(t, "run", model.Run, run)
+	assertEqual(t, "skipped_commits", model.SkippedCommits, map[string]notes.SkippedCommit{})
+	assertEqual(t, "skipped_commits_order", model.SkippedCommitsOrder, []string{})
+	assertEqual(t, "rules.routing[0].commits", model.Rules["routing[0]"].Commits, []string{})
+	assertEqual(t, "rules_order", model.RulesOrder, []string{"routing[0]"})
+}
+
 func TestBodyRegexLinksASecondTicket(t *testing.T) {
 	c := mkCommit("a1", "FE-1: fix")
 	c.Message = "FE-1: fix\n\nAlso refs fe-2 and refs FE-1."

@@ -2,6 +2,23 @@
   "notes": {
     "generated_at": "2026-12-08T10:30:00Z",
     "repository_url": "",
+    "run": {
+      "range_start": {
+        "ref": "v1.0.0",
+        "hash": "9999999aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "source": "newest_tag"
+      },
+      "range_end": {
+        "ref": "HEAD",
+        "hash": "1111111fffffffffffffffffffffffffffffffff"
+      },
+      "shipped_ref": {
+        "ref": "",
+        "source": "none"
+      },
+      "remote": "",
+      "jira_filter_jql": ""
+    },
     "commits": {
       "1111111fffffffffffffffffffffffffffffffff": {
         "hash": "1111111fffffffffffffffffffffffffffffffff",
@@ -23,12 +40,25 @@
             "number": 9,
             "url": ""
           }
-        ]
+        ],
+        "routed_by": [
+          {
+            "rule": "routing[0]",
+            "added_groups": [
+              "Features"
+            ],
+            "stopped": false
+          }
+        ],
+        "already_shipped": false,
+        "shipped_evidence": []
       }
     },
     "commits_order": [
       "1111111fffffffffffffffffffffffffffffffff"
     ],
+    "skipped_commits": {},
+    "skipped_commits_order": [],
     "groups": {
       "Features": {
         "commits": [
@@ -48,6 +78,26 @@
       "Features"
     ],
     "ungrouped": [],
+    "rules": {
+      "routing[0]": {
+        "id": "routing[0]",
+        "name": "",
+        "index": 0,
+        "actions": [
+          {
+            "kind": "add_group",
+            "group": "Features"
+          }
+        ],
+        "commits": [
+          "1111111fffffffffffffffffffffffffffffffff"
+        ],
+        "skipped_commits": []
+      }
+    },
+    "rules_order": [
+      "routing[0]"
+    ],
     "projects": {
       "FE": {
         "key": "FE",

@@ -1,7 +1,9 @@
 package notes
 
 // ReleaseNotes is the whole model: every kept commit, the groups the routing rules put
-// them in, and the Jira projects and tickets they carry.
+// them in, and the Jira projects and tickets they carry, plus the record of how
+// the run chose its inputs, what each routing rule matched, and the commits a
+// rule skipped.
 //
 // The model is index-rich so a Markdown template, which sees exactly this JSON,
 // can iterate over anything and reference anything without computing it: each
@@ -17,15 +19,24 @@ type ReleaseNotes struct {
 	// GeneratedAt is when the notes were built, RFC 3339, or "" when unknown.
 	GeneratedAt string `json:"generated_at"`
 	// RepositoryURL is the GitHub repository's web address, or "" when unknown.
-	RepositoryURL string            `json:"repository_url"`
-	Commits       map[string]Commit `json:"commits"`
-	CommitsOrder  []string          `json:"commits_order"` // oldest commit first
+	RepositoryURL string `json:"repository_url"`
+	// Run is how the run chose its range and shipped ref.
+	Run          Run               `json:"run"`
+	Commits      map[string]Commit `json:"commits"`
+	CommitsOrder []string          `json:"commits_order"` // oldest commit first
+	// SkippedCommits are the commits a routing rule's skip dropped, keyed by
+	// full hash; they are in no group and carry no tickets.
+	SkippedCommits      map[string]SkippedCommit `json:"skipped_commits"`
+	SkippedCommitsOrder []string                 `json:"skipped_commits_order"` // oldest commit first
 	// Groups maps a group name to its commits and its own ticket index.
 	Groups      map[string]Group `json:"groups"`
 	GroupsOrder []string         `json:"groups_order"` // config order, then the rest alphabetically
 	// Ungrouped are the hashes of the commits no routing rule put in a group, oldest first.
-	Ungrouped []string           `json:"ungrouped"`
-	Projects  map[string]Project `json:"projects"`
+	Ungrouped []string `json:"ungrouped"`
+	// Rules maps a routing rule's id to the rule and the commits it matched.
+	Rules      map[string]Rule    `json:"rules"`
+	RulesOrder []string           `json:"rules_order"` // config order
+	Projects   map[string]Project `json:"projects"`
 	// ProjectsOrder is the config order, then the rest alphabetically.
 	ProjectsOrder []string          `json:"projects_order"`
 	Tickets       map[string]Ticket `json:"tickets"`

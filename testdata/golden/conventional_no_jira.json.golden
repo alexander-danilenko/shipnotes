@@ -2,6 +2,23 @@
   "$schema": "https://example.com/shipnotes-output.schema.json",
   "generated_at": "2026-12-08T10:30:00Z",
   "repository_url": "https://github.com/acme/widgets",
+  "run": {
+    "range_start": {
+      "ref": "v1.0.0",
+      "hash": "9999999aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "source": "newest_tag"
+    },
+    "range_end": {
+      "ref": "HEAD",
+      "hash": "3333333aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "shipped_ref": {
+      "ref": "origin/main",
+      "source": "default_branch"
+    },
+    "remote": "",
+    "jira_filter_jql": ""
+  },
   "commits": {
     "1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
       "hash": "1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -22,7 +39,18 @@
           "number": 12,
           "url": "https://github.com/acme/widgets/pull/12"
         }
-      ]
+      ],
+      "routed_by": [
+        {
+          "rule": "routing[0]",
+          "added_groups": [
+            "Features"
+          ],
+          "stopped": false
+        }
+      ],
+      "already_shipped": false,
+      "shipped_evidence": []
     },
     "2222222aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
       "hash": "2222222aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -37,7 +65,18 @@
         "Fixes"
       ],
       "tickets": [],
-      "pull_requests": []
+      "pull_requests": [],
+      "routed_by": [
+        {
+          "rule": "routing[1]",
+          "added_groups": [
+            "Fixes"
+          ],
+          "stopped": false
+        }
+      ],
+      "already_shipped": false,
+      "shipped_evidence": []
     },
     "3333333aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
       "hash": "3333333aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -50,7 +89,18 @@
         "Features"
       ],
       "tickets": [],
-      "pull_requests": []
+      "pull_requests": [],
+      "routed_by": [
+        {
+          "rule": "routing[0]",
+          "added_groups": [
+            "Features"
+          ],
+          "stopped": false
+        }
+      ],
+      "already_shipped": false,
+      "shipped_evidence": []
     }
   },
   "commits_order": [
@@ -58,6 +108,8 @@
     "2222222aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     "3333333aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
   ],
+  "skipped_commits": {},
+  "skipped_commits_order": [],
   "groups": {
     "Features": {
       "commits": [
@@ -80,6 +132,43 @@
     "Fixes"
   ],
   "ungrouped": [],
+  "rules": {
+    "routing[0]": {
+      "id": "routing[0]",
+      "name": "",
+      "index": 0,
+      "actions": [
+        {
+          "kind": "add_group",
+          "group": "Features"
+        }
+      ],
+      "commits": [
+        "1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "3333333aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ],
+      "skipped_commits": []
+    },
+    "routing[1]": {
+      "id": "routing[1]",
+      "name": "",
+      "index": 1,
+      "actions": [
+        {
+          "kind": "add_group",
+          "group": "Fixes"
+        }
+      ],
+      "commits": [
+        "2222222aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ],
+      "skipped_commits": []
+    }
+  },
+  "rules_order": [
+    "routing[0]",
+    "routing[1]"
+  ],
   "projects": {},
   "projects_order": [],
   "tickets": {},
