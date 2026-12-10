@@ -122,12 +122,14 @@
         "missing_in_range": false,
         "commits": [
           "1111111fffffffffffffffffffffffffffffffff"
-        ]
+        ],
+        "fields": {}
       }
     },
     "tickets_order": [
       "FE-5"
     ],
+    "ticket_fields_order": [],
     "missing_tickets": []
   }
 }

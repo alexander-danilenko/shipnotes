@@ -41,6 +41,9 @@ type ReleaseNotes struct {
 	ProjectsOrder []string          `json:"projects_order"`
 	Tickets       map[string]Ticket `json:"tickets"`
 	TicketsOrder  []string          `json:"tickets_order"` // oldest ticket first
+	// TicketFieldsOrder are the aliases of the configured Jira fields, in
+	// jira.fields order: the keys of every ticket's Fields.
+	TicketFieldsOrder []string `json:"ticket_fields_order"`
 	// MissingTickets are the keys of the tickets the Jira filter query returned
 	// that no commit in the range carries, oldest first. Each is in Tickets,
 	// with MissingInRange set.

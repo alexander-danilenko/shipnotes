@@ -25,7 +25,7 @@ func TestProvideGithubIndexIsUntypedNilWhenLinksAreOff(t *testing.T) {
 func TestProvideIssueClientIsUntypedNilWhenJiraIsOff(t *testing.T) {
 	t.Parallel()
 
-	provider, searcher := provideIssueClient(config.Config{}, terminal.New(io.Discard))
+	provider, searcher, _ := provideIssueClient(config.Config{}, terminal.New(io.Discard))
 	if provider != nil || searcher != nil {
 		t.Errorf("provideIssueClient(Jira off) = %#v, %#v, want two untyped nils", provider, searcher)
 	}

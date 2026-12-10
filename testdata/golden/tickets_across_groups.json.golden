@@ -263,7 +263,8 @@
       "commits": [
         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "cccccccccccccccccccccccccccccccccccccccc"
-      ]
+      ],
+      "fields": {}
     },
     "PROJ-2": {
       "key": "PROJ-2",
@@ -276,7 +277,8 @@
       "missing_in_range": false,
       "commits": [
         "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-      ]
+      ],
+      "fields": {}
     },
     "PROJ-9": {
       "key": "PROJ-9",
@@ -287,7 +289,8 @@
       "url": "https://acme.atlassian.net/browse/PROJ-9",
       "match_filter": true,
       "missing_in_range": true,
-      "commits": []
+      "commits": [],
+      "fields": {}
     }
   },
   "tickets_order": [
@@ -295,6 +298,7 @@
     "PROJ-2",
     "PROJ-9"
   ],
+  "ticket_fields_order": [],
   "missing_tickets": [
     "PROJ-9"
   ]

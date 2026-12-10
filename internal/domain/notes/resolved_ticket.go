@@ -23,14 +23,18 @@ type resolvedTicket struct {
 	// filter every ticket is in it.
 	inFilter bool
 	inRange  bool
+	// fields are the configured Jira fields by alias, every alias present.
+	fields map[string]string
 }
 
 // resolveTickets resolves every ticket the commits carry (rangeKeys) and every
 // ticket the filter returned (filterKeys), from what Jira loaded. A nil
 // filterKeys means no filter is set, so every ticket is in it; a non-nil empty
-// one means the query matched nothing.
+// one means the query matched nothing. fieldAliases are the configured Jira
+// fields every ticket carries.
 func resolveTickets(
 	rangeKeys map[string]bool, filterKeys []string, loaded map[string]issue.Issue, configured []ProjectName,
+	fieldAliases []string,
 ) map[string]resolvedTicket {
 	var inFilter map[string]bool
 	if filterKeys != nil {
@@ -58,6 +62,7 @@ func resolveTickets(
 			createdAt:    createdAt,
 			inFilter:     inFilter == nil || inFilter[key],
 			inRange:      rangeKeys[key],
+			fields:       ticketFields(fieldAliases, found.Fields),
 		}
 	}
 
@@ -94,7 +99,19 @@ func (t resolvedTicket) modelTicket(jiraBaseURL string) Ticket {
 		URL:         ticketURL(jiraBaseURL, t.key),
 		MatchFilter: t.inFilter,
 		Commits:     []string{},
+		Fields:      t.fields,
 	}
+}
+
+// ticketFields gives every configured alias its loaded value, or "" when Jira
+// did not return the field or the ticket, so a template never meets a missing key.
+func ticketFields(aliases []string, loaded map[string]string) map[string]string {
+	fields := make(map[string]string, len(aliases))
+	for _, alias := range aliases {
+		fields[alias] = loaded[alias]
+	}
+
+	return fields
 }
 
 // projectKey is the ticket's project as Jira reports it, or the part of the key

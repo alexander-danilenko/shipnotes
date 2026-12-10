@@ -192,6 +192,18 @@ func TestUserTemplateLinksWithoutBuildingURLs(t *testing.T) {
 	}
 }
 
+// The documented jira.fields snippet marks a flagged ticket and leaves the rest alone.
+func TestUserTemplateReadsTicketFields(t *testing.T) {
+	template := "{{ range $ticket_key := .tickets_order }}{{ $ticket := index $.tickets $ticket_key }}" +
+		"{{ $ticket.key }}{{- if $ticket.fields.flagged }} 🚩{{ end }} ({{ $ticket.fields.fix_versions }})\n{{ end }}"
+
+	got := mustRender(t, template, loadCase(t, "ticket_fields"))
+
+	if want := "PROJ-1 🚩 (1.2.0)\nPROJ-2 (1.2.0, 1.2.1)\nPROJ-9 ()\n"; got != want {
+		t.Errorf("output = %q, want %q", got, want)
+	}
+}
+
 func TestUserTemplateMisspelledKeyIsAnError(t *testing.T) {
 	got, err := render(t, "{{ range $group_name := .grups_order }}{{ end }}", loadCase(t, "multi_group"))
 

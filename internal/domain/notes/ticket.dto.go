@@ -18,4 +18,8 @@ type Ticket struct {
 	MissingInRange bool `json:"missing_in_range"`
 	// Commits are the hashes of the ticket's commits, oldest first.
 	Commits []string `json:"commits"`
+	// Fields are the configured Jira fields (jira.fields), keyed by alias. Every
+	// alias in ReleaseNotes.TicketFieldsOrder is present, "" when the field is
+	// empty, could not be read, or Jira did not return the ticket.
+	Fields map[string]string `json:"fields"`
 }

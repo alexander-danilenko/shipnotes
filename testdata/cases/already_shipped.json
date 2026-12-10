@@ -186,7 +186,8 @@
         "missing_in_range": false,
         "commits": [
           "1111111eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
-        ]
+        ],
+        "fields": {}
       },
       "FE-4": {
         "key": "FE-4",
@@ -199,13 +200,15 @@
         "missing_in_range": false,
         "commits": [
           "2222222eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
-        ]
+        ],
+        "fields": {}
       }
     },
     "tickets_order": [
       "FE-3",
       "FE-4"
     ],
+    "ticket_fields_order": [],
     "missing_tickets": []
   }
 }

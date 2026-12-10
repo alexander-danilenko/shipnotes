@@ -108,6 +108,7 @@
     "projects_order": [],
     "tickets": {},
     "tickets_order": [],
+    "ticket_fields_order": [],
     "missing_tickets": []
   }
 }

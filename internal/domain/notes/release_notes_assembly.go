@@ -35,6 +35,7 @@ func newModel(settings Settings) ReleaseNotes {
 		ProjectsOrder:       []string{},
 		Tickets:             map[string]Ticket{},
 		TicketsOrder:        []string{},
+		TicketFieldsOrder:   append([]string{}, settings.TicketFields...),
 		MissingTickets:      []string{},
 	}
 }
