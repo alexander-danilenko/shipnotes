@@ -240,6 +240,25 @@ jira:
     - FE: Frontend
     - INFRA: Infrastructure
 
+  # Jira fields to load onto every ticket, as alias: field entries, in the
+  # order of ticket_fields_order in the JSON output. The alias is the key a
+  # template reads, $ticket.fields.<alias> (lowercase letters, digits and _).
+  # The field is a Jira field ID (customfield_10002, labels, fixVersions) or an
+  # exact field name (Flagged); an ID is safer, since names can repeat. Any
+  # system or custom field works. Each value becomes one readable string: an
+  # object shows its displayName, name, value or key; a list joins its items
+  # with ", "; empty is "". A bool is "true" or "false", so test it with
+  # {{ if eq $ticket.fields.<alias> "true" }}. Rich-text fields are not
+  # supported yet. A field that cannot be loaded is blank on every ticket and
+  # shipnotes warns; it never stops the run.
+  # Default: []
+  # The Jira "Flagged" flag (its ID differs per site) is "Impediment" when set
+  # and "" when not, so a template can mark flagged tickets:
+  #   {{- if $ticket.fields.flagged }} 🚩{{ end }}
+  # fields:
+  #   - flagged: customfield_10002
+  #   - fix_versions: fixVersions
+
   # Limits the release to the tickets a JQL query returns.
   filter:
     # The query. Empty means no filter: every ticket matches.

@@ -84,6 +84,18 @@
             "additionalProperties": { "type": "string" }
           }
         },
+        "fields": {
+          "description": "Jira fields to load onto every ticket, in output order (ticket_fields_order), each a one-entry `alias: field` map. The alias is the key a template reads (`$ticket.fields.<alias>`, lowercase letters, digits and _); the field is a Jira field ID such as customfield_10002 or fixVersions, or an exact field name. Each value becomes one readable string. A field that cannot be loaded is blank and warned about, never fatal.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "minProperties": 1,
+            "maxProperties": 1,
+            "propertyNames": { "pattern": "^[a-z][a-z0-9_]*$" },
+            "additionalProperties": { "type": "string" }
+          },
+          "examples": [[{ "flagged": "customfield_10002" }, { "fix_versions": "fixVersions" }]]
+        },
         "filter": {
           "description": "Limits the release to the tickets a JQL query returns.",
           "type": "object",
