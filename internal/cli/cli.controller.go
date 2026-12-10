@@ -119,7 +119,7 @@ func runRender(console *terminal.Console, stdout io.Writer, opts options, repoDi
 	if err != nil {
 		printConfigError(console, err)
 
-		return 1
+		return exitError
 	}
 
 	service, err := newRenderModule(stdout, templateText, opts, version)
@@ -132,13 +132,13 @@ func runRender(console *terminal.Console, stdout io.Writer, opts options, repoDi
 		console.Failure("\n💥 Failed to render release notes\n")
 		console.Plain(err.Error())
 
-		return 1
+		return exitError
 	}
 
 	console.Success("\n✨ Rendered release notes")
 	console.Dim("📄 Written to: " + location)
 
-	return 0
+	return exitOK
 }
 
 // renderTemplate picks render's template: --template FILE, else

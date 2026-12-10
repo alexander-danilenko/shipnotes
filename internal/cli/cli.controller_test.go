@@ -418,8 +418,6 @@ func TestRunGithubLinksUnreachableRemote(t *testing.T) {
 	}
 }
 
-// printNotices keeps the resolver's order and puts the warning sign on
-// warnings only; the console wording users saw before must not change.
 // A commit's gate failure names its short hash and topic; a missing ticket's
 // names its key and title.
 func TestGateFailureLine(t *testing.T) {
@@ -451,6 +449,8 @@ func TestGateFailureLine(t *testing.T) {
 	}
 }
 
+// printNotices keeps the resolver's order and puts the warning sign on
+// warnings only; the console wording users saw before must not change.
 func TestPrintNotices(t *testing.T) {
 	t.Parallel()
 
