@@ -1,16 +1,17 @@
 package cli
 
 import (
-	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/config"
 	"github.com/alexander-danilenko/shipnotes/templates"
 )
+
+// stdoutTarget is the -o value that writes the notes to standard output.
+const stdoutTarget = "-"
 
 // The output formats --format accepts.
 const (
@@ -27,7 +28,8 @@ type options struct {
 	// ref is the positional range start, or "" to take it from the config
 	// (git.last_ref) or the newest release tag.
 	ref string
-	// output is the -o/--output path, or "" for SHIPNOTES.md / SHIPNOTES.json.
+	// output is the -o/--output path, "-" for standard output, or "" for
+	// SHIPNOTES.md / SHIPNOTES.json.
 	output string
 	// format is "markdown" or "json".
 	format  string
@@ -88,7 +90,9 @@ Argument:
 Options:
   -o, --output FILE   Output file (default: SHIPNOTES.md, or SHIPNOTES.json with
                       --format=json). A relative path is written inside the
-                      repository directory.
+                      repository directory. "-o -" writes the notes to stdout
+                      instead. Progress, warnings and errors always go to
+                      stderr, so a pipe gets only the notes.
   --format FORMAT     markdown (default) or json. The Markdown is rendered with
                       markdown.template from the config, or the built-in
                       template; it reads the same data the JSON holds.
@@ -132,6 +136,9 @@ Examples:
 
   # Since this branch diverged from main:
   shipnotes $(git merge-base origin/main HEAD)
+
+  # Copy the notes to the clipboard without writing a file:
+  shipnotes -o - | pbcopy
 `
 
 // parseArgs reads the arguments: an optional leading `init`, the config-key
@@ -213,11 +220,6 @@ func parseFlags(args []string, opts *options) ([]string, error) {
 
 	for len(args) > 0 {
 		if err := fs.Parse(args); err != nil {
-			// -h/--help is reported as flag.ErrHelp; show the full help for it.
-			if errors.Is(err, flag.ErrHelp) {
-				fmt.Fprint(os.Stdout, usageText)
-			}
-
 			return nil, err
 		}
 

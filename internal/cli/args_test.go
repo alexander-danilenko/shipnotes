@@ -25,6 +25,8 @@ func TestParseArgs(t *testing.T) {
 		{name: "flags after ref", args: []string{"abc1234", "-o", "out.md"}, wantRef: "abc1234", wantOutput: "out.md", wantFormat: "markdown"},
 		{name: "long output flag", args: []string{"--output", "x.md", "HEAD"}, wantRef: "HEAD", wantOutput: "x.md", wantFormat: "markdown"},
 		{name: "repo-dir flag", args: []string{"HEAD", "--repo-dir", "/tmp/repo"}, wantRef: "HEAD", wantOutput: "SHIPNOTES.md", wantFormat: "markdown", wantRepo: "/tmp/repo"},
+		{name: "dash output means stdout", args: []string{"-o", "-"}, wantOutput: "-", wantFormat: "markdown"},
+		{name: "long dash output means stdout", args: []string{"--format=json", "--output", "-"}, wantOutput: "-", wantFormat: "json"},
 		{name: "json format changes the default output", args: []string{"--format=json"}, wantOutput: "SHIPNOTES.json", wantFormat: "json"},
 		{name: "json format keeps an explicit output", args: []string{"--format", "json", "-o", "x.json"}, wantOutput: "x.json", wantFormat: "json"},
 		{

@@ -14,5 +14,6 @@ Folders
   jira/        Jira REST API client (issue.Provider, IssueSearcher).
   jsonoutput/  Renders the model as JSON (notes.Renderer).
   markdown/    Renders Markdown with a template over the JSON (notes.Renderer).
+  stdoutput/   Writes the notes to standard output for -o - (application.Writer).
   terminal/    Colored console output (report.Reporter).
 ```
