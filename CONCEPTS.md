@@ -30,7 +30,7 @@ A named section of the notes. The config's `groups` list fixes their order; a co
 
 ### Routing rule
 
-One ordered rule in `routing`: conditions on a commit that must all hold, and actions to apply when they do — add the commit to a group, `skip` it, or `break` so later rules do not run. Routing rules replaced v1's fixed gates, and the commit parsers of early v2.
+One ordered rule in `routing`: conditions on a commit that must all hold, and actions to apply when they do — add the commit to a group, `tag` it with a label shown beside it, `skip` it, or `break` so later rules do not run. Routing rules replaced v1's fixed gates, and the commit parsers of early v2.
 
 ### Rule id
 
