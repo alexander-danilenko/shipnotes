@@ -2,7 +2,10 @@ package cli
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
+	"os"
 	"slices"
 	"time"
 
@@ -74,10 +77,32 @@ func newAppModule(
 		renderer,
 		provideWriter(opts.output, stdout),
 		searcher,
-		repoDir,
 	)
 
 	return service, repository.rangeStart, nil
+}
+
+// newRenderModule wires the render use case: the JSON reader (standard input
+// for "-"), the Markdown renderer on templateText ("" for the built-in
+// template), and the writer -o picks. It needs no git, Jira or resolver.
+func newRenderModule(
+	stdout io.Writer, templateText string, opts options, version string,
+) (*application.RenderService, error) {
+	renderer, err := markdown.New(templateText, jsonoutput.New(outputSchemaURL(version)))
+	if err != nil {
+		// A --template file was not checked by the config gates, so name it.
+		if templateErr, ok := errors.AsType[*markdown.TemplateError](err); ok && opts.templateFile != "" {
+			return nil, fmt.Errorf("--template %s: %w", opts.templateFile, templateErr)
+		}
+
+		return nil, err
+	}
+
+	return application.NewRenderService(
+		jsonoutput.NewReader(os.Stdin, majorVersion(version)),
+		renderer,
+		provideWriter(opts.output, stdout),
+	), nil
 }
 
 // provideWriter returns the writer -o picks: standard output for "-", else the
