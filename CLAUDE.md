@@ -219,7 +219,7 @@ The `Status` field moves through these values, in order:
 | `Backlog` | An idea: a brief explanation, a few lines of intent, or (preferably) the brief high-level plan from a `/ce-brainstorm` or `/grill-me` session. |
 | `Ready to start` | Ready to start: usually a full, detailed implementation plan with every tradeoff resolved and every decision made. |
 | `In progress` | Implementation has started: `/ce-work`, `/lfg`, or any other work that changes the code. Move the ticket here when it starts. |
-| `In review` | Waiting for a human review. Do not babysit the PR: no `ce-babysit-pr`, no CI or review watch. |
+| `In review` | Waiting for a human review. Do not babysit the PR: no `ce-babysit-pr`, no CI or review watch. A `/afg` run's own wait for `ci.yml` before it merges its PR is not babysitting. |
 | `Done` | The ticket's work landed on `master`: its PR (or PRs) merged there. |
 
 Once a `Done` ticket's work is released (its PR merged into `master`), archive the ticket's item on the project board: `gh project item-archive <number> --owner <owner> --id <item-id>`. Archiving hides the item from the board and keeps the issue.
