@@ -43,7 +43,7 @@ flowchart LR
 
 | Partner | Direction | Via |
 |---------|-----------|-----|
-| The user | in: an optional `<ref>` + flags; out: a Markdown or JSON file + console progress | `flag` (after the config-override pre-scan), stdout |
+| The user | in: an optional `<ref>` + flags; out: a Markdown or JSON file, or the same bytes on stdout with `-o -`, + console progress on stderr | `flag` (after the config-override pre-scan), stdout (notes, `--help`, `--version`), stderr (messages) |
 | A git repository | in: refs, commit log | the `git` CLI as a subprocess |
 | Jira (opt-in) | in: issue fields (summary, status, created, project) and JQL search results | Jira REST API, read-only, over HTTPS |
 | Configuration | in: groups, routing rules, preprocessors, Jira and git settings, an optional GitHub repo (inferable from the git remote) | `.shipnotes.yml` < `.shipnotes.local.yml` < env (`SHIPNOTES_*`, real env over the nearest `.env`) < `--<dotted.key>=` flags |
@@ -70,7 +70,7 @@ flowchart LR
 |-------|-----------|----------------|------------|
 | **domain** | `internal/domain/{commit,issue,notes,routing,routing/conditions,report}` | Entities, domain rules, and the **ports** (interfaces) the core needs. | stdlib + other domain packages only |
 | **application** | `internal/application` | Orchestrates the use case through ports. Owns the `Writer` and `IssueSearcher` ports. | domain |
-| **infrastructure** | `internal/infrastructure/{git,jira,markdown,jsonoutput,config,terminal,fileoutput}` | Adapters implementing the ports (git, Jira, Markdown, JSON, config, terminal, file output). | domain |
+| **infrastructure** | `internal/infrastructure/{git,jira,markdown,jsonoutput,config,terminal,fileoutput,stdoutput}` | Adapters implementing the ports (git, Jira, Markdown, JSON, config, terminal, file output, standard output). | domain |
 | **cli** | `internal/cli` | Interface layer (`cli.controller.go`: parse args, run, present) + composition root (`app.module.go`: build adapters). The only package that imports every layer. | all |
 
 ### Level 2 — ports and their adapters
@@ -83,7 +83,7 @@ flowchart LR
 | `notes.Renderer` (`Render`) | `domain/notes/renderer.port.go` | `infrastructure/jsonoutput` (`renderer.adapter.go`; writes `$schema` first); `infrastructure/markdown` (`renderer.adapter.go` + `parse.go` + `templates/shipnotes.tmpl`, the default output), which wraps the JSON renderer and runs the template on its decoded output |
 | `notes.GithubIndex` (`PullRequests`, `Commits`) | `domain/notes/github_index.port.go` | `infrastructure/git` (`github_index.adapter.go`; `git ls-remote` for `refs/pull/*/head`, and `rev-parse` + `for-each-ref --contains` over the GitHub remote's fetched branches) |
 | `report.Reporter` | `domain/report/reporter.port.go` | `infrastructure/terminal` (`console.adapter.go`) |
-| `application.Writer` (`Write`) | `application/writer.port.go` | `infrastructure/fileoutput` (`writer.adapter.go`) |
+| `application.Writer` (`Write`) | `application/writer.port.go` | `infrastructure/fileoutput` (`writer.adapter.go`); `infrastructure/stdoutput` (`writer.adapter.go`) for `-o -` |
 
 ### Level 2 — domain internals
 
@@ -115,7 +115,7 @@ The end-to-end flow (start reading at `internal/application/generate_notes.servi
 flowchart LR
     A[args] --> B["load + validate config<br/>(3 gates)"] --> C[resolve range start] --> D[git log]
     D --> E["Jira, when enabled:<br/>JQL filter search, load tickets"] --> F[run routing rules] --> G[preprocessors]
-    G --> H[build model] --> I[render Markdown or JSON] --> J[write file]
+    G --> H[build model] --> I[render Markdown or JSON] --> J["write file,<br/>or stdout with -o -"]
 ```
 
 The same run by layer and component. Keep this diagram current (see `CLAUDE.md`, "Keep ARCHITECTURE.md in sync"): one participant per component, one arrow per action.
@@ -141,7 +141,7 @@ sequenceDiagram
         participant Git as git
         participant Jira as jira
         participant Renderer as markdown / jsonoutput
-        participant Writer as fileoutput
+        participant Writer as fileoutput / stdoutput
     end
 
     User->>CLI: shipnotes [ref] [--key=value] [flags]
@@ -175,9 +175,9 @@ sequenceDiagram
     Builder-->>Service: notes.ReleaseNotes
     Service->>Renderer: Render (JSON, or template over the JSON)
     Renderer-->>Service: text
-    Service->>Writer: Write SHIPNOTES.md / .json
+    Service->>Writer: Write SHIPNOTES.md / .json, or stdout for -o -
     Service-->>CLI: result
-    CLI-->>User: commit count + output path
+    CLI-->>User: commit count + output path (stderr)
 ```
 
 Step by step:
@@ -185,9 +185,9 @@ Step by step:
 1. **`cli.Run`** parses args (`args.go`): a leading `init` selects the subcommand, every `--<dotted.path>[+|^]=<value>` argument is taken out as a config override (`config.FlagOverride`), and the rest go to stdlib `flag` (`-o`, `--format`, `--repo-dir`, `-v/--version`; a removed v1 flag such as `--jql` is `flag`'s unknown-flag error). `--version` short-circuits, the repo dir is resolved, and `init <template>` writes the named embedded template (`templates/<name>.config_template.yml`, read through the root `templates` package; its `$schema` URL is re-pinned from `master` to this version's tag) to the repo root, refusing to overwrite and printing a `.gitignore` hint without editing it. A run sets up a signal-cancellable `context.Context`.
 2. **`loadConfig`** runs `config.LoadFiles` on the repo root (gates 1–2; no file is `ErrNotFound`, which `cli/print_config_error.go` turns into a hint to run `shipnotes init`), warns via `CommittedTokenWarning`, loads the env files (`config.LoadEnvFiles`, which reads `env_files` with the overrides applied), then `config.Finalize` with the env overrides followed by the flag overrides (gate 3, so a flag wins).
 3. **`newAppModule`** (`cli/app.module.go`, the composition root) compiles the config into `notes.Settings` (`builderSettings`/`ruleFrom`, which takes each rule's condition as the config built it and maps only the action kinds; the ticket regexes and projects only when Jira is on), resolves the repository context through `cli/resolver.service.go` (a `resolver` whose three git lookups are injected functions, so its table test runs no git; it returns the values plus ordered notices, which `newAppModule` prints before checking the error): the GitHub base URL (`github.repo`, else the inferred git remote; unparseable is fatal, none warns — or is fatal, as is a host other than `github.com`, when the `github_markdown_links` preprocessor is on), the shipped ref (`git.shipped_ref`, else the inferred `origin/HEAD`, printed; none turns the gate off) and the range start (the positional `<ref>`, else `git.last_ref`, else the hash of `git.NewestReachableTag`). Its provide functions build one dependency each: `provideIssueClient` builds the Jira client only when `jira.enabled` (provider and searcher stay untyped nil otherwise, so no request is made), `provideGithubIndex` the git `GithubIndex` only when `github_markdown_links` is on, and `provideRenderer` picks `markdown.New(cfg.Markdown.Template, jsonRenderer)` (default) or the `jsonoutput.New(outputSchemaURL(version))` renderer itself by `--format`. It passes the coordinates and `time.Now()` to the builder, and wires everything into `application.Service`.
-4. The JQL is passed to the use case as configured (`jira.filter.jql`); with Jira off there is no searcher, so the use case ignores it. The default output is `SHIPNOTES.md`, or `SHIPNOTES.json` with `--format=json`.
+4. The JQL is passed to the use case as configured (`jira.filter.jql`); with Jira off there is no searcher, so the use case ignores it. The default output is `SHIPNOTES.md`, or `SHIPNOTES.json` with `--format=json`; `-o -` makes `newAppModule` pass the `stdoutput` writer instead of `fileoutput`.
 5. **`Service.Run`**: `repo.Validate` → `repo.Log` (the range start is a hash or a branch/tag name; commits come back oldest first; it runs three independent git reads **concurrently** — the range log, one `git log --grep` over the release ref collecting the commits it says it cherry-picked, and one `git log --patch | git patch-id` over the range — then applies both results to flag already-released commits and commits that land the same change twice) → (if `jira.filter.jql` is set and a searcher exists) `searcher.SearchByJQL` for the filter keys → `builder.Build` (calls `issue.Provider.LoadByKeys` only when commits or the filter name tickets, and `notes.GithubIndex` only when a replace setting is on and the kept commits name a candidate) → `renderer.Render` → `writer.Write`.
-6. **`cli.generate`** presents the result (commit count + output path) and returns the process exit code.
+6. **`cli.generate`** presents the result (commit count + output path, `stdout` for `-o -`) and returns the process exit code. Every message goes to the console on stderr; stdout carries only the notes with `-o -`, the help and the version.
 
 **Cancellation:** `SIGINT`/`SIGTERM` cancels the context, which propagates into git and Jira calls.
 
@@ -245,6 +245,7 @@ Step by step:
 | **The project's release notes are generated by shipnotes itself** | GoReleaser's regex changelog wrote the release page of a release-notes tool, and shipnotes never ran end to end in headless CI before users did. `release.yml` now runs `go run .` at the released commit, so what ships is what writes the notes. The range start is computed explicitly (`git describe --tags --abbrev=0 --match 'v*' HEAD`) before the tag step: inference would pick the just-pushed tag and call `git ls-remote`. The step runs before tagging and fails closed, so a shipnotes bug leaves no orphan tag and is not hidden. `.shipnotes.yml` has one group per Conventional Commit type the history uses, and every one is shown. Rejected: a pinned released binary (v0.5.1 cannot read the 1.0.0 config, and a pin always lags a release), relying on range-start inference or `git.last_ref`, running after tagging, `continue-on-error` with the regex changelog as a fallback, `--release-notes-tmpl` (a subject containing `{{` would be evaluated), and skipping docs/test/chore/ci commits (that hides most of this repository's history). |
 | **Tickets outside `jira.filter.jql` stay in the notes; a routing condition routes them (no `jira.filter.group`)** | A template showing "ticket, then its commits" needs every ticket, so dropping outside tickets forced template hacks, and a group forced in before routing was a second, hard-coded routing path. Each ticket now carries `match_filter`, and `ticket_filter_match: false` (any ticket on the commit outside the result) routes the commit through the ordinary routing rules, so one mechanism does all routing. With no JQL set every ticket counts as returned, so that rule matches nothing and the Jira templates stay valid. The old key fails validation with a pointer to the condition. |
 | **No title or metadata; `## Changelog` with `###` groups** | The built-in template (and every template `init` writes) opens with `## Changelog`; each group and "Ungrouped" render as `###` under it, and "Missing tickets" is a sibling `##`, since it reports Jira tickets no commit carries rather than changes. There is no h1, generated date or repository line: the notes are usually pasted into a GitHub Release or a larger changelog that has its own title and context, where an h1 and metadata are noise. `generated_at` and `repository_url` stay in the model and the JSON, so a user template can still print them. Rejected: the earlier `# Release notes` h1 with Generated/Repository lines and `##` groups (a standalone-document layout that duplicated the host page's title). No `---` rules: a heading already reads as a section break. |
+| **`-o -` writes the notes to stdout through a `stdoutput` Writer adapter; every message goes to stderr** | Piping the notes (`shipnotes -o - \| pbcopy`, `shipnotes --format=json -o - \| jq`) needs stdout to carry nothing else. `-o -` follows the Unix convention (`curl`, `tar`, `sort`); a separate `--stdout` flag was rejected as a second flag for what `-o` already names, and detecting a pipe was rejected as too clever, breaking scripts that expect a file. The banner, progress, warnings, errors and the final status line always go to stderr, so there is one code path; sending them to stderr only with `-o -` (two paths for the same text) or silencing them with `-o -` (warnings lost) were rejected. `--help` and `--version` stay on stdout, as the output asked for. The notes go through the application `Writer` port: `stdoutput` copies them byte for byte to the `io.Writer` `cli.Run` receives and reports `stdout` as the location, and `app.module.go` picks it for `-o -`. Having `fileoutput` treat `-` specially was rejected because its name would lie, and printing the notes in the controller because it bypasses the port. The default stays a file; `-o` is a flag, not a config key, so the config schema is unchanged. |
 
 ## 10. Quality requirements
 

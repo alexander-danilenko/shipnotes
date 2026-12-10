@@ -114,12 +114,14 @@ shipnotes init <template> [--repo-dir DIR]
 
 | Option | Meaning |
 |---|---|
-| `-o`, `--output FILE` | Output file. Default: `SHIPNOTES.md`, or `SHIPNOTES.json` with `--format=json`. A relative path is inside the repository. |
+| `-o`, `--output FILE` | Output file. Default: `SHIPNOTES.md`, or `SHIPNOTES.json` with `--format=json`. A relative path is inside the repository. `-o -` writes the notes to stdout instead, so they can be piped. |
 | `--format FORMAT` | `markdown` (default) or `json`. |
 | `--repo-dir DIR` | Root of the git repository. Default: found from the current directory upward. Give the root, not a subdirectory, because the config is read from it. |
 | `--<config.key>=<value>` | Override one config key for this run. See [Override config for one run](#override-config-for-one-run). |
 | `-v`, `--version` | Show the version and exit. |
 | `-h`, `--help` | Show the full help and exit. |
+
+The notes go to the output file, or to stdout with `-o -`. Progress, warnings and errors always go to stderr, so a pipe gets only the notes.
 
 ## Examples
 
@@ -134,6 +136,10 @@ shipnotes v1.0.0 --format=json
 
 # The commits of the current feature branch:
 shipnotes $(git merge-base origin/main HEAD)
+
+# Copy the notes to the clipboard, or read them with jq, without writing a file:
+shipnotes -o - | pbcopy
+shipnotes --format=json -o - | jq .groups_order
 ```
 
 ### Sort commits with routing rules

@@ -93,7 +93,7 @@ Before considering any task complete, **all of these must pass**: `go build`, `g
 ```bash
 shipnotes init conventional          # write a template as .shipnotes.yml in the repo root (once)
 shipnotes [<ref>] \
-  -o SHIPNOTES.md \                  # output file (default: SHIPNOTES.md, or SHIPNOTES.json)
+  -o SHIPNOTES.md \                  # output file (default: SHIPNOTES.md, or SHIPNOTES.json); -o - writes to stdout, messages always go to stderr
   --format markdown \                # markdown (default, via markdown.template) or json
   --repo-dir /path/to/repo \         # git repo to read; its root holds the config (default: auto-detected)
   --jira.filter.jql="fixVersion = earliestUnreleasedVersion(PROJ)"   # any config key, as --<dotted.key>=<value>
