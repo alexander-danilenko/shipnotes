@@ -4,8 +4,12 @@ package config
 // meant to be committed, holds a plain jira.token. A token in
 // .shipnotes.local.yml, an env file or the environment stays on one machine, so
 // it is not warned about, and neither is a $NAME reference to one. ok is false
-// when there is nothing to warn about.
+// when there is nothing to warn about, or when there is no main file (nil).
 func CommittedTokenWarning(main *Document) (warning string, ok bool) {
+	if main == nil {
+		return "", false
+	}
+
 	token := nodeAt(main.Root, "jira.token")
 	if token == nil || token.Value == "" {
 		return "", false

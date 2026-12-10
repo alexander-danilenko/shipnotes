@@ -1,6 +1,6 @@
 # `markdown` — Markdown output
 
-The Markdown Renderer adapter (notes.Renderer): runs `markdown.template` (or the built-in template) over the JSON output. ParseTemplate is also used by config validation, so a broken template is reported with its line.
+The Markdown Renderer adapter (notes.Renderer): runs `markdown.template` over the JSON output. The built-in template is not here: it is the default value of `markdown.template` in `templates/default.config_template.yml`, so the renderer always receives a template from the config. ParseTemplate is also used by config validation, so a broken template is reported with its line.
 
 ## File map
 
@@ -13,9 +13,7 @@ Errors
   template.errors.go        TemplateError: a template that does not parse, with its line.
 Helpers
   parse.go                  ParseTemplate, and the one extra template function, join.
-Folders
-  templates/                shipnotes.tmpl, the built-in template.
 Tests
   parse_test.go             Template errors and join.
-  renderer.adapter_test.go  Output matches the Markdown golden files.
+  renderer.adapter_test.go  The built-in template's output matches the Markdown golden files.
 ```

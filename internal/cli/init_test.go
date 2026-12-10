@@ -61,6 +61,25 @@ func TestInitRefusesWhenYamlSpellingExists(t *testing.T) {
 	}
 }
 
+// The default config is every run's lowest layer, not a template init writes,
+// and init does not offer it.
+func TestInitRefusesTheDefaultConfig(t *testing.T) {
+	dir := t.TempDir()
+
+	_, err := writeStarterConfig(dir, templates.DefaultName, "1.0.0")
+	if err == nil || strings.Contains(err.Error(), "expected one of default") || strings.Contains(err.Error(), ", default") {
+		t.Fatalf("err = %v, want a refusal that does not offer default", err)
+	}
+
+	if _, err := os.Stat(filepath.Join(dir, ".shipnotes.yml")); err == nil {
+		t.Error("init wrote the default config")
+	}
+
+	if slices.Contains(templates.Names(), templates.DefaultName) {
+		t.Errorf("Names() = %v, want no %q", templates.Names(), templates.DefaultName)
+	}
+}
+
 func TestInitRefusesUnknownTemplate(t *testing.T) {
 	dir := t.TempDir()
 

@@ -8,9 +8,12 @@ import (
 	"strings"
 	"testing"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/alexander-danilenko/shipnotes/internal/domain/notes"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/jsonoutput"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/markdown"
+	"github.com/alexander-danilenko/shipnotes/templates"
 )
 
 // update, when set with `go test ./internal/infrastructure/markdown -update`,
@@ -41,9 +44,35 @@ func loadCase(t *testing.T, name string) notes.ReleaseNotes {
 	return fixture.Notes
 }
 
+// builtInTemplate reads the built-in template, markdown.template in the
+// default config.
+func builtInTemplate(t *testing.T) string {
+	t.Helper()
+
+	text, ok := templates.Get(templates.DefaultName)
+	if !ok {
+		t.Fatal("no default config")
+	}
+
+	var defaults struct {
+		Markdown struct {
+			Template string `yaml:"template"`
+		} `yaml:"markdown"`
+	}
+	if err := yaml.Unmarshal([]byte(text), &defaults); err != nil {
+		t.Fatalf("read the default config: %v", err)
+	}
+
+	return defaults.Markdown.Template
+}
+
 // render renders a model with templateText ("" for the built-in template).
 func render(t *testing.T, templateText string, model notes.ReleaseNotes) (string, error) {
 	t.Helper()
+
+	if templateText == "" {
+		templateText = builtInTemplate(t)
+	}
 
 	renderer, err := markdown.New(templateText, jsonoutput.New(testSchemaURL))
 	if err != nil {
@@ -118,6 +147,12 @@ func TestDefaultTemplateSections(t *testing.T) {
 		{
 			name:    "ungrouped",
 			contain: []string{"### Features\n", "### Ungrouped\n\n- "},
+		},
+		{
+			// With no group, the commits are one flat list with no headings.
+			name:       "no_groups",
+			contain:    []string{"## Changelog\n\n- [`1111111`]("},
+			notContain: []string{"###"},
 		},
 		{
 			name:       "jira_filter_missing",

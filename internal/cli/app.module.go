@@ -119,7 +119,7 @@ func provideRenderer(cfg config.Config, format, version string) (notes.Renderer,
 	}
 
 	// The config passed gate 3, so its template parses; an error here means
-	// the built-in template is broken.
+	// validation missed a problem.
 	markdownRenderer, err := markdown.New(cfg.Markdown.Template, jsonRenderer)
 	if err != nil {
 		return nil, err

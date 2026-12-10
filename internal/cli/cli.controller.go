@@ -113,13 +113,18 @@ func usageError(console *terminal.Console, err error) int {
 	return 1
 }
 
-// loadConfig reads the config files (gates 1 and 2), loads the env files, and
+// loadConfig reads the config files over the embedded default (gates 1 and 2),
+// notes when there is no .shipnotes.yml, loads the env files, and
 // applies the env and flag overrides (gate 3), in that order (R7): env
 // overrides first, so a flag wins.
 func loadConfig(console *terminal.Console, opts options, repoDir string) (config.Config, error) {
 	files, err := config.LoadFiles(repoDir)
 	if err != nil {
 		return config.Config{}, err
+	}
+
+	if files.Main == nil {
+		console.Dim("No .shipnotes.yml found; using an empty config. Run 'shipnotes init <template>' to group commits.")
 	}
 
 	if warning, ok := config.CommittedTokenWarning(files.Main); ok {

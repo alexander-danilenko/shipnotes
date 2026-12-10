@@ -1,7 +1,6 @@
 package config
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -10,6 +9,10 @@ import (
 
 	"github.com/alexander-danilenko/shipnotes/internal/domain/routing"
 )
+
+// defaultSubjectRegex is jira.commit_subject_regex in the default config,
+// templates/default.config_template.yml.
+const defaultSubjectRegex = "/^[a-z]+-[0-9]+/i"
 
 // writeFiles creates each name → content file in a fresh temp dir and returns it.
 func writeFiles(t *testing.T, files map[string]string) string {
@@ -67,13 +70,14 @@ func TestLoadFiles_MainOnlyDecodesIntoStructs(t *testing.T) {
 	}
 
 	want := Config{
-		Groups: []Group{{Name: "Fixes", Description: "Bug fixes"}, {Name: "Outside"}},
+		EnvFiles: []string{".env"},
+		Groups:   []Group{{Name: "Fixes", Description: "Bug fixes"}, {Name: "Outside"}},
 		Jira: Jira{
 			Enabled:            true,
 			BaseURL:            "https://acme.atlassian.net",
 			Email:              "me@acme.com",
 			Token:              "secret",
-			CommitSubjectRegex: DefaultCommitSubjectRegex,
+			CommitSubjectRegex: defaultSubjectRegex,
 			CommitBodyRegex:    "/refs [A-Z]+-[0-9]+/",
 			Projects:           []Project{{Key: "FE", Name: "Frontend"}},
 			Filter:             Filter{JQL: "fixVersion = earliestUnreleasedVersion(PROJ)"},
@@ -88,6 +92,13 @@ func TestLoadFiles_MainOnlyDecodesIntoStructs(t *testing.T) {
 	got := files.Config
 	rules := got.Routing
 	got.Routing = nil
+
+	// The default config's built-in template is checked by the golden tests.
+	if got.Markdown.Template == "" {
+		t.Error("markdown.template is empty, want the built-in template")
+	}
+
+	want.Markdown = got.Markdown
 
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("config mismatch\n got: %+v\nwant: %+v", got, want)
@@ -127,8 +138,8 @@ func TestLoadFiles_MainOnlyDecodesIntoStructs(t *testing.T) {
 		t.Errorf("Local = %+v, want nil without a local file", files.Local)
 	}
 
-	if files.Merged.Content[0].Line != 1 {
-		t.Errorf("first key line = %d, want 1 (nodes keep their line numbers)", files.Merged.Content[0].Line)
+	if key := files.Merged.Content[mapValueIndex(files.Merged, "groups")-1]; key.Line != 1 {
+		t.Errorf("groups key line = %d, want 1 (nodes keep their line numbers)", key.Line)
 	}
 }
 
@@ -171,12 +182,87 @@ func TestLoadFiles_BothSpellingsIsAnError(t *testing.T) {
 	}
 }
 
-func TestLoadFiles_NoConfigIsNotFound(t *testing.T) {
-	dir := writeFiles(t, map[string]string{".shipnotes.local.yml": "{}\n"})
+// With no .shipnotes.yml the default applies, and the local file still layers
+// over it.
+func TestLoadFiles_NoMainFileLayersOverTheDefault(t *testing.T) {
+	dir := writeFiles(t, map[string]string{".shipnotes.local.yml": "git:\n  remote: upstream\n"})
 
-	_, err := LoadFiles(dir)
-	if !errors.Is(err, ErrNotFound) {
-		t.Fatalf("err = %v, want ErrNotFound", err)
+	files, err := LoadFiles(dir)
+	if err != nil {
+		t.Fatalf("LoadFiles: %v", err)
+	}
+
+	if files.Main != nil {
+		t.Errorf("Main = %+v, want nil without .shipnotes.yml", files.Main)
+	}
+
+	if got := files.Config.Git.Remote; got != "upstream" {
+		t.Errorf("git.remote = %q, want upstream from the local file", got)
+	}
+
+	if got := files.Config.Jira.CommitSubjectRegex; got != defaultSubjectRegex {
+		t.Errorf("commit_subject_regex = %q, want the default", got)
+	}
+}
+
+// The default config alone passes all three gates, and holds no group or rule.
+func TestDefaultConfigAlonePassesEveryGate(t *testing.T) {
+	files, err := LoadFiles(t.TempDir())
+	if err != nil {
+		t.Fatalf("gates 1-2: %v", err)
+	}
+
+	config, err := Finalize(files, nil)
+	if err != nil {
+		t.Fatalf("gate 3: %v", err)
+	}
+
+	if len(config.Groups) != 0 || len(config.Routing) != 0 || config.Jira.Enabled {
+		t.Errorf("config = %+v, want no groups, no routing and Jira off", config)
+	}
+
+	if !reflect.DeepEqual(config.EnvFiles, []string{".env"}) || config.Markdown.Template == "" {
+		t.Errorf("env_files = %v, template %q; want [.env] and the built-in template",
+			config.EnvFiles, config.Markdown.Template)
+	}
+}
+
+// An empty markdown.template replaces the default whole, and fails at the gate
+// that brings it in, naming the key and its source.
+func TestEmptyMarkdownTemplateIsAnError(t *testing.T) {
+	t.Run("in the main file", func(t *testing.T) {
+		dir := writeFiles(t, map[string]string{".shipnotes.yml": "markdown:\n  template: \"\"\n"})
+
+		_, err := LoadFiles(dir)
+		if err == nil || !strings.Contains(err.Error(), ".shipnotes.yml line 2: markdown.template: must not be empty") {
+			t.Fatalf("err = %v, want markdown.template named with its file and line", err)
+		}
+	})
+
+	t.Run("in a flag", func(t *testing.T) {
+		files, err := LoadFiles(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		override, ok := FlagOverride("--markdown.template=")
+		if !ok {
+			t.Fatal("--markdown.template= is not an override")
+		}
+
+		_, err = Finalize(files, []Override{override})
+		if err == nil || !strings.Contains(err.Error(), "flag --markdown.template=: markdown.template: must not be empty") {
+			t.Fatalf("err = %v, want markdown.template named with its flag", err)
+		}
+	})
+}
+
+// A problem in the embedded default names it, with its file name and line.
+func TestProblemInTheDefaultNamesIt(t *testing.T) {
+	problem := Problem{Path: "jira.enabled", Source: DefaultSource, Line: 3, Message: "x"}
+
+	if got, want := problem.String(), "built-in default (default.config_template.yml:3): jira.enabled: x"; got != want {
+		t.Errorf("String() = %q, want %q", got, want)
 	}
 }
 
@@ -306,7 +392,7 @@ func TestLoadFiles_EmptyFileIsEmptyConfig(t *testing.T) {
 		t.Fatalf("LoadFiles: %v", err)
 	}
 
-	if files.Config.Jira.CommitSubjectRegex != DefaultCommitSubjectRegex {
+	if files.Config.Jira.CommitSubjectRegex != defaultSubjectRegex {
 		t.Errorf("commit_subject_regex = %q, want the default", files.Config.Jira.CommitSubjectRegex)
 	}
 }
@@ -369,7 +455,7 @@ func TestLoadFiles_ShapeProblems(t *testing.T) {
 	}
 }
 
-func TestLoadFiles_UnreadableDirIsNotNotFound(t *testing.T) {
+func TestLoadFiles_UnreadableDirIsAnError(t *testing.T) {
 	dir := writeFiles(t, map[string]string{".shipnotes.yml": "{}\n"})
 	if err := os.Chmod(dir, 0o000); err != nil {
 		t.Fatal(err)
@@ -378,7 +464,7 @@ func TestLoadFiles_UnreadableDirIsNotNotFound(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
 
 	_, err := LoadFiles(dir)
-	if err == nil || errors.Is(err, ErrNotFound) {
-		t.Fatalf("err = %v, want a permission error, not ErrNotFound", err)
+	if err == nil {
+		t.Fatal("err = nil, want a permission error, not a run on the default alone")
 	}
 }

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "shipnotes config",
-  "description": "The .shipnotes.yml and .shipnotes.local.yml config files. shipnotes itself decides what is valid; this schema gives editors autocomplete and early hints.",
+  "description": "The .shipnotes.yml and .shipnotes.local.yml config files, layered over the built-in defaults in templates/default.config_template.yml. shipnotes itself decides what is valid; this schema gives editors autocomplete and early hints.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -133,8 +133,9 @@
       "additionalProperties": false,
       "properties": {
         "template": {
-          "description": "A Go text/template the notes are rendered with, written as a block scalar (template: |). It reads exactly the data --format=json writes (schema/shipnotes-output.schema.json). A key the data lacks is an error. The one extra function is join: {{ $commit.authors | join \", \" }}. Empty means the built-in template.",
-          "type": "string"
+          "description": "A Go text/template the notes are rendered with, written as a block scalar (template: |). It reads exactly the data --format=json writes (schema/shipnotes-output.schema.json). A key the data lacks is an error. The one extra function is join: {{ $commit.authors | join \", \" }}. Default: the built-in template in templates/default.config_template.yml. A template set here replaces it whole; an empty one is an error.",
+          "type": "string",
+          "minLength": 1
         }
       }
     }
