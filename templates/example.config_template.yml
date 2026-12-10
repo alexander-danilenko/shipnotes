@@ -280,8 +280,12 @@ markdown:
   #
   # The data: the template reads exactly what --format=json writes. Run
   # `shipnotes --format=json` to see it; schema/shipnotes-output.schema.json
-  # describes every key. Each kind of item is a map with a matching *_order
-  # list: walk the list, and look each item up in the map with index:
+  # describes every key. To edit a template without a git or Jira run each
+  # time, gather once, then render the saved file again after each edit:
+  #   shipnotes --format=json
+  #   shipnotes render SHIPNOTES.json -o -
+  # Each kind of item is a map with a matching *_order list: walk the list,
+  # and look each item up in the map with index:
   #   {{ range $commit_hash := .commits_order }}
   #     {{ $commit := index $.commits $commit_hash }}
   #     {{ $commit.topic }} {{ $commit.url }}
