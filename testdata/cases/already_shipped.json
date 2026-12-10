@@ -44,6 +44,7 @@
               "Already shipped"
             ],
             "added_tags": [],
+            "added_failures": [],
             "stopped": false
           }
         ],
@@ -83,6 +84,7 @@
               "Ready"
             ],
             "added_tags": [],
+            "added_failures": [],
             "stopped": false
           }
         ],
@@ -138,7 +140,8 @@
           {
             "kind": "add_group",
             "group": "Ready",
-            "tag": ""
+            "tag": "",
+            "reason": ""
           }
         ],
         "commits": [
@@ -154,7 +157,8 @@
           {
             "kind": "add_group",
             "group": "Already shipped",
-            "tag": ""
+            "tag": "",
+            "reason": ""
           }
         ],
         "commits": [
@@ -214,6 +218,7 @@
       "FE-3",
       "FE-4"
     ],
-    "missing_tickets": []
+    "missing_tickets": [],
+    "gate_failures": []
   }
 }

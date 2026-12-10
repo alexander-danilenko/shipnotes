@@ -263,6 +263,12 @@ func TestLoadFiles_RoutingActions(t *testing.T) {
 			actions: "[{tag: breaking}]",
 			want:    []Action{{Kind: ActionTag, Tag: "breaking"}},
 		},
+		{
+			name:    "fail map",
+			actions: `[{fail: "not in this release"}]`,
+			want:    []Action{{Kind: ActionFail, Reason: "not in this release"}},
+		},
+		{name: "bare fail", actions: "[fail]", wantErr: `unknown action "fail"`},
 		{name: "skip is not a map key", actions: "[{skip: x}]", wantErr: "an action must be"},
 		{name: "v1 boolean form is rejected", actions: "[{skip: true}]", wantErr: "an action must be"},
 		{name: "unknown word", actions: "[stop]", wantErr: `unknown action "stop"`},

@@ -389,7 +389,7 @@ func TestRoutingRecordIsInTheModel(t *testing.T) {
 		"b2": {
 			Hash: "b2", ShortHash: "b2", URL: base + "/commit/b2",
 			Topic: merge.Topic, Body: merge.Message, Authors: []string{"Jane"},
-			RoutedBy:        []notes.RoutingStep{{Rule: "skip_merges", AddedGroups: []string{}, AddedTags: []string{}, Stopped: true}},
+			RoutedBy:        []notes.RoutingStep{{Rule: "skip_merges", AddedGroups: []string{}, AddedTags: []string{}, AddedFailures: []string{}, Stopped: true}},
 			ShippedEvidence: []notes.ShippedEvidence{},
 		},
 	})
@@ -412,7 +412,7 @@ func TestRoutingRecordIsInTheModel(t *testing.T) {
 	})
 
 	assertEqual(t, "commits.a1.routed_by", model.Commits["a1"].RoutedBy,
-		[]notes.RoutingStep{{Rule: "routing[1]", AddedGroups: []string{"Features"}, AddedTags: []string{}}})
+		[]notes.RoutingStep{{Rule: "routing[1]", AddedGroups: []string{"Features"}, AddedTags: []string{}, AddedFailures: []string{}}})
 	assertEqual(t, "commits.c3.routed_by", model.Commits["c3"].RoutedBy, []notes.RoutingStep{})
 	// A ticket only a skipped commit carries is in the range, so not missing,
 	// and the skipped commit does not list it.
@@ -440,7 +440,7 @@ func TestTagsReachCommitsAndTickets(t *testing.T) {
 	assertEqual(t, "commits.c3.tags", model.Commits["c3"].Tags, []string{})
 	assertEqual(t, "tickets.FE-1.tags", model.Tickets["FE-1"].Tags, []string{"ui", "breaking"})
 	assertEqual(t, "commits.b2.routed_by", model.Commits["b2"].RoutedBy, []notes.RoutingStep{
-		{Rule: "routing[1]", AddedGroups: []string{}, AddedTags: []string{"breaking", "ui"}},
+		{Rule: "routing[1]", AddedGroups: []string{}, AddedTags: []string{"breaking", "ui"}, AddedFailures: []string{}},
 	})
 	assertEqual(t, "rules.routing[1].actions", model.Rules["routing[1]"].Actions, []notes.RuleAction{
 		{Kind: "tag", Tag: "breaking"}, {Kind: "tag", Tag: "ui"},
@@ -757,4 +757,47 @@ func TestProviderErrorIsReturned(t *testing.T) {
 	if err == nil || err.Error() != "boom" {
 		t.Errorf("err = %v, want boom", err)
 	}
+}
+
+// A fail action's commit is kept even when a later action skips it, and the
+// gate failures list the rule failures commit by commit, then the Ungrouped
+// commits, then the missing tickets.
+func TestGateFailures(t *testing.T) {
+	fail := func(reason string) routing.Action { return routing.Action{Kind: routing.Fail, Reason: reason} }
+	settings := notes.Settings{
+		TicketSubject: jiraKeys,
+		FailOn:        []notes.GateCheck{notes.GateUngrouped, notes.GateMissingTickets},
+		Rules: []routing.Rule{
+			{ID: "routing[0]", When: when(t, "subject", "/wip/"), Actions: []routing.Action{fail("wip"), {Kind: routing.Skip}}},
+			{ID: "routing[1]", When: when(t, "subject", "/^FE-1/"), Actions: []routing.Action{fail("late"), fail("wip")}},
+			{ID: "routing[2]", When: when(t, "subject", "/feat/"), Actions: addTo("Features")},
+			{ID: "routing[3]", When: when(t, "subject", "/merge/"), Actions: []routing.Action{{Kind: routing.Skip}}},
+		},
+	}
+	provider := &fakeProvider{issues: []issue.Issue{mkIssue("FE-1", "Done", day(1)), mkIssue("FE-9", "To Do", day(9))}}
+	commits := []commit.Commit{
+		mkCommit("a1", "FE-1: feat x"), mkCommit("b2", "wip y"), mkCommit("c3", "merge z"), mkCommit("d4", "feat w"),
+	}
+
+	model := build(t, provider, settings, commits, []string{"FE-1", "FE-9"})
+
+	assertEqual(t, "commits_order", model.CommitsOrder, []string{"a1", "b2", "d4"})
+	assertEqual(t, "skipped_commits_order", model.SkippedCommitsOrder, []string{"c3"})
+	assertEqual(t, "commits.b2.routed_by", model.Commits["b2"].RoutedBy, []notes.RoutingStep{
+		{Rule: "routing[0]", AddedGroups: []string{}, AddedTags: []string{}, AddedFailures: []string{"wip"}, Stopped: true},
+	})
+	assertEqual(t, "gate_failures", model.GateFailures, []notes.GateFailure{
+		{Check: notes.GateRule, Reason: "late", Commit: "a1"},
+		{Check: notes.GateRule, Reason: "wip", Commit: "a1"},
+		{Check: notes.GateRule, Reason: "wip", Commit: "b2"},
+		{Check: notes.GateUngrouped, Reason: "commit is in no group", Commit: "b2"},
+		{Check: notes.GateMissingTickets, Reason: "ticket is in the Jira filter but no commit in the range carries it", Ticket: "FE-9"},
+	})
+}
+
+// With no fail action matching and no fail_on, the gate passes.
+func TestGatePassesWithoutFailures(t *testing.T) {
+	model := build(t, &fakeProvider{}, notes.Settings{}, []commit.Commit{mkCommit("a1", "x")}, nil)
+
+	assertEqual(t, "gate_failures", model.GateFailures, []notes.GateFailure{})
 }

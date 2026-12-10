@@ -8,6 +8,9 @@ type RoutingStep struct {
 	AddedGroups []string `json:"added_groups"`
 	// AddedTags are the tags this rule newly added; [] when it added none.
 	AddedTags []string `json:"added_tags"`
+	// AddedFailures are the gate failure reasons this rule newly recorded; []
+	// when it recorded none.
+	AddedFailures []string `json:"added_failures"`
 	// Stopped is true when this rule's break or skip ended evaluation.
 	Stopped bool `json:"stopped"`
 }

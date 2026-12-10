@@ -4,11 +4,12 @@ import "slices"
 
 // Classify runs the rules over one commit, in order. Every rule whose
 // condition holds runs its actions: AddGroup collects a group, Break stops
-// the rules after this one, Tag collects a label, and Skip drops the commit
-// and stops at once.
+// the rules after this one, Tag collects a label, Fail collects a gate failure
+// reason, and Skip drops the commit and stops at once, keeping the failures
+// already collected.
 // Each matching rule leaves a Step saying what it did.
 func Classify(rules []Rule, commit Commit) Result {
-	var groups, tags []string
+	var groups, tags, failures []string
 
 	steps := []Step{}
 
@@ -17,14 +18,14 @@ func Classify(rules []Rule, commit Commit) Result {
 			continue
 		}
 
-		step := Step{RuleID: rule.ID, AddedGroups: []string{}, AddedTags: []string{}}
+		step := Step{RuleID: rule.ID, AddedGroups: []string{}, AddedTags: []string{}, AddedFailures: []string{}}
 
 		for _, action := range rule.Actions {
 			switch action.Kind {
 			case Skip:
 				step.Stopped = true
 
-				return Result{Skipped: true, Steps: append(steps, step)}
+				return Result{Skipped: true, Failures: failures, Steps: append(steps, step)}
 			case Break:
 				step.Stopped = true
 			case AddGroup:
@@ -37,6 +38,11 @@ func Classify(rules []Rule, commit Commit) Result {
 					tags = append(tags, action.Tag)
 					step.AddedTags = append(step.AddedTags, action.Tag)
 				}
+			case Fail:
+				if !slices.Contains(failures, action.Reason) {
+					failures = append(failures, action.Reason)
+					step.AddedFailures = append(step.AddedFailures, action.Reason)
+				}
 			}
 		}
 
@@ -47,5 +53,5 @@ func Classify(rules []Rule, commit Commit) Result {
 		}
 	}
 
-	return Result{Groups: groups, Tags: tags, Steps: steps}
+	return Result{Groups: groups, Tags: tags, Failures: failures, Steps: steps}
 }

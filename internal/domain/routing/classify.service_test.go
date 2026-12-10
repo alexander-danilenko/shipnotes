@@ -16,6 +16,10 @@ func tag(name string) routing.Action {
 	return routing.Action{Kind: routing.Tag, Tag: name}
 }
 
+func fail(reason string) routing.Action {
+	return routing.Action{Kind: routing.Fail, Reason: reason}
+}
+
 var (
 	skip      = routing.Action{Kind: routing.Skip}
 	breakRule = routing.Action{Kind: routing.Break}
@@ -85,6 +89,42 @@ func TestClassify(t *testing.T) {
 			},
 			want: routing.Result{Skipped: true},
 		},
+		{
+			name: "fail records its reason and does not stop the rules",
+			rules: []routing.Rule{
+				{When: yes, Actions: []routing.Action{fail("not in filter")}},
+				{When: yes, Actions: []routing.Action{addGroup("A")}},
+			},
+			want: routing.Result{Groups: []string{"A"}, Failures: []string{"not in filter"}},
+		},
+		{
+			name: "a failure recorded before skip is kept",
+			rules: []routing.Rule{
+				{When: yes, Actions: []routing.Action{addGroup("A"), fail("x"), skip}},
+			},
+			want: routing.Result{Skipped: true, Failures: []string{"x"}},
+		},
+		{
+			name:  "skip before fail returns at once, so the commit never fails",
+			rules: []routing.Rule{{When: yes, Actions: []routing.Action{skip, fail("x")}}},
+			want:  routing.Result{Skipped: true},
+		},
+		{
+			name: "fail with break records the failure and stops later rules",
+			rules: []routing.Rule{
+				{When: yes, Actions: []routing.Action{fail("x"), breakRule}},
+				{When: yes, Actions: []routing.Action{fail("y")}},
+			},
+			want: routing.Result{Failures: []string{"x"}},
+		},
+		{
+			name: "the same reason from several rules is recorded once",
+			rules: []routing.Rule{
+				{When: yes, Actions: []routing.Action{fail("x")}},
+				{When: yes, Actions: []routing.Action{fail("y"), fail("x")}},
+			},
+			want: routing.Result{Failures: []string{"x", "y"}},
+		},
 	}
 
 	for _, tc := range cases {
@@ -92,7 +132,7 @@ func TestClassify(t *testing.T) {
 			got := routing.Classify(tc.rules, routing.Commit{Subject: "feat: x"})
 
 			if got.Skipped != tc.want.Skipped || !slices.Equal(got.Groups, tc.want.Groups) ||
-				!slices.Equal(got.Tags, tc.want.Tags) {
+				!slices.Equal(got.Tags, tc.want.Tags) || !slices.Equal(got.Failures, tc.want.Failures) {
 				t.Errorf("Classify = %+v, want %+v", got, tc.want)
 			}
 		})
@@ -119,7 +159,7 @@ func TestClassifySteps(t *testing.T) {
 				{ID: "first", When: yes, Actions: []routing.Action{addGroup("A"), breakRule}},
 				{ID: "routing[1]", When: yes, Actions: []routing.Action{addGroup("B")}},
 			},
-			want: []routing.Step{{RuleID: "first", AddedGroups: []string{"A"}, AddedTags: []string{}, Stopped: true}},
+			want: []routing.Step{{RuleID: "first", AddedGroups: []string{"A"}, AddedTags: []string{}, AddedFailures: []string{}, Stopped: true}},
 		},
 		{
 			name: "skip in the middle of a rule's actions keeps the groups added before it",
@@ -129,8 +169,8 @@ func TestClassifySteps(t *testing.T) {
 				{ID: "routing[2]", When: yes, Actions: []routing.Action{addGroup("D")}},
 			},
 			want: []routing.Step{
-				{RuleID: "routing[0]", AddedGroups: []string{"A"}, AddedTags: []string{}},
-				{RuleID: "drop", AddedGroups: []string{"B"}, AddedTags: []string{}, Stopped: true},
+				{RuleID: "routing[0]", AddedGroups: []string{"A"}, AddedTags: []string{}, AddedFailures: []string{}},
+				{RuleID: "drop", AddedGroups: []string{"B"}, AddedTags: []string{}, AddedFailures: []string{}, Stopped: true},
 			},
 		},
 		{
@@ -140,8 +180,8 @@ func TestClassifySteps(t *testing.T) {
 				{ID: "routing[1]", Actions: []routing.Action{addGroup("A")}},
 			},
 			want: []routing.Step{
-				{RuleID: "routing[0]", AddedGroups: []string{"A"}, AddedTags: []string{}},
-				{RuleID: "routing[1]", AddedGroups: []string{}, AddedTags: []string{}},
+				{RuleID: "routing[0]", AddedGroups: []string{"A"}, AddedTags: []string{}, AddedFailures: []string{}},
+				{RuleID: "routing[1]", AddedGroups: []string{}, AddedTags: []string{}, AddedFailures: []string{}},
 			},
 		},
 		{
@@ -151,8 +191,19 @@ func TestClassifySteps(t *testing.T) {
 				{ID: "routing[1]", Actions: []routing.Action{tag("ui"), tag("breaking")}},
 			},
 			want: []routing.Step{
-				{RuleID: "routing[0]", AddedGroups: []string{}, AddedTags: []string{"ui"}},
-				{RuleID: "routing[1]", AddedGroups: []string{}, AddedTags: []string{"breaking"}},
+				{RuleID: "routing[0]", AddedGroups: []string{}, AddedTags: []string{"ui"}, AddedFailures: []string{}},
+				{RuleID: "routing[1]", AddedGroups: []string{}, AddedTags: []string{"breaking"}, AddedFailures: []string{}},
+			},
+		},
+		{
+			name: "a failure another rule already recorded is not recorded again",
+			rules: []routing.Rule{
+				{ID: "routing[0]", When: yes, Actions: []routing.Action{fail("x")}},
+				{ID: "routing[1]", Actions: []routing.Action{fail("x"), fail("y")}},
+			},
+			want: []routing.Step{
+				{RuleID: "routing[0]", AddedGroups: []string{}, AddedTags: []string{}, AddedFailures: []string{"x"}},
+				{RuleID: "routing[1]", AddedGroups: []string{}, AddedTags: []string{}, AddedFailures: []string{"y"}},
 			},
 		},
 	}

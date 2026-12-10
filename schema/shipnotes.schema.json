@@ -42,6 +42,24 @@
       "uniqueItems": true,
       "items": { "$ref": "#/$defs/preprocessor" }
     },
+    "fail_on": {
+      "description": "Run-wide release gate checks. When one finds anything, shipnotes still writes the notes, prints each failure and exits with code 2. Routing rules add commit-level checks with the fail action.",
+      "type": "array",
+      "uniqueItems": true,
+      "default": [],
+      "items": {
+        "oneOf": [
+          {
+            "description": "Fails for each ticket the Jira filter returned that no commit in the range carries. Needs jira.enabled and jira.filter.jql.",
+            "const": "missing_tickets"
+          },
+          {
+            "description": "Fails for each commit no routing rule put in a group.",
+            "const": "ungrouped"
+          }
+        ]
+      }
+    },
     "jira": {
       "description": "The Jira connection and how commits are tied to tickets. Ignored unless enabled is true.",
       "type": "object",
@@ -265,6 +283,19 @@
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9_-]*$",
               "examples": ["breaking", "security", "ui"]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["fail"],
+          "properties": {
+            "fail": {
+              "description": "Fails the release gate for the commit with this reason: the notes are still written, and shipnotes exits with code 2. Later actions and rules still run.",
+              "type": "string",
+              "minLength": 1,
+              "examples": ["ticket not in this release's filter"]
             }
           }
         }

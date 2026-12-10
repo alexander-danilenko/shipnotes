@@ -45,4 +45,9 @@ type ReleaseNotes struct {
 	// that no commit in the range carries, oldest first. Each is in Tickets,
 	// with MissingInRange set.
 	MissingTickets []string `json:"missing_tickets"`
+	// GateFailures are the reasons the release gate failed, in order: the
+	// routing rules' fail actions, commit by commit, oldest first; then the
+	// Ungrouped commits and the missing tickets, when fail_on lists them.
+	// Empty when the gate passes.
+	GateFailures []GateFailure `json:"gate_failures"`
 }

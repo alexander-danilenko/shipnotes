@@ -163,6 +163,36 @@ func TestEnvOverrides_PreprocessorsReplaced(t *testing.T) {
 	}
 }
 
+// fail_on takes the list overrides: =, += and ^= on a flag, and the env name.
+func TestOverrides_FailOn(t *testing.T) {
+	root := "fail_on: [ungrouped]\n"
+	tests := map[string]struct {
+		env  map[string]string
+		flag string
+		want []FailCheck
+	}{
+		"flag replaces": {flag: `--fail_on=[]`, want: []FailCheck{}},
+		"flag appends":  {flag: `--fail_on+=["missing_tickets"]`, want: []FailCheck{FailOnUngrouped, FailOnMissingTickets}},
+		"flag prepends": {flag: `--fail_on^=["missing_tickets"]`, want: []FailCheck{FailOnMissingTickets, FailOnUngrouped}},
+		"env replaces":  {env: map[string]string{"SHIPNOTES_FAIL_ON": `["missing_tickets"]`}, want: []FailCheck{FailOnMissingTickets}},
+		"env appends":   {env: map[string]string{"SHIPNOTES_FAIL_ON__APPEND": `["missing_tickets"]`}, want: []FailCheck{FailOnUngrouped, FailOnMissingTickets}},
+	}
+
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			var flags []string
+			if test.flag != "" {
+				flags = append(flags, test.flag)
+			}
+
+			config := applyAndDecode(t, parseRoot(t, root), test.env, flags...)
+			if !reflect.DeepEqual(config.FailOn, test.want) {
+				t.Errorf("fail_on = %v, want %v", config.FailOn, test.want)
+			}
+		})
+	}
+}
+
 func TestApplyOverrides_Problems(t *testing.T) {
 	tests := map[string]struct {
 		override Override

@@ -13,10 +13,13 @@ const (
 	Break
 	// Tag adds the label named in Action.Tag to the commit.
 	Tag
+	// Fail records the gate failure named in Action.Reason for the commit.
+	// Like AddGroup it does not stop the rules.
+	Fail
 )
 
 // String returns the action's config spelling, which is also how the JSON
-// output names it: "add_group", "skip", "break" or "tag".
+// output names it: "add_group", "skip", "break", "tag" or "fail".
 func (k ActionKind) String() string {
 	switch k {
 	case AddGroup:
@@ -27,6 +30,8 @@ func (k ActionKind) String() string {
 		return "break"
 	case Tag:
 		return "tag"
+	case Fail:
+		return "fail"
 	}
 
 	return ""

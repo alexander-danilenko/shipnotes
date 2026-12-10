@@ -4,7 +4,7 @@
   "description": "The release notes shipnotes writes with --format=json. It is also exactly the data a Markdown template (markdown.template) reads. Each kind of item is a map keyed by hash, name or key, with a matching *_order list; items refer to each other by key. Every list and map is present, so an empty one is [] or {}, never null.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["$schema", "generated_at", "repository_url", "run", "commits", "commits_order", "skipped_commits", "skipped_commits_order", "groups", "groups_order", "ungrouped", "rules", "rules_order", "projects", "projects_order", "tickets", "tickets_order", "missing_tickets"],
+  "required": ["$schema", "generated_at", "repository_url", "run", "commits", "commits_order", "skipped_commits", "skipped_commits_order", "groups", "groups_order", "ungrouped", "rules", "rules_order", "projects", "projects_order", "tickets", "tickets_order", "missing_tickets", "gate_failures"],
   "properties": {
     "$schema": {
       "description": "The URL of this schema, pinned to the shipnotes version that wrote the file.",
@@ -25,7 +25,7 @@
       "$ref": "#/$defs/run"
     },
     "commits": {
-      "description": "The commits in the notes, keyed by full hash. A commit a routing rule's skip dropped is in skipped_commits instead.",
+      "description": "The commits in the notes, keyed by full hash. A commit a routing rule's skip dropped is in skipped_commits instead, unless a fail action recorded a gate failure for it: that commit stays here.",
       "type": "object",
       "additionalProperties": { "$ref": "#/$defs/commit" }
     },
@@ -93,6 +93,11 @@
       "description": "Keys of the tickets the jira.filter.jql query returned that no commit in the range carries, oldest first. Each is in tickets with missing_in_range true. [] without a filter.",
       "type": "array",
       "items": { "type": "string" }
+    },
+    "gate_failures": {
+      "description": "The reasons the release gate failed, in order: the routing rules' fail actions, commit by commit, oldest first; then the ungrouped commits and the missing tickets, when fail_on lists them. [] when the gate passes. With any entry, shipnotes still writes the notes and exits with code 2.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/gate_failure" }
     }
   },
   "$defs": {
@@ -173,10 +178,25 @@
         }
       }
     },
+    "gate_failure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["check", "reason", "commit", "ticket"],
+      "properties": {
+        "check": {
+          "description": "What found the failure: a routing rule's fail action, or a fail_on check.",
+          "type": "string",
+          "enum": ["rule", "missing_tickets", "ungrouped"]
+        },
+        "reason": { "description": "Why, in words: the fail action's reason, or a fixed sentence for a fail_on check.", "type": "string" },
+        "commit": { "description": "The failing commit's hash, a key of commits; \"\" for a missing ticket.", "type": "string" },
+        "ticket": { "description": "The missing ticket's key, a key of tickets; \"\" for a commit's failure.", "type": "string" }
+      }
+    },
     "routing_step": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["rule", "added_groups", "added_tags", "stopped"],
+      "required": ["rule", "added_groups", "added_tags", "added_failures", "stopped"],
       "properties": {
         "rule": { "description": "The matching rule's id, a key of rules.", "type": "string", "examples": ["routing[3]", "skip_merges"] },
         "added_groups": {
@@ -186,6 +206,11 @@
         },
         "added_tags": {
           "description": "The tags this rule newly added, in order. [] when it added none, such as a tag an earlier rule already added.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "added_failures": {
+          "description": "The gate failure reasons this rule's fail actions newly recorded, in order. [] when it recorded none, such as a reason an earlier rule already recorded.",
           "type": "array",
           "items": { "type": "string" }
         },
@@ -241,11 +266,12 @@
     "rule_action": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["kind", "group", "tag"],
+      "required": ["kind", "group", "tag", "reason"],
       "properties": {
-        "kind": { "description": "What the action does.", "type": "string", "enum": ["add_group", "skip", "break", "tag"] },
+        "kind": { "description": "What the action does.", "type": "string", "enum": ["add_group", "skip", "break", "tag", "fail"] },
         "group": { "description": "The group add_group adds the commit to; \"\" for the other kinds.", "type": "string" },
-        "tag": { "description": "The tag a tag action adds to the commit; \"\" for the other kinds.", "type": "string" }
+        "tag": { "description": "The tag a tag action adds to the commit; \"\" for the other kinds.", "type": "string" },
+        "reason": { "description": "The gate failure reason a fail action records; \"\" for the other kinds.", "type": "string" }
       }
     },
     "run": {

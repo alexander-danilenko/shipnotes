@@ -49,6 +49,7 @@
             "Features"
           ],
           "added_tags": [],
+          "added_failures": [],
           "stopped": false
         }
       ],
@@ -89,7 +90,8 @@
         {
           "kind": "add_group",
           "group": "Features",
-          "tag": ""
+          "tag": "",
+          "reason": ""
         }
       ],
       "commits": [
@@ -132,5 +134,6 @@
   "tickets_order": [
     "FE-5"
   ],
-  "missing_tickets": []
+  "missing_tickets": [],
+  "gate_failures": []
 }

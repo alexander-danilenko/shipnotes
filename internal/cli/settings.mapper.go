@@ -23,6 +23,11 @@ func builderSettings(cfg config.Config) (notes.Settings, error) {
 		settings.Rules = append(settings.Rules, ruleFrom(configured))
 	}
 
+	// The fail_on values are spelled like the notes' gate checks.
+	for _, check := range cfg.FailOn {
+		settings.FailOn = append(settings.FailOn, notes.GateCheck(check))
+	}
+
 	// With Jira off there are no tickets: a nil TicketSubject tells the builder so.
 	if !cfg.Jira.Enabled {
 		return settings, nil
@@ -57,13 +62,14 @@ func ruleFrom(configured config.Rule) routing.Rule {
 		config.ActionSkip:     routing.Skip,
 		config.ActionBreak:    routing.Break,
 		config.ActionTag:      routing.Tag,
+		config.ActionFail:     routing.Fail,
 	}
 
 	rule := routing.Rule{ID: configured.ID, Name: configured.Name, When: configured.When}
 
 	for _, action := range configured.Actions {
 		rule.Actions = append(rule.Actions, routing.Action{
-			Kind: kinds[action.Kind], Group: action.Group, Tag: action.Tag,
+			Kind: kinds[action.Kind], Group: action.Group, Tag: action.Tag, Reason: action.Reason,
 		})
 	}
 
