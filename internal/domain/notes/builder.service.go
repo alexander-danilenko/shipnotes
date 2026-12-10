@@ -111,7 +111,7 @@ func (b *Builder) classify(
 	for _, c := range commits {
 		keys := keysByCommit[c.CanonicalHash]
 
-		routed := routing.Commit{Subject: c.Topic, Body: c.Message, AlreadyShipped: c.IsAlreadyShipped}
+		routed := routing.Commit{Subject: c.Topic, Body: c.Message, AlreadyShipped: c.IsAlreadyShipped()}
 
 		// Every ticket the commit carries counts, inside the filter or not, and
 		// its project is the one the notes show for it.

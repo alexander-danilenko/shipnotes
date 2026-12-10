@@ -376,7 +376,7 @@ func TestBodyRegexLinksASecondTicket(t *testing.T) {
 
 func TestRoutingSeesTicketStatusesAndAlreadyShipped(t *testing.T) {
 	shipped := mkCommit("b2", "FE-2: picked")
-	shipped.IsAlreadyShipped = true
+	shipped.ShippedEvidence = []commit.ShippedEvidence{{Method: commit.PatchID, Hash: "c3", ShortHash: "c3"}}
 	provider := &fakeProvider{issues: []issue.Issue{mkIssue("FE-1", "In Review", day(1)), mkIssue("FE-2", "Done", day(2))}}
 	settings := notes.Settings{
 		TicketSubject: jiraKeys,

@@ -161,13 +161,29 @@ func TestLogMarksCommitsTheReleaseBranchAlreadyTook(t *testing.T) {
 		t.Fatalf("log: %v", err)
 	}
 
-	want := map[string]bool{
-		"AB-1: urgent fix":         true,
-		"AB-2: unrelated new work": false,
+	// The evidence names the copy on master, which carries the trailer.
+	copyOnMaster := gitOutput(t, dir, "rev-parse", "master")
+
+	want := map[string][]commit.ShippedEvidence{
+		"AB-1: urgent fix":         {evidence(commit.ShippedRefTrailer, copyOnMaster, "master")},
+		"AB-2: unrelated new work": nil,
 	}
 
+	assertEvidence(t, commits, want)
+}
+
+// evidence builds the entry the adapter is expected to record.
+func evidence(method commit.EvidenceMethod, hash, ref string) commit.ShippedEvidence {
+	return commit.ShippedEvidence{Method: method, Hash: hash, ShortHash: hash[:7], Ref: ref}
+}
+
+// assertEvidence checks that the range holds exactly the commits in want, by
+// topic, and that each carries exactly the evidence listed for it.
+func assertEvidence(t *testing.T, commits []commit.Commit, want map[string][]commit.ShippedEvidence) {
+	t.Helper()
+
 	if len(commits) != len(want) {
-		t.Fatalf("expected %d commits in the range, got %d", len(want), len(commits))
+		t.Fatalf("expected %d commits in the range, got %v", len(want), topics(commits))
 	}
 
 	for _, c := range commits {
@@ -178,8 +194,12 @@ func TestLogMarksCommitsTheReleaseBranchAlreadyTook(t *testing.T) {
 			continue
 		}
 
-		if c.IsAlreadyShipped != expected {
-			t.Errorf("%q: IsAlreadyShipped = %v, want %v", c.Topic, c.IsAlreadyShipped, expected)
+		if !slices.Equal(c.ShippedEvidence, expected) {
+			t.Errorf("%q: ShippedEvidence = %+v, want %+v", c.Topic, c.ShippedEvidence, expected)
+		}
+
+		if c.IsAlreadyShipped() != (len(expected) > 0) {
+			t.Errorf("%q: IsAlreadyShipped = %v, want %v", c.Topic, c.IsAlreadyShipped(), len(expected) > 0)
 		}
 	}
 }
@@ -207,7 +227,7 @@ func TestLogWithoutAUsableShippedRef(t *testing.T) {
 			}
 
 			for _, c := range commits {
-				if c.IsAlreadyShipped {
+				if c.IsAlreadyShipped() {
 					t.Errorf("%q: flagged already shipped with no usable release ref", c.Topic)
 				}
 			}
@@ -275,30 +295,44 @@ func TestLogMarksDuplicatesInsideTheRange(t *testing.T) {
 				t.Fatalf("log: %v", err)
 			}
 
-			// A merge carries no diff of its own, so it can never pair with anything.
-			want := map[string]bool{
-				"AB-1: urgent fix":         true,
-				"AB-2: unrelated new work": false,
-				"AB-3: release prep":       false,
-				"Merge branch 'develop'":   false,
+			// The merge's first parent is the copy picked onto master; the
+			// original is develop's parent commit.
+			copyOnMaster := gitOutput(t, dir, "rev-parse", "master^1")
+			original := gitOutput(t, dir, "rev-parse", "develop~1")
+
+			var copyEvidence, originalEvidence []commit.ShippedEvidence
+			if withTrailer {
+				// Master's history holds the trailer naming the original, and
+				// the trailer also links the two copies inside the range.
+				originalEvidence = append(originalEvidence,
+					evidence(commit.ShippedRefTrailer, copyOnMaster, "master"),
+					evidence(commit.XTrailer, copyOnMaster, ""))
+				copyEvidence = append(copyEvidence, evidence(commit.XTrailer, original, ""))
 			}
+
+			// The two copies carry the identical change either way.
+			originalEvidence = append(originalEvidence, evidence(commit.PatchID, copyOnMaster, ""))
+			copyEvidence = append(copyEvidence, evidence(commit.PatchID, original, ""))
+
+			byHash := map[string][]commit.ShippedEvidence{original: originalEvidence, copyOnMaster: copyEvidence}
 
 			var fixes int
 
 			for _, c := range commits {
-				expected, known := want[c.Topic]
-				if !known {
-					t.Errorf("unexpected commit in range: %q", c.Topic)
+				if c.Topic != "AB-1: urgent fix" {
+					// A merge carries no diff of its own, so it can never pair
+					// with anything, and the other work is unrelated.
+					if c.IsAlreadyShipped() {
+						t.Errorf("%q: flagged already shipped", c.Topic)
+					}
 
 					continue
 				}
 
-				if c.Topic == "AB-1: urgent fix" {
-					fixes++
-				}
+				fixes++
 
-				if c.IsAlreadyShipped != expected {
-					t.Errorf("%q: IsAlreadyShipped = %v, want %v", c.Topic, c.IsAlreadyShipped, expected)
+				if want := byHash[c.CanonicalHash]; !slices.Equal(c.ShippedEvidence, want) {
+					t.Errorf("%s: ShippedEvidence = %+v, want %+v", c.Hash, c.ShippedEvidence, want)
 				}
 			}
 
@@ -357,7 +391,7 @@ func TestLogIgnoresARevertedAndReappliedChange(t *testing.T) {
 	}
 
 	for _, c := range commits {
-		if c.IsAlreadyShipped {
+		if c.IsAlreadyShipped() {
 			t.Errorf("%q: flagged already shipped", c.Topic)
 		}
 	}
