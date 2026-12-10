@@ -1,6 +1,7 @@
 package routing_test
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 
@@ -72,6 +73,64 @@ func TestClassify(t *testing.T) {
 
 			if got.Skipped != tc.want.Skipped || !slices.Equal(got.Groups, tc.want.Groups) {
 				t.Errorf("Classify = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestClassifySteps checks the per-rule record Classify keeps: one step per
+// matching rule, in order, with the groups that rule newly added and whether it
+// stopped evaluation.
+func TestClassifySteps(t *testing.T) {
+	cases := []struct {
+		name  string
+		rules []routing.Rule
+		want  []routing.Step
+	}{
+		{
+			name:  "no matching rule leaves no steps",
+			rules: []routing.Rule{{ID: "routing[0]", When: no, Actions: []routing.Action{addGroup("Never")}}},
+			want:  []routing.Step{},
+		},
+		{
+			name: "break stops later rules and marks its step stopped",
+			rules: []routing.Rule{
+				{ID: "first", When: yes, Actions: []routing.Action{addGroup("A"), breakRule}},
+				{ID: "routing[1]", When: yes, Actions: []routing.Action{addGroup("B")}},
+			},
+			want: []routing.Step{{RuleID: "first", AddedGroups: []string{"A"}, Stopped: true}},
+		},
+		{
+			name: "skip in the middle of a rule's actions keeps the groups added before it",
+			rules: []routing.Rule{
+				{ID: "routing[0]", When: yes, Actions: []routing.Action{addGroup("A")}},
+				{ID: "drop", When: yes, Actions: []routing.Action{addGroup("B"), skip, addGroup("C")}},
+				{ID: "routing[2]", When: yes, Actions: []routing.Action{addGroup("D")}},
+			},
+			want: []routing.Step{
+				{RuleID: "routing[0]", AddedGroups: []string{"A"}},
+				{RuleID: "drop", AddedGroups: []string{"B"}, Stopped: true},
+			},
+		},
+		{
+			name: "a group another rule already added is not added again",
+			rules: []routing.Rule{
+				{ID: "routing[0]", When: yes, Actions: []routing.Action{addGroup("A")}},
+				{ID: "routing[1]", Actions: []routing.Action{addGroup("A")}},
+			},
+			want: []routing.Step{
+				{RuleID: "routing[0]", AddedGroups: []string{"A"}},
+				{RuleID: "routing[1]", AddedGroups: []string{}},
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := routing.Classify(tc.rules, routing.Commit{Subject: "feat: x"}).Steps
+
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("Steps = %+v, want %+v", got, tc.want)
 			}
 		})
 	}

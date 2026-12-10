@@ -12,3 +12,18 @@ const (
 	// actions still run.
 	Break
 )
+
+// String returns the action's config spelling, which is also how the JSON
+// output names it: "add_group", "skip" or "break".
+func (k ActionKind) String() string {
+	switch k {
+	case AddGroup:
+		return "add_group"
+	case Skip:
+		return "skip"
+	case Break:
+		return "break"
+	}
+
+	return ""
+}
