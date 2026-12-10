@@ -93,7 +93,7 @@ Before considering any task complete, **all of these must pass**: `go build`, `g
 ```bash
 shipnotes init conventional          # write a template as .shipnotes.yml in the repo root (once)
 shipnotes [<ref>] \
-  -o SHIPNOTES.md \                  # output file (default: SHIPNOTES.md, or SHIPNOTES.json)
+  -o SHIPNOTES.md \                  # output file (default: SHIPNOTES.md, or SHIPNOTES.json); -o - writes to stdout, messages always go to stderr
   --format markdown \                # markdown (default, via markdown.template) or json
   --repo-dir /path/to/repo \         # git repo to read; its root holds the config (default: auto-detected)
   --jira.filter.jql="fixVersion = earliestUnreleasedVersion(PROJ)"   # any config key, as --<dotted.key>=<value>
@@ -235,7 +235,7 @@ Once a `Done` ticket's work is released (its PR merged into `master`), archive t
 
 - **`master` is the only long-lived branch and the default branch.** All work happens on a feature branch cut from `master`.
 - **`master` changes only through a PR.** A ruleset enforces this: no direct pushes, no force-pushes, no deletion.
-- **Every feature branch opens a PR into `master`** (`gh pr create --draft --base master`). A PR is rebase-merged, keeping each commit, because every commit subject is release copy; nothing enforces this, so choose rebase when merging.
+- **Every feature branch opens a PR into `master`** (`gh pr create --draft --base master`). A PR merges into `master` with a merge commit, which keeps each of its commits, because every commit subject is release copy; the `main` ruleset on `master` allows only merge commits.
 - **A `Closes #N` line in the PR closes its ticket** when the PR merges into `master`.
 - **Every push to `master` and every PR runs `.github/workflows/ci.yml`** (`golangci-lint` and `go test ./...` as parallel jobs, the tests' coverage uploaded to Codecov).
-- **Merging a PR publishes nothing**; only a pushed `v*` tag releases (see [Releases](#releases)). A `/afg` run may rebase-merge a PR through its own script and within its saved settings; no other agent merges into `master`.
+- **Merging a PR publishes nothing**; only a pushed `v*` tag releases (see [Releases](#releases)). A `/afg` run may merge a PR through its own script and within its saved settings; no other agent merges into `master`.

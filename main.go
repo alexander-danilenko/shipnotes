@@ -33,7 +33,7 @@ func main() {
 		mainVersion = build.Main.Version
 	}
 
-	os.Exit(cli.Run(os.Args[1:], releaseVersion(mainVersion)))
+	os.Exit(cli.Run(os.Args[1:], releaseVersion(mainVersion), os.Stdout, os.Stderr))
 }
 
 // releaseVersion turns the module version Go embeds in the binary into the

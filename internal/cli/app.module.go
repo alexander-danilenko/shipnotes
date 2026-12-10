@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"io"
 	"slices"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/jira"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/jsonoutput"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/markdown"
+	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/stdoutput"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/terminal"
 )
 
@@ -26,7 +28,8 @@ import (
 // newAppModule wires the concrete infrastructure adapters into the application
 // service, and resolves the range start.
 func newAppModule(
-	ctx context.Context, console *terminal.Console, cfg config.Config, opts options, repoDir, version string,
+	ctx context.Context, console *terminal.Console, stdout io.Writer, cfg config.Config, opts options,
+	repoDir, version string,
 ) (*application.Service, string, error) {
 	settings, err := builderSettings(cfg)
 	if err != nil {
@@ -69,12 +72,24 @@ func newAppModule(
 		git.New(repoDir, console, repository.shippedRef),
 		notes.NewBuilder(provider, githubIndex, console, settings),
 		renderer,
-		fileoutput.New(),
+		provideWriter(opts.output, stdout),
 		searcher,
 		repoDir,
 	)
 
 	return service, repository.rangeStart, nil
+}
+
+// provideWriter returns the writer -o picks: standard output for "-", else the
+// output file.
+//
+//nolint:ireturn // reason: the caller needs the application.Writer port, not one of its two adapters.
+func provideWriter(output string, stdout io.Writer) application.Writer {
+	if output == stdoutTarget {
+		return stdoutput.New(stdout)
+	}
+
+	return fileoutput.New()
 }
 
 // provideIssueClient returns the Jira client as both the issue provider and

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,7 +18,7 @@ import (
 func TestInitRefusesToOverwrite(t *testing.T) {
 	dir := t.TempDir()
 
-	if code := Run([]string{"init", "conventional", "--repo-dir", dir}, "1.2.3"); code != 0 {
+	if code := Run([]string{"init", "conventional", "--repo-dir", dir}, "1.2.3", io.Discard, io.Discard); code != 0 {
 		t.Fatalf("first init exit code = %d, want 0", code)
 	}
 
@@ -36,7 +37,7 @@ func TestInitRefusesToOverwrite(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if code := Run([]string{"init", "conventional", "--repo-dir", dir}, "1.2.3"); code == 0 {
+	if code := Run([]string{"init", "conventional", "--repo-dir", dir}, "1.2.3", io.Discard, io.Discard); code == 0 {
 		t.Fatal("second init exit code = 0, want a failure")
 	}
 

@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -109,7 +110,7 @@ func runJSON(t *testing.T, repoDir string, extra ...string) jsonNotes {
 	t.Helper()
 
 	args := append([]string{"--repo-dir", repoDir, "--format=json"}, extra...)
-	if code := Run(args, "test"); code != 0 {
+	if code := Run(args, "test", io.Discard, io.Discard); code != 0 {
 		t.Fatalf("exit code = %d, want 0", code)
 	}
 
@@ -181,7 +182,7 @@ func TestRunEndToEndPrependedRuleSkips(t *testing.T) {
 func TestRunEndToEndRefAndMarkdown(t *testing.T) {
 	repoDir := releaseRepo(t)
 
-	if code := Run([]string{"HEAD~1", "--repo-dir", repoDir}, "test"); code != 0 {
+	if code := Run([]string{"HEAD~1", "--repo-dir", repoDir}, "test", io.Discard, io.Discard); code != 0 {
 		t.Fatalf("exit code = %d, want 0", code)
 	}
 
@@ -201,7 +202,7 @@ func TestRunEndToEndMarkdownTemplate(t *testing.T) {
 	template := "--markdown.template={{ range $commit_hash := .commits_order }}" +
 		"{{ (index $.commits $commit_hash).topic }};{{ end }}"
 
-	if code := Run([]string{"--repo-dir", repoDir, template}, "test"); code != 0 {
+	if code := Run([]string{"--repo-dir", repoDir, template}, "test", io.Discard, io.Discard); code != 0 {
 		t.Fatalf("exit code = %d, want 0", code)
 	}
 
@@ -224,7 +225,7 @@ func TestRunEndToEndMarkdownTemplate(t *testing.T) {
 func TestRunRejectsUnknownConfigFlag(t *testing.T) {
 	repoDir := releaseRepo(t)
 
-	if code := Run([]string{"--repo-dir", repoDir, "--jira.nope=1"}, "test"); code == 0 {
+	if code := Run([]string{"--repo-dir", repoDir, "--jira.nope=1"}, "test", io.Discard, io.Discard); code == 0 {
 		t.Fatal("exit code = 0, want a failure")
 	}
 
@@ -239,7 +240,7 @@ func TestRunWithoutConfigPointsAtInit(t *testing.T) {
 
 	dir := t.TempDir()
 
-	if code := Run([]string{"--repo-dir", dir}, "test"); code == 0 {
+	if code := Run([]string{"--repo-dir", dir}, "test", io.Discard, io.Discard); code == 0 {
 		t.Fatal("exit code = 0, want a failure")
 	}
 
@@ -254,7 +255,7 @@ func TestRunWithoutConfigPointsAtInit(t *testing.T) {
 }
 
 func TestRunRejectsV1Flag(t *testing.T) {
-	if code := Run([]string{"--jql=x"}, "test"); code == 0 {
+	if code := Run([]string{"--jql=x"}, "test", io.Discard, io.Discard); code == 0 {
 		t.Fatal("exit code = 0, want a failure for a removed v1 flag")
 	}
 }
@@ -298,7 +299,7 @@ func TestRunGithubLinksNeedGitHub(t *testing.T) {
 	repoDir := releaseRepo(t)
 	gitlab := "--github.repo=https://gitlab.com/acme/widgets"
 
-	if code := Run([]string{"--repo-dir", repoDir, gitlab, githubLinksOn}, "test"); code == 0 {
+	if code := Run([]string{"--repo-dir", repoDir, gitlab, githubLinksOn}, "test", io.Discard, io.Discard); code == 0 {
 		t.Error("github_markdown_links on gitlab.com: exit code = 0, want a failure")
 	}
 
@@ -306,7 +307,7 @@ func TestRunGithubLinksNeedGitHub(t *testing.T) {
 		t.Error("notes were written despite the failed GitHub check")
 	}
 
-	if code := Run([]string{"--repo-dir", repoDir, gitlab}, "test"); code != 0 {
+	if code := Run([]string{"--repo-dir", repoDir, gitlab}, "test", io.Discard, io.Discard); code != 0 {
 		t.Errorf("gitlab.com with the preprocessor off: exit code = %d, want 0", code)
 	}
 }
@@ -316,7 +317,7 @@ func TestRunGithubLinksNeedGitHub(t *testing.T) {
 func TestRunGithubLinksWithoutAnyRepository(t *testing.T) {
 	repoDir := releaseRepo(t)
 
-	if code := Run([]string{"--repo-dir", repoDir, githubLinksOn}, "test"); code == 0 {
+	if code := Run([]string{"--repo-dir", repoDir, githubLinksOn}, "test", io.Discard, io.Discard); code == 0 {
 		t.Error("exit code = 0, want a failure when no GitHub repository is found")
 	}
 }
@@ -330,7 +331,7 @@ func TestRunGithubLinksUnreachableRemote(t *testing.T) {
 	gitRun(t, repoDir, "config", "url."+missing+".insteadOf", "https://github.com/acme/widgets")
 
 	args := []string{"--repo-dir", repoDir, "--github.repo=acme/widgets", githubLinksOn}
-	if code := Run(args, "test"); code == 0 {
+	if code := Run(args, "test", io.Discard, io.Discard); code == 0 {
 		t.Fatal("exit code = 0, want a failure")
 	}
 
@@ -371,5 +372,103 @@ func TestOutputSchemaURL(t *testing.T) {
 		if got := outputSchemaURL(version); got != want {
 			t.Errorf("outputSchemaURL(%q) = %q, want %q", version, got, want)
 		}
+	}
+}
+
+// runStreams runs shipnotes and returns its exit code and what it wrote to
+// stdout and to stderr.
+func runStreams(args ...string) (code int, stdout, stderr string) {
+	var out, errOut bytes.Buffer
+
+	code = Run(args, "test", &out, &errOut)
+
+	return code, out.String(), errOut.String()
+}
+
+// With -o -, stdout holds exactly the bytes a file would get, the messages go
+// to stderr, and no file is written.
+func TestRunDashOutputWritesOnlyTheNotesToStdout(t *testing.T) {
+	repoDir := releaseRepo(t)
+
+	code, stdout, stderr := runStreams("--repo-dir", repoDir, "-o", "-")
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0; stderr:\n%s", code, stderr)
+	}
+
+	if !strings.Contains(stderr, "Release Notes Generator") || !strings.Contains(stderr, "Written to: stdout") {
+		t.Errorf("stderr should hold the banner and the status line:\n%s", stderr)
+	}
+
+	for _, name := range []string{"-", "SHIPNOTES.md"} {
+		if _, err := os.Stat(filepath.Join(repoDir, name)); err == nil {
+			t.Errorf("%s was written; -o - must write no file", name)
+		}
+	}
+
+	if code := Run([]string{"--repo-dir", repoDir, "-o", "file.md"}, "test", io.Discard, io.Discard); code != 0 {
+		t.Fatalf("file run exit code = %d, want 0", code)
+	}
+
+	file, err := os.ReadFile(filepath.Join(repoDir, "file.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if stdout != string(file) {
+		t.Errorf("stdout differs from the file:\nstdout: %q\nfile:   %q", stdout, file)
+	}
+}
+
+// --format=json -o - puts a parseable JSON document on stdout.
+func TestRunDashOutputJSON(t *testing.T) {
+	repoDir := releaseRepo(t)
+
+	code, stdout, stderr := runStreams("--repo-dir", repoDir, "--format=json", "-o", "-")
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0; stderr:\n%s", code, stderr)
+	}
+
+	var notes jsonNotes
+	if err := json.Unmarshal([]byte(stdout), &notes); err != nil {
+		t.Fatalf("stdout is not valid JSON: %v\n%s", err, stdout)
+	}
+
+	if want := []string{"chore: c", "feat: a", "fix: b"}; !slices.Equal(notes.topics(), want) {
+		t.Errorf("commits = %v, want %v", notes.topics(), want)
+	}
+}
+
+// A default run still writes SHIPNOTES.md, and every message goes to stderr.
+func TestRunDefaultOutputKeepsStdoutEmpty(t *testing.T) {
+	repoDir := releaseRepo(t)
+
+	code, stdout, stderr := runStreams("--repo-dir", repoDir)
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0; stderr:\n%s", code, stderr)
+	}
+
+	if stdout != "" {
+		t.Errorf("stdout = %q, want it empty", stdout)
+	}
+
+	if !strings.Contains(stderr, "Written to: ") {
+		t.Errorf("stderr should hold the status line:\n%s", stderr)
+	}
+
+	if _, err := os.Stat(filepath.Join(repoDir, "SHIPNOTES.md")); err != nil {
+		t.Errorf("SHIPNOTES.md: %v", err)
+	}
+}
+
+// --version and --help are the output asked for, so they go to stdout.
+func TestRunVersionAndHelpPrintToStdout(t *testing.T) {
+	code, stdout, stderr := runStreams("--version")
+	if code != 0 || stdout != "shipnotes test\n" || stderr != "" {
+		t.Errorf("--version: code %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+
+	code, stdout, stderr = runStreams("--help")
+	if code != 0 || !strings.Contains(stdout, "Usage:") || stderr != "" {
+		t.Errorf("--help: code %d, stderr %q, stdout:\n%s", code, stderr, stdout)
 	}
 }

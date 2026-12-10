@@ -10,6 +10,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"syscall"
@@ -21,14 +22,21 @@ import (
 
 // Run is the program's real entry point: it returns a process exit code. The
 // version string comes from main.version and is reported by --version. Keeping
-// Run separate from main makes the program straightforward to test.
-func Run(args []string, version string) int {
-	console := terminal.New(os.Stdout)
+// Run separate from main, with its output streams passed in, makes the program
+// straightforward to test.
+//
+// stdout carries only what was asked for: the notes with -o -, --version and
+// --help. Every message (the banner, progress, warnings and errors) goes to
+// stderr, so the notes can be piped while the messages stay on the screen.
+func Run(args []string, version string, stdout, stderr io.Writer) int {
+	console := terminal.New(stderr)
 
 	options, err := parseArgs(args)
 	if err != nil {
-		// -h/--help is not a failure: the help text has already been printed.
+		// -h/--help is not a failure: print the help and stop.
 		if errors.Is(err, flag.ErrHelp) {
+			fmt.Fprint(stdout, usageText)
+
 			return 0
 		}
 
@@ -37,7 +45,7 @@ func Run(args []string, version string) int {
 
 	// --version short-circuits before any git or config work: print and exit.
 	if options.showVersion {
-		console.Plain("shipnotes " + version)
+		fmt.Fprintln(stdout, "shipnotes "+version)
 
 		return 0
 	}
@@ -68,7 +76,7 @@ func Run(args []string, version string) int {
 		return 1
 	}
 
-	service, ref, err := newAppModule(ctx, console, cfg, options, repoDir, version)
+	service, ref, err := newAppModule(ctx, console, stdout, cfg, options, repoDir, version)
 	if err != nil {
 		return usageError(console, err)
 	}
