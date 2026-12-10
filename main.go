@@ -7,6 +7,7 @@
 //
 //	shipnotes init <template>
 //	shipnotes [<ref>] [-o FILE] [--format markdown|json] [--<config.key>=<value> ...]
+//	shipnotes render <notes.json | -> [--template FILE] [-o FILE]
 //
 // It is a single static binary: at runtime it needs only the git command, and
 // network access to the Jira REST API when Jira is enabled.

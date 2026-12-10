@@ -1,6 +1,8 @@
-// Package jsonoutput renders the shipnotes model as JSON, the default output.
-// It is an adapter for the domain's notes.Renderer port, next to the Markdown
-// one. schema/shipnotes-output.schema.json describes the shape.
+// Package jsonoutput renders the shipnotes model as JSON and reads that JSON
+// back. Renderer is an adapter for the domain's notes.Renderer port, next to
+// the Markdown one; Reader is the adapter for the application's NotesReader
+// port, which `shipnotes render` uses. schema/shipnotes-output.schema.json
+// describes the shape.
 package jsonoutput
 
 import (

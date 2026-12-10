@@ -70,7 +70,7 @@ func (noopReporter) Dim(string)     {}
 func newService(repo commit.Repository, writer application.Writer, searcher application.IssueSearcher) *application.Service {
 	builder := notes.NewBuilder(fakeProvider{}, nil, noopReporter{}, notes.Settings{})
 
-	return application.New(repo, builder, fakeRenderer{out: "RENDERED"}, writer, searcher, "/repo")
+	return application.New(repo, builder, fakeRenderer{out: "RENDERED"}, writer, searcher)
 }
 
 func TestRunRejectsInvalidCommit(t *testing.T) {
@@ -115,9 +115,9 @@ func TestRunSearchesWhenJQLProvided(t *testing.T) {
 	if writer.gotContent != "RENDERED" {
 		t.Errorf("writer content: got %q, want RENDERED", writer.gotContent)
 	}
-	// A relative output path is resolved inside the repository directory.
-	if writer.gotPath != "/repo/SHIPNOTES.md" {
-		t.Errorf("writer path: got %q, want /repo/SHIPNOTES.md", writer.gotPath)
+	// The path reaches the writer as the cli resolved it.
+	if writer.gotPath != "SHIPNOTES.md" {
+		t.Errorf("writer path: got %q, want SHIPNOTES.md", writer.gotPath)
 	}
 }
 
@@ -156,22 +156,5 @@ func TestRunSkipsSearchWithoutSearcher(t *testing.T) {
 
 	if result.CommitCount != 1 || writer.gotContent != "RENDERED" {
 		t.Errorf("result = %+v, content = %q; want 1 commit and RENDERED", result, writer.gotContent)
-	}
-}
-
-func TestRunUsesAbsoluteOutputPathAsIs(t *testing.T) {
-	repo := fakeRepo{valid: true}
-	writer := &fakeWriter{}
-
-	_, err := newService(repo, writer, &fakeSearcher{}).Run(context.Background(), application.Input{
-		CommitHash: "HEAD",
-		OutputPath: "/tmp/out.md",
-	})
-	if err != nil {
-		t.Fatalf("run: %v", err)
-	}
-
-	if writer.gotPath != "/tmp/out.md" {
-		t.Errorf("absolute path should be used as-is, got %q", writer.gotPath)
 	}
 }
