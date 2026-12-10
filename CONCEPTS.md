@@ -22,6 +22,10 @@ Tickets on the release list that no commit in the range carries — expected to 
 
 A commit carrying a ticket that is not on the release list — delivered, but not expected. Its tickets stay in the notes with `match_filter: false`, and a `ticket_filter_match: false` routing rule routes the commit like any other rule. The counterpart of Missing tickets; v1 called it Extra.
 
+### Gather and render
+
+The two halves of a run. Gather reads git (and Jira, when enabled), routes the commits and builds the notes model; render turns that model into text with a template. `--format=json` stops after gather and writes the model; `shipnotes render` does only the second half, on a saved JSON document. Render computes nothing: every value in the output was gathered.
+
 ## Classification
 
 ### Group

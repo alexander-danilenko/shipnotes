@@ -1,13 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "shipnotes JSON output",
-  "description": "The release notes shipnotes writes with --format=json. It is also exactly the data a Markdown template (markdown.template) reads. Each kind of item is a map keyed by hash, name or key, with a matching *_order list; items refer to each other by key. Every list and map is present, so an empty one is [] or {}, never null.",
+  "description": "The release notes shipnotes writes with --format=json. It is also exactly the data a Markdown template (markdown.template) reads, and the input of `shipnotes render`, which rejects a key this schema does not list. Each kind of item is a map keyed by hash, name or key, with a matching *_order list; items refer to each other by key. Every list and map is present, so an empty one is [] or {}, never null.",
   "type": "object",
   "additionalProperties": false,
   "required": ["$schema", "generated_at", "repository_url", "run", "commits", "commits_order", "skipped_commits", "skipped_commits_order", "groups", "groups_order", "ungrouped", "rules", "rules_order", "projects", "projects_order", "tickets", "tickets_order", "missing_tickets"],
   "properties": {
     "$schema": {
-      "description": "The URL of this schema, pinned to the shipnotes version that wrote the file.",
+      "description": "The URL of this schema, pinned to the shipnotes version that wrote the file. Optional for `shipnotes render`; when present, its major version must match the reading shipnotes.",
       "type": "string"
     },
     "generated_at": {

@@ -13,6 +13,8 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"strings"
 	"syscall"
 
 	"github.com/alexander-danilenko/shipnotes/internal/application"
@@ -66,6 +68,10 @@ func Run(args []string, version string, stdout, stderr io.Writer) int {
 	// as stray output above the title.
 	console.Header()
 
+	if options.render {
+		return runRender(console, stdout, options, repoDir, version)
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -83,7 +89,7 @@ func Run(args []string, version string, stdout, stderr io.Writer) int {
 
 	return generate(ctx, console, service, application.Input{
 		CommitHash: ref,
-		OutputPath: options.outputPath(),
+		OutputPath: resolveRepoPath(repoDir, options.outputPath()),
 		JQL:        cfg.Jira.Filter.JQL,
 	})
 }
@@ -102,6 +108,73 @@ func runInit(console *terminal.Console, repoDir, template, version string) int {
 	console.Dim("Add .shipnotes.local.yml to .gitignore: it is meant for your own secrets and overrides.")
 
 	return 0
+}
+
+// runRender is `shipnotes render`: it renders a saved JSON document to
+// Markdown with no git and no Jira calls, and returns the process exit code
+// (0 on success, 1 on any error).
+func runRender(console *terminal.Console, stdout io.Writer, opts options, repoDir, version string) int {
+	templateText, err := renderTemplate(console, opts, repoDir)
+	if err != nil {
+		printConfigError(console, err)
+
+		return 1
+	}
+
+	service, err := newRenderModule(stdout, templateText, opts, version)
+	if err != nil {
+		return usageError(console, err)
+	}
+
+	location, err := service.Run(resolveRepoPath(repoDir, opts.input), resolveRepoPath(repoDir, opts.outputPath()))
+	if err != nil {
+		console.Failure("\n💥 Failed to render release notes\n")
+		console.Plain(err.Error())
+
+		return 1
+	}
+
+	console.Success("\n✨ Rendered release notes")
+	console.Dim("📄 Written to: " + location)
+
+	return 0
+}
+
+// renderTemplate picks render's template: --template FILE, else
+// markdown.template from the config. The config is loaded over the embedded
+// default like a normal run, with all three gates, so with no config file the
+// template is the built-in one, and with Jira enabled its credentials must be
+// set even though render never calls Jira.
+func renderTemplate(console *terminal.Console, opts options, repoDir string) (string, error) {
+	cfg, err := loadConfig(console, opts, repoDir)
+	if err != nil {
+		return "", err
+	}
+
+	if opts.templateFile == "" {
+		return cfg.Markdown.Template, nil
+	}
+
+	text, err := os.ReadFile(resolveRepoPath(repoDir, opts.templateFile))
+	if err != nil {
+		return "", fmt.Errorf("--template: %w", err)
+	}
+
+	return string(text), nil
+}
+
+// resolveRepoPath turns a path from the command line (the -o output, or
+// render's input or --template) into the path to use: "-" (standard output for -o, standard
+// input for render) and absolute paths as they are, and a relative path inside
+// the repository directory. So `shipnotes --format=json` followed by
+// `shipnotes render SHIPNOTES.json` finds the same file whichever folder the
+// commands run from.
+func resolveRepoPath(repoDir, path string) string {
+	if path == stdoutTarget || filepath.IsAbs(path) {
+		return path
+	}
+
+	return filepath.Join(repoDir, path)
 }
 
 // usageError reports a bad argument the same way everywhere: the message, then
@@ -152,6 +225,18 @@ func outputSchemaURL(version string) string {
 // DevVersion is the version of a build that is not a release tag: --version
 // reports it, and the schema URLs point at master instead of a tag.
 const DevVersion = "dev"
+
+// majorVersion is the major number of a release version ("1" for "1.2.0"), or
+// "" for a dev build, which render then lets read a document of any version.
+func majorVersion(version string) string {
+	if version == DevVersion {
+		return ""
+	}
+
+	major, _, _ := strings.Cut(version, ".")
+
+	return major
+}
 
 // schemaRef is the git ref a schema URL points at: the release tag of the
 // version, or master for a dev build, which has no tag.

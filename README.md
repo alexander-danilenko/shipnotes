@@ -73,7 +73,7 @@ How the configuration works:
 2. **Config file.** `.shipnotes.yml` in the repository root holds all settings. An optional, uncommitted `.shipnotes.local.yml` merges over it. Without a config file, shipnotes uses its built-in defaults: it lists every commit with no groups, and tells you to run `shipnotes init`.
 3. **Groups and routing.** `groups` lists the sections in order. `routing` is an ordered list of rules. Each rule has conditions, combined with `and`, `or` and `not`, plus actions: `add_group: <name>`, `tag: <name>`, `skip` and `break`.
 4. **Preprocessors.** After routing, `github_markdown_links` and `jira_markdown_links` change pull-request numbers, commit hashes and ticket keys into links.
-5. **Output.** `--format=json` writes the release data. The Markdown output is a Go [`text/template`](https://pkg.go.dev/text/template) that reads the same JSON, so you control the layout.
+5. **Output.** `--format=json` writes the release data. The Markdown output is a Go [`text/template`](https://pkg.go.dev/text/template) that reads the same JSON, so you control the layout, and `shipnotes render` turns saved JSON into Markdown again without git or Jira.
 6. **Overrides.** Precedence, lowest to highest: the built-in defaults, `.shipnotes.yml`, `.shipnotes.local.yml`, `SHIPNOTES_*` environment variable, `--dotted.key=` flag. shipnotes validates every layer. Each problem names its source: the file and line, the variable, or the flag.
 
 Every key, with its documentation and default, is in [`templates/default.config_template.yml`](templates/default.config_template.yml), the built-in defaults every run starts from; without a `.shipnotes.yml` they apply alone, and every commit is listed with no groups. The config's [JSON Schema](schema/shipnotes.schema.json) gives editors with the YAML language server autocomplete and checks.
@@ -108,9 +108,10 @@ Each template skips merge commits.
 ```text
 shipnotes [<ref>] [options] [--<config.key>=<value> ...]
 shipnotes init <template> [--repo-dir DIR]
+shipnotes render <notes.json | -> [--template FILE] [-o FILE | -o -] [--repo-dir DIR] [--<config.key>=<value> ...]
 ```
 
-`<ref>` is where the range starts, and it is **exclusive**. It can be a commit hash, `HEAD~N`, or a branch or tag name. `init` must be the first argument. It refuses to overwrite a config that exists.
+`<ref>` is where the range starts, and it is **exclusive**. It can be a commit hash, `HEAD~N`, or a branch or tag name. `init` and `render` must be the first argument. `init` refuses to overwrite a config that exists. See [Render saved notes again](#render-saved-notes-again) for `render`.
 
 | Option | Meaning |
 |---|---|
@@ -306,6 +307,26 @@ The Jira templates list each ticket with its commits under every group:
 - `template: |` keeps the final newline. `|-` removes it.
 
 Without `markdown.template`, shipnotes uses its built-in template, the default in `templates/default.config_template.yml`: a heading per group over a list of commits, then Ungrouped and Missing tickets. With no groups, it lists the commits with no headings. [`schema/shipnotes-output.schema.json`](schema/shipnotes-output.schema.json) is the JSON Schema of the output.
+
+### Render saved notes again
+
+`shipnotes render` turns a document that `--format=json` wrote back into Markdown. It reads no git and calls no Jira, so you gather once and render as often as you like: to try a template edit, to write one set of notes per audience, or after `jq` or a person changed the facts.
+
+```bash
+# Gather once, then render with the config's template, or another one:
+shipnotes --format=json
+shipnotes render SHIPNOTES.json -o -
+shipnotes render SHIPNOTES.json --template qa.tmpl -o QA.md
+
+# Read from stdin with "-", and publish the result:
+shipnotes --format=json -o - | jq '.' | shipnotes render - -o - | gh release create v1.2.0 -F -
+```
+
+- Relative paths (the input, `--template` and `-o`) are all inside the repository, so `shipnotes render SHIPNOTES.json` finds what `shipnotes --format=json` wrote from any folder. `-` reads stdin.
+- The template is `--template FILE`, else `markdown.template` from the config, else the built-in one. Without a config file, `render` uses the built-in template.
+- `render` loads the config like a normal run, so with `jira.enabled: true` the Jira credentials must still be set, although `render` never calls Jira.
+- The input is checked strictly. A key that the schema does not list is an error, so an added key cannot be silently dropped. A `$schema` from another major version of shipnotes is refused; a document without `$schema` is accepted.
+- `render` writes Markdown only, takes no `<ref>` or `--format`, and changes no value: `generated_at` stays as gathered. To read a branch named `render`, write `shipnotes -- render`.
 
 ### Override config for one run
 
