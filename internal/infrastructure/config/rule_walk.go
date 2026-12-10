@@ -28,6 +28,10 @@ const (
 // so a name never collides with the id an unnamed rule gets.
 var ruleNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 
+// tagPattern is the shape of a tag name. The Markdown template writes a tag
+// inside raw HTML (<kbd>), so a tag holds no character HTML would read.
+var tagPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
+
 // rules checks every routing rule in the tree and stores each rule's built
 // condition and id in config.Routing. It is the one place that reads a rule's
 // condition tree: the shape check, the regexes, the Jira rule and the build
@@ -89,8 +93,8 @@ func (c *checker) ruleID(node *yaml.Node, path string, named map[string]string) 
 
 // rule checks one routing rule, a map of the `actions` key and condition keys,
 // and builds its conditions: every one must hold. The actions were decoded by
-// Action.UnmarshalYAML; this checks that there is at least one and that each
-// add_group names a group.
+// Action.UnmarshalYAML; this checks that there is at least one, that each
+// add_group names a group and that each tag matches tagPattern.
 //
 //nolint:ireturn // reason: an empty rule is an empty routing.All, a broken one has no condition.
 func (c *checker) rule(node *yaml.Node, path string, actions []Action) routing.Condition {
@@ -108,8 +112,15 @@ func (c *checker) rule(node *yaml.Node, path string, actions []Action) routing.C
 	}
 
 	for i, action := range actions {
+		actionPath := fmt.Sprintf("%s[%d]", actionsPath, i)
+
 		if action.Kind == ActionAddGroup && action.Group == "" {
-			c.add(fmt.Sprintf("%s[%d]", actionsPath, i), "add_group needs a group name")
+			c.add(actionPath, "add_group needs a group name")
+		}
+
+		if action.Kind == ActionTag && !tagPattern.MatchString(action.Tag) {
+			c.add(actionPath, "tag must match "+tagPattern.String()+
+				": lowercase letters, digits, _ and -, starting with a letter or digit")
 		}
 	}
 

@@ -31,6 +31,12 @@ routing:
     subject: /^merge (branch|pull request|merge request|remote-tracking branch)/i
     actions: [skip, break]
 
+  # A tag rule has no break, so the commit still reaches the rules that group
+  # it. Put it before any rule that breaks.
+  - subject: /\b(security|cve-[0-9]+)\b/i
+    actions:
+      - tag: security
+
   - already_shipped: true
     actions:
       - add_group: Already shipped

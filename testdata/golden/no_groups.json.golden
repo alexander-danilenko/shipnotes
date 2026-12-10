@@ -30,6 +30,7 @@
         "Jane Smith"
       ],
       "groups": [],
+      "tags": [],
       "tickets": [],
       "pull_requests": [],
       "routed_by": [],
@@ -46,6 +47,7 @@
         "Bob"
       ],
       "groups": [],
+      "tags": [],
       "tickets": [],
       "pull_requests": [],
       "routed_by": [],

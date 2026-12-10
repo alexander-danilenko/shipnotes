@@ -158,4 +158,5 @@ markdown:
       {{- $commit := . -}}
       - {{ if $commit.url }}[`{{ $commit.short_hash }}`]({{ $commit.url }}){{ else }}`{{ $commit.short_hash }}`{{ end }} {{ $commit.topic }}
       {{- if $commit.authors }} by `{{ $commit.authors | join ", " }}`{{ end }}
+      {{- range $tag := $commit.tags }} <kbd>{{ $tag }}</kbd>{{ end }}
     {{- end }}

@@ -25,7 +25,7 @@ DTOs
   project.dto.go           One configured Jira project.
   rule.dto.go              One routing rule, as written in YAML.
 Enums
-  action_kind.enum.go      add_group, skip or break.
+  action_kind.enum.go      add_group, skip, break or tag.
   gate.enum.go             The three validation gates.
   op.enum.go               How an override changes a value: =, += or ^=.
   preprocessor.enum.go     The preprocessors that rewrite commit text.
