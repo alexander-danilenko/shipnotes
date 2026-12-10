@@ -113,14 +113,23 @@ groups:
 #
 # Actions
 # - add_group: <name>  adds the commit to that group.
-# - skip               drops the commit from the notes.
+# - skip               drops the commit from the notes; the JSON output still
+#                      lists it under skipped_commits.
 # - break              runs no later rule for this commit.
+#
+# Rule names
+# Optional. name: gives a rule the id the JSON output uses for it (in rules
+# and in each commit's routed_by), so the id stays the same when rules are
+# added above it. It takes lowercase letters, digits, _ and -, starts with a
+# letter or digit, and must be unique across routing. An unnamed rule's id is
+# its place in the list, counted from 0: routing[0], routing[1], ...
 #
 # A list override ("+=", "^=") adds or removes whole rules; it cannot reach
 # inside one.
 # Default: []
 routing:
-  - subject: /^merge (branch|pull request|merge request|remote-tracking branch)/i
+  - name: skip_merges
+    subject: /^merge (branch|pull request|merge request|remote-tracking branch)/i
     actions: [skip, break]
 
   - already_shipped: true
