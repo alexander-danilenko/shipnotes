@@ -1,12 +1,10 @@
 package config
 
-// DefaultCommitSubjectRegex is the ticket-key pattern used when the config sets
-// no jira.commit_subject_regex: a `PROJ-123` key at the start of the subject.
-const DefaultCommitSubjectRegex = "/^[a-z]+-[0-9]+/i"
-
-// Config is the whole shipnotes configuration, as read from .shipnotes.yml and
-// .shipnotes.local.yml. Its yaml tags are the config keys a user writes, so do
-// not rename them: they are the file format.
+// Config is the whole shipnotes configuration: the embedded default config
+// (templates/default.config_template.yml, which holds every default), with
+// .shipnotes.yml, .shipnotes.local.yml and the overrides over it. Its yaml
+// tags are the config keys a user writes, so do not rename them: they are the
+// file format.
 type Config struct {
 	EnvFiles      []string       `yaml:"env_files"`
 	Groups        []Group        `yaml:"groups"`

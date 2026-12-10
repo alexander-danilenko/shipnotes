@@ -10,11 +10,18 @@ import (
 // .shipnotes.local.yml over .shipnotes.yml: maps merge key by key, and any
 // other value in over (a scalar, an array, or null) replaces base's value whole.
 // Arrays replace rather than concatenate because routing rule order matters, and a
-// concatenated list would leave no way to remove or reorder an item.
+// concatenated list would leave no way to remove or reorder an item. A null over
+// a map is the exception: a section key left with every child commented out
+// (`markdown:` alone) reads as null, and it sets no keys rather than wiping the
+// defaults below it.
 //
 // Neither input is modified. The result shares the untouched nodes, which keep
 // their original line numbers.
 func mergeNodes(base, over *yaml.Node) *yaml.Node {
+	if base.Kind == yaml.MappingNode && over.Kind == yaml.ScalarNode && over.Tag == "!!null" {
+		return base
+	}
+
 	if base.Kind != yaml.MappingNode || over.Kind != yaml.MappingNode {
 		return over
 	}

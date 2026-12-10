@@ -141,17 +141,13 @@ func runRender(console *terminal.Console, stdout io.Writer, opts options, repoDi
 }
 
 // renderTemplate picks render's template: --template FILE, else
-// markdown.template from the config, else "" for the built-in template. The
-// config is loaded with all three gates like a normal run, so with Jira
-// enabled its credentials must be set even though render never calls Jira.
-// With no config file, render still works, on the built-in template.
+// markdown.template from the config. The config is loaded over the embedded
+// default like a normal run, with all three gates, so with no config file the
+// template is the built-in one, and with Jira enabled its credentials must be
+// set even though render never calls Jira.
 func renderTemplate(console *terminal.Console, opts options, repoDir string) (string, error) {
 	cfg, err := loadConfig(console, opts, repoDir)
-
-	switch {
-	case errors.Is(err, config.ErrNotFound):
-		console.Dim("No .shipnotes.yml in " + repoDir + ": rendering without a config, so config overrides are ignored.")
-	case err != nil:
+	if err != nil {
 		return "", err
 	}
 
@@ -162,6 +158,12 @@ func renderTemplate(console *terminal.Console, opts options, repoDir string) (st
 	text, err := os.ReadFile(resolveRepoPath(repoDir, opts.templateFile))
 	if err != nil {
 		return "", fmt.Errorf("--template: %w", err)
+	}
+
+	// An empty template would write empty notes; the config gates reject an
+	// empty markdown.template for the same reason.
+	if len(text) == 0 {
+		return "", fmt.Errorf("--template %s: the file is empty", opts.templateFile)
 	}
 
 	return string(text), nil
@@ -190,13 +192,18 @@ func usageError(console *terminal.Console, err error) int {
 	return 1
 }
 
-// loadConfig reads the config files (gates 1 and 2), loads the env files, and
+// loadConfig reads the config files over the embedded default (gates 1 and 2),
+// notes when there is no .shipnotes.yml, loads the env files, and
 // applies the env and flag overrides (gate 3), in that order (R7): env
 // overrides first, so a flag wins.
 func loadConfig(console *terminal.Console, opts options, repoDir string) (config.Config, error) {
 	files, err := config.LoadFiles(repoDir)
 	if err != nil {
 		return config.Config{}, err
+	}
+
+	if files.Main == nil {
+		console.Dim("No .shipnotes.yml found; using an empty config. Run 'shipnotes init <template>' to group commits.")
 	}
 
 	if warning, ok := config.CommittedTokenWarning(files.Main); ok {

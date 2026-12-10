@@ -141,13 +141,16 @@ func compileRegex(literal string) (*regexp.Regexp, error) {
 	return re, nil
 }
 
-// markdownTemplate checks that markdown.template parses. A file problem points
-// at the template's own line in the file: block-scalar text (`template: |`)
-// starts on the line after the key.
+// markdownTemplate checks that markdown.template is set and parses. Another
+// layer's template replaces the default one whole, so an empty one would
+// render empty notes. A file problem points at the template's own line in the
+// file: block-scalar text (`template: |`) starts on the line after the key.
 func (c *checker) markdownTemplate(text string) {
 	const path = "markdown.template"
 
 	if text == "" {
+		c.add(path, "must not be empty; remove the key to use the built-in template", "markdown")
+
 		return
 	}
 

@@ -43,8 +43,8 @@ func TestRenderSavedJSONToStdout(t *testing.T) {
 	}
 }
 
-// With no config file, render still works on the built-in template, and a
-// JSON golden renders to exactly its Markdown golden.
+// With no config file, render uses the default config's built-in template,
+// and a JSON golden renders to exactly its Markdown golden.
 func TestRenderWithoutConfigUsesTheBuiltInTemplate(t *testing.T) {
 	isolateEnv(t)
 
@@ -64,12 +64,29 @@ func TestRenderWithoutConfigUsesTheBuiltInTemplate(t *testing.T) {
 		t.Errorf("stdout differs from multi_group.golden:\n%s", stdout)
 	}
 
-	if !strings.Contains(stderr, "rendering without a config") {
+	if !strings.Contains(stderr, "No .shipnotes.yml found; using an empty config.") {
 		t.Errorf("stderr should note the missing config:\n%s", stderr)
 	}
 }
 
 // --template wins over markdown.template, and a relative --template and -o are inside the repository.
+// An empty --template file is an error, like an empty markdown.template, and
+// writes nothing.
+func TestRenderRejectsAnEmptyTemplateFile(t *testing.T) {
+	isolateEnv(t)
+
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "empty.tmpl"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	code, stdout, stderr := runStreams("render", goldenPath("multi_group.json.golden"), "--repo-dir", dir,
+		"--template", "empty.tmpl", "-o", "-")
+	if code == 0 || stdout != "" || !strings.Contains(stderr, "--template empty.tmpl: the file is empty") {
+		t.Errorf("code %d, stdout %q, stderr:\n%s\nwant a failure naming the empty --template", code, stdout, stderr)
+	}
+}
+
 func TestRenderTemplateFlagWins(t *testing.T) {
 	isolateEnv(t)
 

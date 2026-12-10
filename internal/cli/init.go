@@ -26,10 +26,11 @@ const configFileMode = 0o644
 
 // writeStarterConfig writes the named template as .shipnotes.yml into dir and
 // returns its path. It fails, leaving every file untouched, when the template
-// does not exist or a config file already exists.
+// does not exist or a config file already exists. The default config is not a
+// template init writes: a copy in the repository would pin every default.
 func writeStarterConfig(dir, template, version string) (string, error) {
 	text, ok := templates.Get(template)
-	if !ok {
+	if !ok || template == templates.DefaultName {
 		return "", fmt.Errorf("unknown template %q: expected one of %s", template, strings.Join(templates.Names(), ", "))
 	}
 
