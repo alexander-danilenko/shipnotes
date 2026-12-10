@@ -66,7 +66,8 @@ func builtInTemplate(t *testing.T) string {
 	return defaults.Markdown.Template
 }
 
-// render renders a model with templateText ("" for the built-in template).
+// render renders a model with templateText; "" here stands for the built-in
+// template, which the helper reads from the default config.
 func render(t *testing.T, templateText string, model notes.ReleaseNotes) (string, error) {
 	t.Helper()
 

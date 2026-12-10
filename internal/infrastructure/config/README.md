@@ -37,7 +37,7 @@ Helpers
   envref.go                Replaces $NAME / ${NAME} values with the variable.
   file.go                  LoadFiles: merges the default and the config files (gates 1-2).
   finalize.go              Finalize: applies overrides and runs gate 3.
-  merge.go                 Merges the local file over the main one.
+  merge.go                 Layers default, then main, then local; a null section keeps the map below.
   override.go              EnvOverrides and FlagOverride, and how they apply.
   paths.go                 Every overridable key path and its env-var name.
   rule_walk.go             The one routing rule walk: checks and builds each rule.
