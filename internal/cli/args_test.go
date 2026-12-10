@@ -38,8 +38,8 @@ func TestParseArgs(t *testing.T) {
 			wantOverrides: []string{"jira.filter.jql", "routing", "groups"},
 		},
 		{name: "terminator before ref", args: []string{"-o", "x.md", "--", "abc1234"}, wantRef: "abc1234", wantOutput: "x.md", wantFormat: "markdown"},
-		{name: "init", args: []string{"init", "conventional"}, wantInit: true, wantOutput: "SHIPNOTES.md", wantFormat: "markdown"},
-		{name: "init with repo-dir", args: []string{"init", "jira_simple", "--repo-dir", "/tmp/repo"}, wantInit: true, wantOutput: "SHIPNOTES.md", wantFormat: "markdown", wantRepo: "/tmp/repo"},
+		{name: "init", args: []string{"init", "conventional"}, wantInit: true, wantOutput: "SHIPNOTES.md"},
+		{name: "init with repo-dir", args: []string{"init", "jira_simple", "--repo-dir", "/tmp/repo"}, wantInit: true, wantOutput: "SHIPNOTES.md", wantRepo: "/tmp/repo"},
 		{name: "version long flag", args: []string{"--version"}, wantFormat: "markdown", wantVersion: true},
 		{name: "version short flag", args: []string{"-v"}, wantFormat: "markdown", wantVersion: true},
 		{name: "init without a template", args: []string{"init"}, wantErr: "init takes one template name (conventional, example,"},
@@ -47,6 +47,10 @@ func TestParseArgs(t *testing.T) {
 		{name: "unknown format", args: []string{"--format=xml"}, wantErr: `invalid --format "xml"`},
 		{name: "v1 flag is unknown", args: []string{"--jql=x"}, wantErr: "flag provided but not defined: -jql"},
 		{name: "extra positional", args: []string{"a", "b"}, wantErr: "unexpected extra arguments"},
+		{name: "a branch named render after the terminator", args: []string{"--", "render"}, wantRef: "render", wantOutput: "SHIPNOTES.md", wantFormat: "markdown"},
+		{name: "init with a format", args: []string{"init", "conventional", "--format=xml"}, wantErr: "init takes one template name"},
+		{name: "init with a template file", args: []string{"init", "conventional", "--template", "qa.tmpl"}, wantErr: "init takes one template name"},
+		{name: "template without render", args: []string{"--template", "qa.tmpl"}, wantErr: "--template works only with render"},
 	}
 
 	for _, tc := range tests {
@@ -78,6 +82,49 @@ func TestParseArgs(t *testing.T) {
 
 			if opts.showVersion != tc.wantVersion {
 				t.Errorf("showVersion = %v, want %v", opts.showVersion, tc.wantVersion)
+			}
+		})
+	}
+}
+
+func TestParseRenderArgs(t *testing.T) {
+	tests := []struct {
+		name         string
+		args         []string
+		wantInput    string
+		wantOutput   string
+		wantTemplate string
+		wantErr      string // a substring of the error; "" means no error
+	}{
+		{name: "file", args: []string{"render", "notes.json"}, wantInput: "notes.json", wantOutput: "SHIPNOTES.md"},
+		{name: "stdin to stdout", args: []string{"render", "-", "-o", "-"}, wantInput: "-", wantOutput: "-"},
+		{name: "template and override", args: []string{"render", "--template", "qa.tmpl", "n.json", "--github.repo=org/repo"}, wantInput: "n.json", wantOutput: "SHIPNOTES.md", wantTemplate: "qa.tmpl"},
+		{name: "no input", args: []string{"render"}, wantErr: "render takes one input"},
+		{name: "two inputs", args: []string{"render", "a.json", "b.json"}, wantErr: "render takes one input"},
+		{name: "format", args: []string{"render", "n.json", "--format=json"}, wantErr: "takes no --format"},
+		{name: "explicit markdown format", args: []string{"render", "n.json", "--format=markdown"}, wantErr: "takes no --format"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			opts, err := parseArgs(tc.args)
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("error = %v, want one containing %q", err, tc.wantErr)
+				}
+
+				return
+			}
+
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+
+			got := []any{opts.render, opts.input, opts.outputPath(), opts.templateFile, opts.ref}
+			want := []any{true, tc.wantInput, tc.wantOutput, tc.wantTemplate, ""}
+
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("got  [render input output template ref] = %v\nwant %v", got, want)
 			}
 		})
 	}
