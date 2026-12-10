@@ -12,6 +12,9 @@ type Commit struct {
 	Authors []string `json:"authors"`
 	// Groups are the groups the commit joined, in the order it joined them.
 	Groups []string `json:"groups"`
+	// Tags are the labels the routing rules' tag actions added, in rule
+	// order, without duplicates.
+	Tags []string `json:"tags"`
 	// Tickets are the keys of every ticket the commit carries, inside the Jira
 	// filter or not; each ticket's MatchFilter tells which.
 	Tickets []string `json:"tickets"`

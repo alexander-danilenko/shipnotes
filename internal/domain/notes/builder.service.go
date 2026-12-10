@@ -99,11 +99,12 @@ func (b *Builder) Build(ctx context.Context, commits []commit.Commit, filterKeys
 }
 
 // routedCommit is a commit the routing rules ran over, with the groups it
-// joined, all of its ticket keys (never nil) and the steps of the rules that
+// joined, the tags it got, all of its ticket keys (never nil) and the steps of the rules that
 // matched it.
 type routedCommit struct {
 	commit commit.Commit
 	groups []string
+	tags   []string
 	keys   []string
 	steps  []routing.Step
 }
@@ -135,7 +136,8 @@ func (b *Builder) classify(
 
 		// keys is non-nil so a commit with no tickets writes "tickets": [].
 		kept = append(kept, routedCommit{
-			commit: c, groups: result.Groups, keys: append([]string{}, keys...), steps: result.Steps,
+			commit: c, groups: result.Groups, tags: result.Tags, keys: append([]string{}, keys...),
+			steps: result.Steps,
 		})
 	}
 

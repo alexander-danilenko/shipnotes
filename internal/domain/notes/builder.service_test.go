@@ -202,7 +202,7 @@ func TestTicketsOrderByCreationThenKey(t *testing.T) {
 	assertEqual(t, "tickets_order", model.TicketsOrder, []string{"FE-9", "FE-10", "FE-50", "FE-3", "FE-77"})
 	assertEqual(t, "tickets.FE-3.created_at", model.Tickets["FE-3"].CreatedAt, "2026-01-05T09:00:00Z")
 	assertEqual(t, "tickets.FE-77", model.Tickets["FE-77"],
-		notes.Ticket{Key: "FE-77", Project: "FE", MatchFilter: true, Commits: []string{"d4"}})
+		notes.Ticket{Key: "FE-77", Project: "FE", MatchFilter: true, Commits: []string{"d4"}, Tags: []string{}})
 }
 
 // outsideRule adds a commit carrying a ticket outside the filter to group.
@@ -270,7 +270,7 @@ func TestMissingTickets(t *testing.T) {
 		assertEqual(t, "missing_tickets", model.MissingTickets, []string{"FE-9"})
 		assertEqual(t, "tickets.FE-9", model.Tickets["FE-9"], notes.Ticket{
 			Key: "FE-9", Project: "FE", Title: "FE-9 title", Status: "To Do", CreatedAt: "2026-01-09T09:00:00Z",
-			MatchFilter: true, MissingInRange: true, Commits: []string{},
+			MatchFilter: true, MissingInRange: true, Commits: []string{}, Tags: []string{},
 		})
 		assertEqual(t, "tickets.FE-1.missing_in_range", model.Tickets["FE-1"].MissingInRange, false)
 		assertEqual(t, "tickets_order", model.TicketsOrder, []string{"FE-1", "FE-9"})
@@ -389,7 +389,7 @@ func TestRoutingRecordIsInTheModel(t *testing.T) {
 		"b2": {
 			Hash: "b2", ShortHash: "b2", URL: base + "/commit/b2",
 			Topic: merge.Topic, Body: merge.Message, Authors: []string{"Jane"},
-			RoutedBy:        []notes.RoutingStep{{Rule: "skip_merges", AddedGroups: []string{}, Stopped: true}},
+			RoutedBy:        []notes.RoutingStep{{Rule: "skip_merges", AddedGroups: []string{}, AddedTags: []string{}, Stopped: true}},
 			ShippedEvidence: []notes.ShippedEvidence{},
 		},
 	})
@@ -412,11 +412,39 @@ func TestRoutingRecordIsInTheModel(t *testing.T) {
 	})
 
 	assertEqual(t, "commits.a1.routed_by", model.Commits["a1"].RoutedBy,
-		[]notes.RoutingStep{{Rule: "routing[1]", AddedGroups: []string{"Features"}}})
+		[]notes.RoutingStep{{Rule: "routing[1]", AddedGroups: []string{"Features"}, AddedTags: []string{}}})
 	assertEqual(t, "commits.c3.routed_by", model.Commits["c3"].RoutedBy, []notes.RoutingStep{})
 	// A ticket only a skipped commit carries is in the range, so not missing,
 	// and the skipped commit does not list it.
 	assertEqual(t, "tickets", model.Tickets, map[string]notes.Ticket{})
+}
+
+// A commit lists the tags its rules added, and each of its tickets lists the
+// tags of all its commits once each, in the order its commits first carry them.
+func TestTagsReachCommitsAndTickets(t *testing.T) {
+	tag := func(name string) routing.Action { return routing.Action{Kind: routing.Tag, Tag: name} }
+	settings := notes.Settings{
+		TicketSubject: jiraKeys,
+		Rules: []routing.Rule{
+			{ID: "routing[0]", When: when(t, "subject", "/ui/"), Actions: []routing.Action{tag("ui")}},
+			{ID: "routing[1]", When: when(t, "subject", "/api/"), Actions: []routing.Action{tag("breaking"), tag("ui")}},
+		},
+	}
+	provider := &fakeProvider{issues: []issue.Issue{mkIssue("FE-1", "Done", day(1))}}
+	commits := []commit.Commit{mkCommit("a1", "FE-1: ui tweak"), mkCommit("b2", "FE-1: drop api"), mkCommit("c3", "FE-1: x")}
+
+	model := build(t, provider, settings, commits, nil)
+
+	assertEqual(t, "commits.a1.tags", model.Commits["a1"].Tags, []string{"ui"})
+	assertEqual(t, "commits.b2.tags", model.Commits["b2"].Tags, []string{"breaking", "ui"})
+	assertEqual(t, "commits.c3.tags", model.Commits["c3"].Tags, []string{})
+	assertEqual(t, "tickets.FE-1.tags", model.Tickets["FE-1"].Tags, []string{"ui", "breaking"})
+	assertEqual(t, "commits.b2.routed_by", model.Commits["b2"].RoutedBy, []notes.RoutingStep{
+		{Rule: "routing[1]", AddedGroups: []string{}, AddedTags: []string{"breaking", "ui"}},
+	})
+	assertEqual(t, "rules.routing[1].actions", model.Rules["routing[1]"].Actions, []notes.RuleAction{
+		{Kind: "tag", Tag: "breaking"}, {Kind: "tag", Tag: "ui"},
+	})
 }
 
 // Each piece of evidence says where the commit it names is: kept, skipped, or

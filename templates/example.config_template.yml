@@ -116,6 +116,12 @@ groups:
 # - skip               drops the commit from the notes; the JSON output still
 #                      lists it under skipped_commits.
 # - break              runs no later rule for this commit.
+# - tag: <name>        adds a tag to the commit, shown beside it as
+#                      <kbd>name</kbd>. A tag marks a property that cuts across
+#                      groups (breaking, security) without a section of its own.
+#                      Each of the commit's tickets lists its tags too. It takes
+#                      lowercase letters, digits, _ and -, starting with a letter
+#                      or digit.
 #
 # Rule names
 # Optional. name: gives a rule the id the JSON output uses for it (in rules
@@ -131,6 +137,12 @@ routing:
   - name: skip_merges
     subject: /^merge (branch|pull request|merge request|remote-tracking branch)/i
     actions: [skip, break]
+
+  # A tag rule has no break, so the commit still reaches the rules that group
+  # it. Put it before any rule that breaks.
+  - subject: /\b(security|cve-[0-9]+)\b/i
+    actions:
+      - tag: security
 
   - already_shipped: true
     actions:
@@ -341,4 +353,5 @@ markdown:
       {{- $commit := . -}}
       - {{ if $commit.url }}[`{{ $commit.short_hash }}`]({{ $commit.url }}){{ else }}`{{ $commit.short_hash }}`{{ end }} {{ $commit.topic }}
       {{- if $commit.authors }} by `{{ $commit.authors | join ", " }}`{{ end }}
+      {{- range $tag := $commit.tags }} <kbd>{{ $tag }}</kbd>{{ end }}
     {{- end }}

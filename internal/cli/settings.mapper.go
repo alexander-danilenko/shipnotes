@@ -56,12 +56,15 @@ func ruleFrom(configured config.Rule) routing.Rule {
 		config.ActionAddGroup: routing.AddGroup,
 		config.ActionSkip:     routing.Skip,
 		config.ActionBreak:    routing.Break,
+		config.ActionTag:      routing.Tag,
 	}
 
 	rule := routing.Rule{ID: configured.ID, Name: configured.Name, When: configured.When}
 
 	for _, action := range configured.Actions {
-		rule.Actions = append(rule.Actions, routing.Action{Kind: kinds[action.Kind], Group: action.Group})
+		rule.Actions = append(rule.Actions, routing.Action{
+			Kind: kinds[action.Kind], Group: action.Group, Tag: action.Tag,
+		})
 	}
 
 	return rule

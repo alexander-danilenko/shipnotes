@@ -32,6 +32,7 @@
         "groups": [
           "Ready"
         ],
+        "tags": [],
         "tickets": [
           "FE-1"
         ],
@@ -47,6 +48,7 @@
             "added_groups": [
               "Ready"
             ],
+            "added_tags": [],
             "stopped": false
           }
         ],
@@ -66,6 +68,7 @@
         "groups": [
           "Ready"
         ],
+        "tags": [],
         "tickets": [
           "OPS-2",
           "FE-1"
@@ -77,6 +80,7 @@
             "added_groups": [
               "Ready"
             ],
+            "added_tags": [],
             "stopped": false
           }
         ],
@@ -95,6 +99,7 @@
         "groups": [
           "Outside release"
         ],
+        "tags": [],
         "tickets": [],
         "pull_requests": [],
         "routed_by": [
@@ -103,6 +108,7 @@
             "added_groups": [
               "Outside release"
             ],
+            "added_tags": [],
             "stopped": false
           }
         ],
@@ -158,7 +164,8 @@
         "actions": [
           {
             "kind": "add_group",
-            "group": "Ready"
+            "group": "Ready",
+            "tag": ""
           }
         ],
         "commits": [
@@ -174,7 +181,8 @@
         "actions": [
           {
             "kind": "add_group",
-            "group": "Outside release"
+            "group": "Outside release",
+            "tag": ""
           }
         ],
         "commits": [
@@ -221,7 +229,8 @@
         "commits": [
           "1111111bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
           "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-        ]
+        ],
+        "tags": []
       },
       "FE-9": {
         "key": "FE-9",
@@ -232,7 +241,8 @@
         "url": "https://acme.atlassian.net/browse/FE-9",
         "match_filter": true,
         "missing_in_range": true,
-        "commits": []
+        "commits": [],
+        "tags": []
       },
       "OPS-2": {
         "key": "OPS-2",
@@ -245,7 +255,8 @@
         "missing_in_range": false,
         "commits": [
           "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-        ]
+        ],
+        "tags": []
       }
     },
     "tickets_order": [

@@ -32,6 +32,7 @@
         "groups": [
           "Already shipped"
         ],
+        "tags": [],
         "tickets": [
           "FE-3"
         ],
@@ -42,6 +43,7 @@
             "added_groups": [
               "Already shipped"
             ],
+            "added_tags": [],
             "stopped": false
           }
         ],
@@ -69,6 +71,7 @@
         "groups": [
           "Ready"
         ],
+        "tags": [],
         "tickets": [
           "FE-4"
         ],
@@ -79,6 +82,7 @@
             "added_groups": [
               "Ready"
             ],
+            "added_tags": [],
             "stopped": false
           }
         ],
@@ -133,7 +137,8 @@
         "actions": [
           {
             "kind": "add_group",
-            "group": "Ready"
+            "group": "Ready",
+            "tag": ""
           }
         ],
         "commits": [
@@ -148,7 +153,8 @@
         "actions": [
           {
             "kind": "add_group",
-            "group": "Already shipped"
+            "group": "Already shipped",
+            "tag": ""
           }
         ],
         "commits": [
@@ -186,7 +192,8 @@
         "missing_in_range": false,
         "commits": [
           "1111111eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
-        ]
+        ],
+        "tags": []
       },
       "FE-4": {
         "key": "FE-4",
@@ -199,7 +206,8 @@
         "missing_in_range": false,
         "commits": [
           "2222222eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
-        ]
+        ],
+        "tags": []
       }
     },
     "tickets_order": [

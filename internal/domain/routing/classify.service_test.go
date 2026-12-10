@@ -12,6 +12,10 @@ func addGroup(name string) routing.Action {
 	return routing.Action{Kind: routing.AddGroup, Group: name}
 }
 
+func tag(name string) routing.Action {
+	return routing.Action{Kind: routing.Tag, Tag: name}
+}
+
 var (
 	skip      = routing.Action{Kind: routing.Skip}
 	breakRule = routing.Action{Kind: routing.Break}
@@ -65,13 +69,30 @@ func TestClassify(t *testing.T) {
 			},
 			want: routing.Result{Groups: []string{"A", "B"}},
 		},
+		{
+			name: "tags collect across rules, once each, in first-added order, beside the groups",
+			rules: []routing.Rule{
+				{When: yes, Actions: []routing.Action{tag("ui"), addGroup("A"), tag("breaking")}},
+				{When: yes, Actions: []routing.Action{tag("ui"), tag("security")}},
+			},
+			want: routing.Result{Groups: []string{"A"}, Tags: []string{"ui", "breaking", "security"}},
+		},
+		{
+			name: "skip drops the tags an earlier rule added",
+			rules: []routing.Rule{
+				{When: yes, Actions: []routing.Action{tag("ui")}},
+				{When: yes, Actions: []routing.Action{skip}},
+			},
+			want: routing.Result{Skipped: true},
+		},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			got := routing.Classify(tc.rules, routing.Commit{Subject: "feat: x"})
 
-			if got.Skipped != tc.want.Skipped || !slices.Equal(got.Groups, tc.want.Groups) {
+			if got.Skipped != tc.want.Skipped || !slices.Equal(got.Groups, tc.want.Groups) ||
+				!slices.Equal(got.Tags, tc.want.Tags) {
 				t.Errorf("Classify = %+v, want %+v", got, tc.want)
 			}
 		})
@@ -98,7 +119,7 @@ func TestClassifySteps(t *testing.T) {
 				{ID: "first", When: yes, Actions: []routing.Action{addGroup("A"), breakRule}},
 				{ID: "routing[1]", When: yes, Actions: []routing.Action{addGroup("B")}},
 			},
-			want: []routing.Step{{RuleID: "first", AddedGroups: []string{"A"}, Stopped: true}},
+			want: []routing.Step{{RuleID: "first", AddedGroups: []string{"A"}, AddedTags: []string{}, Stopped: true}},
 		},
 		{
 			name: "skip in the middle of a rule's actions keeps the groups added before it",
@@ -108,8 +129,8 @@ func TestClassifySteps(t *testing.T) {
 				{ID: "routing[2]", When: yes, Actions: []routing.Action{addGroup("D")}},
 			},
 			want: []routing.Step{
-				{RuleID: "routing[0]", AddedGroups: []string{"A"}},
-				{RuleID: "drop", AddedGroups: []string{"B"}, Stopped: true},
+				{RuleID: "routing[0]", AddedGroups: []string{"A"}, AddedTags: []string{}},
+				{RuleID: "drop", AddedGroups: []string{"B"}, AddedTags: []string{}, Stopped: true},
 			},
 		},
 		{
@@ -119,8 +140,19 @@ func TestClassifySteps(t *testing.T) {
 				{ID: "routing[1]", Actions: []routing.Action{addGroup("A")}},
 			},
 			want: []routing.Step{
-				{RuleID: "routing[0]", AddedGroups: []string{"A"}},
-				{RuleID: "routing[1]", AddedGroups: []string{}},
+				{RuleID: "routing[0]", AddedGroups: []string{"A"}, AddedTags: []string{}},
+				{RuleID: "routing[1]", AddedGroups: []string{}, AddedTags: []string{}},
+			},
+		},
+		{
+			name: "a tag another rule already added is not added again",
+			rules: []routing.Rule{
+				{ID: "routing[0]", When: yes, Actions: []routing.Action{tag("ui")}},
+				{ID: "routing[1]", Actions: []routing.Action{tag("ui"), tag("breaking")}},
+			},
+			want: []routing.Step{
+				{RuleID: "routing[0]", AddedGroups: []string{}, AddedTags: []string{"ui"}},
+				{RuleID: "routing[1]", AddedGroups: []string{}, AddedTags: []string{"breaking"}},
 			},
 		},
 	}

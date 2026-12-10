@@ -71,7 +71,7 @@ How the configuration works:
 
 1. **Range.** shipnotes reads `<ref>..HEAD`, oldest commit first. Without `<ref>`, the range starts at `git.last_ref`. If that is not set, it starts at the newest tag on `git.remote` that `HEAD` contains.
 2. **Config file.** `.shipnotes.yml` in the repository root holds all settings. An optional, uncommitted `.shipnotes.local.yml` merges over it. Without a config file, shipnotes stops and tells you to run `shipnotes init`.
-3. **Groups and routing.** `groups` lists the sections in order. `routing` is an ordered list of rules. Each rule has conditions, combined with `and`, `or` and `not`, plus actions: `add_group: <name>`, `skip` and `break`.
+3. **Groups and routing.** `groups` lists the sections in order. `routing` is an ordered list of rules. Each rule has conditions, combined with `and`, `or` and `not`, plus actions: `add_group: <name>`, `tag: <name>`, `skip` and `break`.
 4. **Preprocessors.** After routing, `github_markdown_links` and `jira_markdown_links` change pull-request numbers, commit hashes and ticket keys into links.
 5. **Output.** `--format=json` writes the release data. The Markdown output is a Go [`text/template`](https://pkg.go.dev/text/template) that reads the same JSON, so you control the layout.
 6. **Overrides.** Precedence, lowest to highest: `.shipnotes.yml`, `.shipnotes.local.yml`, `SHIPNOTES_*` environment variable, `--dotted.key=` flag. shipnotes validates every layer. Each problem names its source: the file and line, the variable, or the flag.
@@ -144,7 +144,7 @@ shipnotes --format=json -o - | jq .groups_order
 
 ### Sort commits with routing rules
 
-shipnotes runs each commit through the rules from top to bottom. A rule matches when all its conditions hold. Then its actions run: `add_group` adds the commit to a group, `skip` leaves the commit out, and `break` stops the later rules. A commit can be in more than one group.
+shipnotes runs each commit through the rules from top to bottom. A rule matches when all its conditions hold. Then its actions run: `add_group` adds the commit to a group, `tag` adds a label shown beside the commit as `<kbd>name</kbd>`, `skip` leaves the commit out, and `break` stops the later rules. A commit can be in more than one group and carry several tags; each of its tickets lists the tags of all its commits in the JSON output.
 
 ```yaml
 groups:

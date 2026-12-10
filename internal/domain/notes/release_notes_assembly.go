@@ -2,6 +2,7 @@ package notes
 
 import (
 	"maps"
+	"slices"
 	"time"
 
 	"github.com/alexander-danilenko/shipnotes/internal/domain/commit"
@@ -48,7 +49,7 @@ func indexRules(configured []routing.Rule) (map[string]Rule, []string) {
 	for index, rule := range configured {
 		actions := make([]RuleAction, 0, len(rule.Actions))
 		for _, action := range rule.Actions {
-			actions = append(actions, RuleAction{Kind: action.Kind.String(), Group: action.Group})
+			actions = append(actions, RuleAction{Kind: action.Kind.String(), Group: action.Group, Tag: action.Tag})
 		}
 
 		rules[rule.ID] = Rule{
@@ -61,7 +62,8 @@ func indexRules(configured []routing.Rule) (map[string]Rule, []string) {
 	return rules, order
 }
 
-// addCommit records one kept commit in the commits, groups, rules and tickets.
+// addCommit records one kept commit in the commits, groups, rules and tickets;
+// each of its tickets also takes the commit's tags.
 func (m *ReleaseNotes) addCommit(
 	kept routedCommit, resolved map[string]resolvedTicket, coords Coordinates, links linker,
 	where map[string]EvidenceLocation,
@@ -77,6 +79,7 @@ func (m *ReleaseNotes) addCommit(
 		Body:            links.rewrite(c.Message, keys),
 		Authors:         append([]string{}, c.Authors...),
 		Groups:          append([]string{}, groups...),
+		Tags:            append([]string{}, kept.tags...),
 		Tickets:         keys,
 		PullRequests:    pullRequests(c.Topic, coords.GithubBaseURL),
 		RoutedBy:        m.recordSteps(kept.steps, hash, false),
@@ -110,6 +113,13 @@ func (m *ReleaseNotes) addCommit(
 		}
 
 		ticket.Commits = append(ticket.Commits, hash)
+
+		for _, tag := range kept.tags {
+			if !slices.Contains(ticket.Tags, tag) {
+				ticket.Tags = append(ticket.Tags, tag)
+			}
+		}
+
 		m.Tickets[key] = ticket
 	}
 }
@@ -141,7 +151,10 @@ func (m *ReleaseNotes) recordSteps(steps []routing.Step, hash string, skipped bo
 
 	for _, step := range steps {
 		routedBy = append(routedBy, RoutingStep{
-			Rule: step.RuleID, AddedGroups: append([]string{}, step.AddedGroups...), Stopped: step.Stopped,
+			Rule:        step.RuleID,
+			AddedGroups: append([]string{}, step.AddedGroups...),
+			AddedTags:   append([]string{}, step.AddedTags...),
+			Stopped:     step.Stopped,
 		})
 
 		rule := m.Rules[step.RuleID]
