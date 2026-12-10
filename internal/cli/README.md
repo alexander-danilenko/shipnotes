@@ -12,7 +12,7 @@ Module
 Controller
   cli.controller.go          Run, the program entry: args -> config -> module -> use case -> exit code.
 Services
-  resolver.service.go        Settles the GitHub base URL, shipped ref and range start.
+  resolver.service.go        Settles the GitHub base URL, shipped ref and range start, and records how each was chosen.
 Mappers
   settings.mapper.go         config.Config -> notes.Settings (groups, rules, ticket regexes).
 DTOs
@@ -24,13 +24,13 @@ Helpers
   init.go                    `shipnotes init <template>`: writes an embedded config template.
   print_config_error.go      Prints config-validation problems, or the `init` hint.
   repo.go                    Finds the repository directory (--repo-dir, else the git root).
-  repository_context.go      What the resolver settled on, plus its notices.
+  repository_context.go      What the resolver settled on, the run record for the notes, plus its notices.
 Tests
   app.module_test.go         Disabled Jira and GitHub links give untyped nils.
   args_test.go               Argument parsing and the -- terminator.
   cli.controller_test.go     End-to-end runs against real git repositories.
   init_test.go               Every config template is valid and works.
   repo_test.go               Repository directory resolution.
-  resolver.service_test.go   Resolver decisions, with fake git lookups.
+  resolver.service_test.go   Resolver decisions and the run record, with fake git lookups.
   template_markdown_test.go  Each config template's Markdown matches its golden file.
 ```

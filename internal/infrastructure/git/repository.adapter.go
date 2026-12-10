@@ -145,7 +145,7 @@ func (r *Repository) Log(ctx context.Context, ref string) ([]commit.Commit, erro
 		wait        sync.WaitGroup
 		output      string
 		err         error
-		released    map[string]bool
+		released    map[string][]string
 		patchGroups map[string][]string
 	)
 
@@ -180,14 +180,21 @@ func (r *Repository) Log(ctx context.Context, ref string) ([]commit.Commit, erro
 	r.reporter.Success("✓ Commits fetched")
 
 	commits := parse(output)
-	markAlreadyShipped(commits, released)
+	markAlreadyShipped(commits, released, r.shippedRef)
 	markDuplicates(commits, patchGroups)
 
 	return commits, nil
 }
 
-// markAlreadyShipped flags the commits in the range whose change has already
-// been released.
+// newEvidence returns one piece of shipped evidence pointing at hash, a full
+// 40-character commit hash as git prints it.
+func newEvidence(method commit.EvidenceMethod, hash, ref string) commit.ShippedEvidence {
+	return commit.ShippedEvidence{Method: method, Hash: hash, ShortHash: hash[:7], Ref: ref}
+}
+
+// markAlreadyShipped records evidence on the commits in the range whose change
+// has already been released: one entry per copy on shippedRef that names the
+// commit.
 //
 // The evidence is on the release branch, not in the range. When a fix is
 // cherry-picked out to a release branch, git writes the `cherry picked from
@@ -199,16 +206,21 @@ func (r *Repository) Log(ctx context.Context, ref string) ([]commit.Commit, erro
 // So the lookup runs the other way: releasedSources collects every commit the
 // release ref claims to have copied, and anything in the range named there has
 // already shipped.
-func markAlreadyShipped(commits []commit.Commit, released map[string]bool) {
+//
+// A trailer naming a short hash never matches a full hash here; that known
+// limit is left visible rather than guessed around.
+func markAlreadyShipped(commits []commit.Commit, released map[string][]string, shippedRef string) {
 	for i := range commits {
-		if released[commits[i].CanonicalHash] {
-			commits[i].IsAlreadyShipped = true
+		for _, copyHash := range released[commits[i].CanonicalHash] {
+			commits[i].ShippedEvidence = append(commits[i].ShippedEvidence,
+				newEvidence(commit.ShippedRefTrailer, copyHash, shippedRef))
 		}
 	}
 }
 
 // releasedSources returns the commits the release ref says it already carries a
-// copy of, read from the cherry-pick trailers in its history.
+// copy of, read from the cherry-pick trailers in its history, each mapped to the
+// hashes of its copies on that ref.
 //
 // The ref is format-checked here, where it reaches the git command line, so the
 // adapter never passes git an argument it has not validated itself.
@@ -218,26 +230,38 @@ func markAlreadyShipped(commits []commit.Commit, released map[string]bool) {
 // release. Scanning the whole ref rather than a bounded slice of it is
 // deliberate — a copy can be older than the range it was taken from, so any
 // cutoff risks missing one.
-func (r *Repository) releasedSources(ctx context.Context) map[string]bool {
+func (r *Repository) releasedSources(ctx context.Context) map[string][]string {
 	if !IsValidRefName(r.shippedRef) {
 		return nil
 	}
 
+	// Each commit starts with a NUL byte, then its hash on the first line and
+	// its message below, so a copy's hash stays paired with its own trailers.
 	output, err := r.run(ctx,
 		"-c", "color.ui=false",
 		"--no-pager",
 		"log",
 		"--grep=cherry picked from commit",
-		"--format=%B",
+		"--format=%x00%H%n%B",
 		r.shippedRef,
 	)
 	if err != nil {
 		return nil
 	}
 
-	sources := map[string]bool{}
-	for _, hash := range commit.ExtractCherryPickSources(output) {
-		sources[hash] = true
+	sources := map[string][]string{}
+
+	for block := range strings.SplitSeq(output, "\x00") {
+		copyHash, message, ok := strings.Cut(block, "\n")
+		if !ok {
+			continue
+		}
+
+		for _, source := range commit.ExtractCherryPickSources(message) {
+			if !slices.Contains(sources[source], copyHash) {
+				sources[source] = append(sources[source], copyHash)
+			}
+		}
 	}
 
 	return sources
@@ -258,8 +282,10 @@ func (r *Repository) releasedSources(ctx context.Context) map[string]bool {
 // identical patch id is content equality, which is the only thing left when the
 // pick was made without `-x` (through a web UI, say).
 //
-// Matching is per commit: every member of a matched pair is flagged, because
-// each copy on its own is a change that already went out.
+// Matching is per commit: every member of a matched pair gets evidence naming
+// the other, because each copy on its own is a change that already went out.
+// A patch id group of several copies gives each member one entry per other
+// member, listed in range order.
 //
 // One case shares a patch id without being a copy: a change that was reverted
 // and then reapplied. The reapply carries the original's exact diff, so a patch
@@ -275,8 +301,10 @@ func markDuplicates(commits []commit.Commit, patchGroups map[string][]string) {
 	for i := range commits {
 		for _, source := range commit.ExtractCherryPickSources(commits[i].Message) {
 			if j, ok := inRange[source]; ok {
-				commits[i].IsAlreadyShipped = true
-				commits[j].IsAlreadyShipped = true
+				commits[i].ShippedEvidence = append(commits[i].ShippedEvidence,
+					newEvidence(commit.XTrailer, commits[j].CanonicalHash, ""))
+				commits[j].ShippedEvidence = append(commits[j].ShippedEvidence,
+					newEvidence(commit.XTrailer, commits[i].CanonicalHash, ""))
 			}
 		}
 	}
@@ -297,9 +325,23 @@ func markDuplicates(commits []commit.Commit, patchGroups map[string][]string) {
 			continue
 		}
 
+		// The group's members, sorted into range order so the evidence order is stable.
+		var members []int
+
 		for _, hash := range hashes {
 			if i, ok := inRange[hash]; ok {
-				commits[i].IsAlreadyShipped = true
+				members = append(members, i)
+			}
+		}
+
+		slices.Sort(members)
+
+		for _, i := range members {
+			for _, j := range members {
+				if i != j {
+					commits[i].ShippedEvidence = append(commits[i].ShippedEvidence,
+						newEvidence(commit.PatchID, commits[j].CanonicalHash, ""))
+				}
 			}
 		}
 	}

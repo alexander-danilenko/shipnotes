@@ -47,6 +47,15 @@ func TestSchema_MatchesModel(t *testing.T) {
 		{"group", reflect.TypeFor[notes.Group](), schema.Defs["group"], nil},
 		{"project", reflect.TypeFor[notes.Project](), schema.Defs["project"], nil},
 		{"ticket", reflect.TypeFor[notes.Ticket](), schema.Defs["ticket"], nil},
+		{"skipped commit", reflect.TypeFor[notes.SkippedCommit](), schema.Defs["skipped_commit"], nil},
+		{"routing step", reflect.TypeFor[notes.RoutingStep](), schema.Defs["routing_step"], nil},
+		{"shipped evidence", reflect.TypeFor[notes.ShippedEvidence](), schema.Defs["shipped_evidence"], nil},
+		{"rule", reflect.TypeFor[notes.Rule](), schema.Defs["rule"], nil},
+		{"rule action", reflect.TypeFor[notes.RuleAction](), schema.Defs["rule_action"], nil},
+		{"run", reflect.TypeFor[notes.Run](), schema.Defs["run"], nil},
+		{"range start", reflect.TypeFor[notes.RangeStart](), schema.Defs["range_start"], nil},
+		{"range end", reflect.TypeFor[notes.RangeEnd](), schema.Defs["range_end"], nil},
+		{"shipped ref", reflect.TypeFor[notes.ShippedRef](), schema.Defs["shipped_ref"], nil},
 	}
 
 	for _, check := range checks {

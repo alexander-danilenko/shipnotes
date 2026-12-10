@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"regexp"
 
 	"gopkg.in/yaml.v3"
 
@@ -17,11 +18,18 @@ const (
 	combinatorNot = "not"
 )
 
-// keyActions is the one key of a routing rule that is not a condition.
-const keyActions = "actions"
+// The two keys of a routing rule that are not conditions.
+const (
+	keyActions = "actions"
+	keyName    = "name"
+)
+
+// ruleNamePattern is the shape of a rule name. It cannot start with "routing[",
+// so a name never collides with the id an unnamed rule gets.
+var ruleNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 
 // rules checks every routing rule in the tree and stores each rule's built
-// condition in config.Routing. It is the one place that reads a rule's
+// condition and id in config.Routing. It is the one place that reads a rule's
 // condition tree: the shape check, the regexes, the Jira rule and the build
 // happen in the same walk, so they cannot drift apart.
 func (c *checker) rules(config Config) {
@@ -35,9 +43,48 @@ func (c *checker) rules(config Config) {
 		return
 	}
 
+	// Each name taken so far, mapped to the path of the rule that took it.
+	named := map[string]string{}
+
 	for i, node := range sequence.Content {
-		config.Routing[i].When = c.rule(node, fmt.Sprintf("routing[%d]", i), config.Routing[i].Actions)
+		path := fmt.Sprintf("routing[%d]", i)
+		config.Routing[i].When = c.rule(node, path, config.Routing[i].Actions)
+		config.Routing[i].ID = c.ruleID(node, path, named)
 	}
+}
+
+// ruleID checks one rule's optional `name` and returns the rule's id: the name
+// when it is set and valid, otherwise path. A name must match ruleNamePattern
+// and no earlier rule may use it; named records each name taken.
+func (c *checker) ruleID(node *yaml.Node, path string, named map[string]string) string {
+	if node.Kind != yaml.MappingNode {
+		return path
+	}
+
+	at := mapValueIndex(node, keyName)
+	if at < 0 {
+		return path
+	}
+
+	key, value := node.Content[at-1], node.Content[at]
+	namePath := joinPath(path, keyName)
+
+	if value.Kind != yaml.ScalarNode || !ruleNamePattern.MatchString(value.Value) {
+		c.addAt(key, namePath, "must match "+ruleNamePattern.String()+
+			": lowercase letters, digits, _ and -, starting with a letter or digit")
+
+		return path
+	}
+
+	if first, taken := named[value.Value]; taken {
+		c.addAt(key, namePath, fmt.Sprintf("%q already names %s; each rule name must be unique", value.Value, first))
+
+		return path
+	}
+
+	named[value.Value] = path
+
+	return value.Value
 }
 
 // rule checks one routing rule, a map of the `actions` key and condition keys,
@@ -82,8 +129,8 @@ func (c *checker) conditionMap(node *yaml.Node, path, combinator string) routing
 }
 
 // conditionKeys checks and builds every condition key of a map. In a rule
-// (isRule) the `actions` key is skipped; in a map nested in and/or/not it is
-// an unknown condition key like any other. A key written twice is reported: both conditions
+// (isRule) the `actions` and `name` keys are skipped; in a map nested in
+// and/or/not they are unknown condition keys like any other. A key written twice is reported: both conditions
 // would have to hold at once, so a rule that means "either" would never match.
 // yaml.v3 catches a repeated key only when it decodes into a struct or a map,
 // and a rule is read from its raw node.
@@ -97,7 +144,7 @@ func (c *checker) conditionKeys(node *yaml.Node, path string, isRule bool) routi
 
 		if line, seen := firstLine[key.Value]; seen {
 			message := fmt.Sprintf("already set at line %d", line)
-			if key.Value != keyActions {
+			if key.Value != keyActions && key.Value != keyName {
 				message += "; write several conditions with `or`"
 			}
 
@@ -108,7 +155,7 @@ func (c *checker) conditionKeys(node *yaml.Node, path string, isRule bool) routi
 
 		firstLine[key.Value] = key.Line
 
-		if isRule && key.Value == keyActions {
+		if isRule && (key.Value == keyActions || key.Value == keyName) {
 			continue
 		}
 

@@ -2,6 +2,23 @@
   "$schema": "https://example.com/shipnotes-output.schema.json",
   "generated_at": "2026-12-08T10:30:00Z",
   "repository_url": "https://github.com/acme/widgets",
+  "run": {
+    "range_start": {
+      "ref": "v1.0.0",
+      "hash": "9999999aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "source": "newest_tag"
+    },
+    "range_end": {
+      "ref": "HEAD",
+      "hash": "2222222ddddddddddddddddddddddddddddddddd"
+    },
+    "shipped_ref": {
+      "ref": "origin/main",
+      "source": "default_branch"
+    },
+    "remote": "",
+    "jira_filter_jql": ""
+  },
   "commits": {
     "1111111ddddddddddddddddddddddddddddddddd": {
       "hash": "1111111ddddddddddddddddddddddddddddddddd",
@@ -16,7 +33,18 @@
         "Features"
       ],
       "tickets": [],
-      "pull_requests": []
+      "pull_requests": [],
+      "routed_by": [
+        {
+          "rule": "routing[0]",
+          "added_groups": [
+            "Features"
+          ],
+          "stopped": false
+        }
+      ],
+      "already_shipped": false,
+      "shipped_evidence": []
     },
     "2222222ddddddddddddddddddddddddddddddddd": {
       "hash": "2222222ddddddddddddddddddddddddddddddddd",
@@ -29,13 +57,18 @@
       ],
       "groups": [],
       "tickets": [],
-      "pull_requests": []
+      "pull_requests": [],
+      "routed_by": [],
+      "already_shipped": false,
+      "shipped_evidence": []
     }
   },
   "commits_order": [
     "1111111ddddddddddddddddddddddddddddddddd",
     "2222222ddddddddddddddddddddddddddddddddd"
   ],
+  "skipped_commits": {},
+  "skipped_commits_order": [],
   "groups": {
     "Features": {
       "commits": [
@@ -50,6 +83,26 @@
   ],
   "ungrouped": [
     "2222222ddddddddddddddddddddddddddddddddd"
+  ],
+  "rules": {
+    "routing[0]": {
+      "id": "routing[0]",
+      "name": "",
+      "index": 0,
+      "actions": [
+        {
+          "kind": "add_group",
+          "group": "Features"
+        }
+      ],
+      "commits": [
+        "1111111ddddddddddddddddddddddddddddddddd"
+      ],
+      "skipped_commits": []
+    }
+  },
+  "rules_order": [
+    "routing[0]"
   ],
   "projects": {},
   "projects_order": [],

@@ -5,13 +5,17 @@ import (
 	"fmt"
 	"net/url"
 
+	"github.com/alexander-danilenko/shipnotes/internal/domain/notes"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/config"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/git"
 )
 
+// rangeEndRef is the end of every range: the current checkout.
+const rangeEndRef = "HEAD"
+
 // resolver decides the repository context from the config, asking git only
-// when the config leaves a value open. The three lookups are fields, not
-// direct calls, so a test can replace them with fakes and run no git process.
+// when the config leaves a value open. The lookups are fields, not direct
+// calls, so a test can replace them with fakes and run no git process.
 type resolver struct {
 	// remoteBaseURL infers the GitHub base URL from the repository's git
 	// remote; it returns "" when none resolves.
@@ -24,6 +28,10 @@ type resolver struct {
 	// newestReachableTag finds the newest tag on the remote that HEAD
 	// contains, and that tag's object hash. It may reach the network.
 	newestReachableTag func(ctx context.Context, remote string) (tag, hash string, err error)
+
+	// commitHash returns the full hash of the commit ref names, or "" when it
+	// does not resolve. It records the range's two ends in the notes.
+	commitHash func(ctx context.Context, ref string) string
 }
 
 // newResolver returns a resolver whose lookups run git in repoDir.
@@ -38,13 +46,17 @@ func newResolver(repoDir string) resolver {
 		newestReachableTag: func(ctx context.Context, remote string) (string, string, error) {
 			return git.NewestReachableTag(ctx, repoDir, remote)
 		},
+		commitHash: func(ctx context.Context, ref string) string {
+			return git.ResolveCommit(ctx, repoDir, ref)
+		},
 	}
 }
 
 // resolve settles the GitHub base URL, then the shipped ref, then the range
-// start. requireGitHub is true when the github_markdown_links preprocessor is
-// on: it promises links to pages that exist on GitHub, so a missing
-// repository, or one not on github.com, is fatal instead of a warning.
+// start, and records how the run chose its inputs for the notes.
+// requireGitHub is true when the github_markdown_links preprocessor is on: it
+// promises links to pages that exist on GitHub, so a missing repository, or
+// one not on github.com, is fatal instead of a warning.
 //
 // The returned context always carries the notices collected so far, even
 // with an error, so a warning that came before a fatal error is still shown.
@@ -68,6 +80,14 @@ func (r resolver) resolve(
 	result.rangeStart, err = r.rangeStart(ctx, &result, positionalRef, gitConfig)
 	if err != nil {
 		return result, err
+	}
+
+	result.run.RangeEnd = notes.RangeEnd{Ref: rangeEndRef, Hash: r.commitHash(ctx, rangeEndRef)}
+
+	// Only a remote name reaches the notes: a URL typed into git.remote could
+	// carry a password.
+	if git.IsValidRefName(gitConfig.Remote) {
+		result.run.Remote = gitConfig.Remote
 	}
 
 	return result, nil
@@ -153,6 +173,7 @@ func (r resolver) shippedRef(ctx context.Context, result *repositoryContext, ref
 		}
 
 		result.note(fmt.Sprintf("Reading already-released work from %s.", ref))
+		result.run.ShippedRef = notes.ShippedRef{Ref: ref, Source: notes.ShippedRefFromConfig}
 
 		return ref, nil
 	}
@@ -161,9 +182,12 @@ func (r resolver) shippedRef(ctx context.Context, result *repositoryContext, ref
 	if ref == "" {
 		result.warn("No release branch found via git.shipped_ref or the git remote; " +
 			"already-shipped detection is off.")
+		result.run.ShippedRef = notes.ShippedRef{Source: notes.ShippedRefNone}
 
 		return "", nil
 	}
+
+	result.run.ShippedRef = notes.ShippedRef{Ref: ref, Source: notes.ShippedRefFromDefaultBranch}
 
 	// An inferred ref is a guess, and a wrong guess is silent: the scan simply
 	// finds nothing and every already-released commit reads as new work. Say
@@ -179,15 +203,24 @@ func (r resolver) shippedRef(ctx context.Context, result *repositoryContext, ref
 // rangeStart picks where the range starts, in precedence order: the
 // positional <ref>, then git.last_ref, then the newest tag on the remote that
 // HEAD contains. For a tag it returns the object hash, which works even when
-// the tag was never fetched locally under its name.
+// the tag was never fetched locally under its name; the notes record the tag's
+// name and the commit that hash peels to.
 func (r resolver) rangeStart(
 	ctx context.Context, result *repositoryContext, positionalRef string, gitConfig config.Git,
 ) (string, error) {
 	if positionalRef != "" {
+		result.run.RangeStart = notes.RangeStart{
+			Ref: positionalRef, Hash: r.commitHash(ctx, positionalRef), Source: notes.RangeStartFromArgument,
+		}
+
 		return positionalRef, nil
 	}
 
 	if gitConfig.LastRef != "" {
+		result.run.RangeStart = notes.RangeStart{
+			Ref: gitConfig.LastRef, Hash: r.commitHash(ctx, gitConfig.LastRef), Source: notes.RangeStartFromLastRef,
+		}
+
 		return gitConfig.LastRef, nil
 	}
 
@@ -197,6 +230,9 @@ func (r resolver) rangeStart(
 	}
 
 	result.note("Starting after the last release tag, " + tag + ".")
+	result.run.RangeStart = notes.RangeStart{
+		Ref: tag, Hash: r.commitHash(ctx, hash), Source: notes.RangeStartFromNewestTag,
+	}
 
 	return hash, nil
 }

@@ -65,7 +65,7 @@ func (b *Builder) Build(ctx context.Context, commits []commit.Commit, filterKeys
 
 	resolved := resolveTickets(rangeKeys, filterKeys, loaded, b.settings.Projects)
 
-	kept := b.classify(commits, keysByCommit, resolved)
+	kept, skipped := b.classify(commits, keysByCommit, resolved)
 
 	var texts []string
 	for _, k := range kept {
@@ -77,9 +77,15 @@ func (b *Builder) Build(ctx context.Context, commits []commit.Commit, filterKeys
 		return ReleaseNotes{}, err
 	}
 
+	where := evidenceLocations(kept, skipped)
+
 	model := newModel(b.settings)
 	for _, k := range kept {
-		model.addCommit(k, resolved, b.settings.Coordinates, links)
+		model.addCommit(k, resolved, b.settings.Coordinates, links, where)
+	}
+
+	for _, s := range skipped {
+		model.addSkippedCommit(s, b.settings.Coordinates.GithubBaseURL, where)
 	}
 
 	// Missing tickets join the tickets index before it is ordered, so they get
@@ -92,26 +98,27 @@ func (b *Builder) Build(ctx context.Context, commits []commit.Commit, filterKeys
 	return model, nil
 }
 
-// keptCommit is a commit the routing rules kept, with the groups it joined and all
-// of its ticket keys (never nil).
-type keptCommit struct {
+// routedCommit is a commit the routing rules ran over, with the groups it
+// joined, all of its ticket keys (never nil) and the steps of the rules that
+// matched it.
+type routedCommit struct {
 	commit commit.Commit
 	groups []string
 	keys   []string
+	steps  []routing.Step
 }
 
-// classify runs every commit through the routing rules, and returns the commits that
-// are not skipped, in order. They are collected before
-// any is added to the model so the GitHub index is asked once for the range.
+// classify runs every commit through the routing rules, and returns the commits
+// that are kept and those a skip dropped, each in order. They are collected
+// before any is added to the model so the GitHub index is asked once for the
+// range.
 func (b *Builder) classify(
 	commits []commit.Commit, keysByCommit map[string][]string, resolved map[string]resolvedTicket,
-) []keptCommit {
-	var kept []keptCommit
-
+) (kept, skipped []routedCommit) {
 	for _, c := range commits {
 		keys := keysByCommit[c.CanonicalHash]
 
-		routed := routing.Commit{Subject: c.Topic, Body: c.Message, AlreadyShipped: c.IsAlreadyShipped}
+		routed := routing.Commit{Subject: c.Topic, Body: c.Message, AlreadyShipped: c.IsAlreadyShipped()}
 
 		// Every ticket the commit carries counts, inside the filter or not, and
 		// its project is the one the notes show for it.
@@ -121,14 +128,34 @@ func (b *Builder) classify(
 
 		result := routing.Classify(b.settings.Rules, routed)
 		if result.Skipped {
+			skipped = append(skipped, routedCommit{commit: c, steps: result.Steps})
+
 			continue
 		}
 
 		// keys is non-nil so a commit with no tickets writes "tickets": [].
-		kept = append(kept, keptCommit{commit: c, groups: result.Groups, keys: append([]string{}, keys...)})
+		kept = append(kept, routedCommit{
+			commit: c, groups: result.Groups, keys: append([]string{}, keys...), steps: result.Steps,
+		})
 	}
 
-	return kept
+	return kept, skipped
+}
+
+// evidenceLocations says, for every commit in the range, which map of the
+// notes holds it. A hash it does not list is outside the range.
+func evidenceLocations(kept, skipped []routedCommit) map[string]EvidenceLocation {
+	where := make(map[string]EvidenceLocation, len(kept)+len(skipped))
+
+	for _, s := range skipped {
+		where[s.commit.CanonicalHash] = InSkippedCommits
+	}
+
+	for _, k := range kept {
+		where[k.commit.CanonicalHash] = InCommits
+	}
+
+	return where
 }
 
 // newLinker builds the linker that rewrites the kept commits' texts. With a

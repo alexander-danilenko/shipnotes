@@ -18,4 +18,9 @@ type Commit struct {
 	// PullRequests are the pull requests the topic refers to as "(#123)", in
 	// the order they appear.
 	PullRequests []PullRequest `json:"pull_requests"`
+	// RoutedBy are the routing rules that matched, in order; [] when none did.
+	RoutedBy []RoutingStep `json:"routed_by"`
+	// AlreadyShipped is true when ShippedEvidence is not empty.
+	AlreadyShipped  bool              `json:"already_shipped"`
+	ShippedEvidence []ShippedEvidence `json:"shipped_evidence"`
 }

@@ -4,7 +4,7 @@
   "description": "The release notes shipnotes writes with --format=json. It is also exactly the data a Markdown template (markdown.template) reads. Each kind of item is a map keyed by hash, name or key, with a matching *_order list; items refer to each other by key. Every list and map is present, so an empty one is [] or {}, never null.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["$schema", "generated_at", "repository_url", "commits", "commits_order", "groups", "groups_order", "ungrouped", "projects", "projects_order", "tickets", "tickets_order", "missing_tickets"],
+  "required": ["$schema", "generated_at", "repository_url", "run", "commits", "commits_order", "skipped_commits", "skipped_commits_order", "groups", "groups_order", "ungrouped", "rules", "rules_order", "projects", "projects_order", "tickets", "tickets_order", "missing_tickets"],
   "properties": {
     "$schema": {
       "description": "The URL of this schema, pinned to the shipnotes version that wrote the file.",
@@ -20,13 +20,27 @@
       "type": "string",
       "examples": ["https://github.com/acme/widgets"]
     },
+    "run": {
+      "description": "How the run chose its inputs: the range start and end, the shipped ref, the remote and the Jira filter query.",
+      "$ref": "#/$defs/run"
+    },
     "commits": {
-      "description": "The commits in the notes, keyed by full hash. Skipped commits are left out.",
+      "description": "The commits in the notes, keyed by full hash. A commit a routing rule's skip dropped is in skipped_commits instead.",
       "type": "object",
       "additionalProperties": { "$ref": "#/$defs/commit" }
     },
     "commits_order": {
       "description": "Commit hashes, oldest first (git log --reverse order).",
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "skipped_commits": {
+      "description": "The commits a routing rule's skip action dropped from the notes, keyed by full hash. Their text is raw: the preprocessors do not run on them.",
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/skipped_commit" }
+    },
+    "skipped_commits_order": {
+      "description": "Skipped commit hashes, oldest first.",
       "type": "array",
       "items": { "type": "string" }
     },
@@ -42,6 +56,16 @@
     },
     "ungrouped": {
       "description": "Hashes of the commits no routing rule put in a group, oldest first.",
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "rules": {
+      "description": "Every configured routing rule, keyed by its id, with the commits it matched. A rule that matched nothing has empty commits and skipped_commits.",
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/rule" }
+    },
+    "rules_order": {
+      "description": "Rule ids in config order.",
       "type": "array",
       "items": { "type": "string" }
     },
@@ -75,7 +99,7 @@
     "commit": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["hash", "short_hash", "url", "topic", "body", "authors", "groups", "tickets", "pull_requests"],
+      "required": ["hash", "short_hash", "url", "topic", "body", "authors", "groups", "tickets", "pull_requests", "routed_by", "already_shipped", "shipped_evidence"],
       "properties": {
         "hash": { "description": "Full 40-character hash.", "type": "string" },
         "short_hash": { "description": "7-character hash.", "type": "string" },
@@ -101,6 +125,165 @@
           "description": "Pull requests the topic refers to as (#123), in the order they appear.",
           "type": "array",
           "items": { "$ref": "#/$defs/pull_request" }
+        },
+        "routed_by": {
+          "description": "The routing rules that matched the commit, in rule order. [] when no rule matched.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/routing_step" }
+        },
+        "already_shipped": { "description": "true when shipped_evidence is not empty: the commit's change has already gone out.", "type": "boolean" },
+        "shipped_evidence": {
+          "description": "Why the commit counts as already shipped. [] when nothing says so.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/shipped_evidence" }
+        }
+      }
+    },
+    "skipped_commit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hash", "short_hash", "url", "topic", "body", "authors", "routed_by", "already_shipped", "shipped_evidence"],
+      "properties": {
+        "hash": { "description": "Full 40-character hash.", "type": "string" },
+        "short_hash": { "description": "7-character hash.", "type": "string" },
+        "url": { "description": "The commit's GitHub page. \"\" when no repository resolved.", "type": "string" },
+        "topic": { "description": "First line of the commit message, raw.", "type": "string" },
+        "body": { "description": "Full commit message, topic included, raw.", "type": "string" },
+        "authors": {
+          "description": "The commit author, then any co-authors.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "routed_by": {
+          "description": "The routing rules that matched the commit, in rule order; the last one's skip dropped it.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/routing_step" }
+        },
+        "already_shipped": { "description": "true when shipped_evidence is not empty.", "type": "boolean" },
+        "shipped_evidence": {
+          "description": "Why the commit counts as already shipped. [] when nothing says so.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/shipped_evidence" }
+        }
+      }
+    },
+    "routing_step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rule", "added_groups", "stopped"],
+      "properties": {
+        "rule": { "description": "The matching rule's id, a key of rules.", "type": "string", "examples": ["routing[3]", "skip_merges"] },
+        "added_groups": {
+          "description": "The groups this rule newly added, in order. [] when it added none, such as a group an earlier rule already added.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "stopped": { "description": "true when this rule's break or skip ended evaluation for the commit.", "type": "boolean" }
+      }
+    },
+    "shipped_evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["method", "hash", "short_hash", "url", "location", "ref"],
+      "properties": {
+        "method": {
+          "description": "How git showed it: shipped_ref_trailer (a commit on the shipped ref says it cherry-picked this one), x_trailer (a cherry-pick -x trailer links this commit and another in the range) or patch_id (another commit in the range carries the identical change).",
+          "type": "string",
+          "enum": ["shipped_ref_trailer", "x_trailer", "patch_id"]
+        },
+        "hash": { "description": "Full hash of the other commit: the copy on the shipped ref, or the paired commit in the range.", "type": "string" },
+        "short_hash": { "description": "7-character hash of the other commit.", "type": "string" },
+        "url": { "description": "The other commit's GitHub page. \"\" when no repository resolved.", "type": "string" },
+        "location": {
+          "description": "Where the other commit is: a key of commits, a key of skipped_commits, or outside the range on the shipped ref.",
+          "type": "string",
+          "enum": ["commits", "skipped_commits", "shipped_ref"]
+        },
+        "ref": { "description": "The shipped ref for shipped_ref_trailer evidence; \"\" for the other methods.", "type": "string", "examples": ["origin/main"] }
+      }
+    },
+    "rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "index", "actions", "commits", "skipped_commits"],
+      "properties": {
+        "id": { "description": "The rule's name when set, else routing[<0-based index>].", "type": "string", "examples": ["skip_merges", "routing[2]"] },
+        "name": { "description": "The rule's configured name. \"\" when it has none.", "type": "string" },
+        "index": { "description": "The rule's 0-based place in the config's routing list.", "type": "integer" },
+        "actions": {
+          "description": "The rule's actions, in order.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/rule_action" }
+        },
+        "commits": {
+          "description": "Hashes of the kept commits the rule matched, oldest first; each is a key of commits.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "skipped_commits": {
+          "description": "Hashes of the skipped commits the rule matched, oldest first; each is a key of skipped_commits.",
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "rule_action": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "group"],
+      "properties": {
+        "kind": { "description": "What the action does.", "type": "string", "enum": ["add_group", "skip", "break"] },
+        "group": { "description": "The group add_group adds the commit to; \"\" for skip and break.", "type": "string" }
+      }
+    },
+    "run": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["range_start", "range_end", "shipped_ref", "remote", "jira_filter_jql"],
+      "properties": {
+        "range_start": { "$ref": "#/$defs/range_start" },
+        "range_end": { "$ref": "#/$defs/range_end" },
+        "shipped_ref": { "$ref": "#/$defs/shipped_ref" },
+        "remote": { "description": "The configured git.remote. \"\" when unset, which means the first remote, and when git.remote is not a plain remote name (a URL could carry a password).", "type": "string", "examples": ["origin"] },
+        "jira_filter_jql": { "description": "The jira.filter.jql query the run used. \"\" when Jira is off or no query is set.", "type": "string" }
+      }
+    },
+    "range_start": {
+      "description": "The commit the range starts after (exclusive).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ref", "hash", "source"],
+      "properties": {
+        "ref": { "description": "The range start as given: the argument, git.last_ref, or the newest release tag's name.", "type": "string", "examples": ["v1.2.0"] },
+        "hash": { "description": "Full hash of the commit ref points at. \"\" when it does not resolve.", "type": "string" },
+        "source": {
+          "description": "Where the range start came from: the <ref> argument, git.last_ref, or the newest tag on the remote that HEAD contains.",
+          "type": "string",
+          "enum": ["argument", "last_ref", "newest_tag"]
+        }
+      }
+    },
+    "range_end": {
+      "description": "The last commit of the range: the current checkout.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ref", "hash"],
+      "properties": {
+        "ref": { "description": "Always HEAD.", "type": "string" },
+        "hash": { "description": "Full hash of HEAD.", "type": "string" }
+      }
+    },
+    "shipped_ref": {
+      "description": "The branch or tag scanned for already-released work.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ref", "source"],
+      "properties": {
+        "ref": { "description": "The scanned branch or tag. \"\" when none resolved.", "type": "string", "examples": ["origin/main"] },
+        "source": {
+          "description": "Where it came from: git.shipped_ref, the repository's default branch, or none (the shipped-ref scan is off).",
+          "type": "string",
+          "enum": ["config", "default_branch", "none"]
         }
       }
     },

@@ -146,6 +146,12 @@
       "$ref": "#/$defs/condition_keys",
       "required": ["actions"],
       "properties": {
+        "name": {
+          "description": "Optional name, unique across routing. It is the rule's id in the JSON output, so the id stays the same when rules are inserted above it; an unnamed rule's id is routing[<0-based index>].",
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]*$",
+          "examples": ["skip_merges"]
+        },
         "actions": {
           "description": "What to do with a matching commit, in order.",
           "type": "array",

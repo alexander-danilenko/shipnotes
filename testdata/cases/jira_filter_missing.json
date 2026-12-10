@@ -2,6 +2,23 @@
   "notes": {
     "generated_at": "2026-12-08T10:30:00Z",
     "repository_url": "https://github.com/acme/widgets",
+    "run": {
+      "range_start": {
+        "ref": "v1.0.0",
+        "hash": "9999999aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "source": "newest_tag"
+      },
+      "range_end": {
+        "ref": "HEAD",
+        "hash": "3333333bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "shipped_ref": {
+        "ref": "origin/main",
+        "source": "default_branch"
+      },
+      "remote": "",
+      "jira_filter_jql": "fixVersion = 1.2.0"
+    },
     "commits": {
       "1111111bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": {
         "hash": "1111111bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
@@ -23,7 +40,18 @@
             "number": 7,
             "url": "https://github.com/acme/widgets/pull/7"
           }
-        ]
+        ],
+        "routed_by": [
+          {
+            "rule": "routing[0]",
+            "added_groups": [
+              "Ready"
+            ],
+            "stopped": false
+          }
+        ],
+        "already_shipped": false,
+        "shipped_evidence": []
       },
       "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": {
         "hash": "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
@@ -42,7 +70,18 @@
           "OPS-2",
           "FE-1"
         ],
-        "pull_requests": []
+        "pull_requests": [],
+        "routed_by": [
+          {
+            "rule": "routing[0]",
+            "added_groups": [
+              "Ready"
+            ],
+            "stopped": false
+          }
+        ],
+        "already_shipped": false,
+        "shipped_evidence": []
       },
       "3333333bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": {
         "hash": "3333333bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
@@ -57,7 +96,18 @@
           "Outside release"
         ],
         "tickets": [],
-        "pull_requests": []
+        "pull_requests": [],
+        "routed_by": [
+          {
+            "rule": "routing[1]",
+            "added_groups": [
+              "Outside release"
+            ],
+            "stopped": false
+          }
+        ],
+        "already_shipped": false,
+        "shipped_evidence": []
       }
     },
     "commits_order": [
@@ -65,6 +115,8 @@
       "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
       "3333333bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
     ],
+    "skipped_commits": {},
+    "skipped_commits_order": [],
     "groups": {
       "Outside release": {
         "commits": [
@@ -98,6 +150,43 @@
       "Outside release"
     ],
     "ungrouped": [],
+    "rules": {
+      "routing[0]": {
+        "id": "routing[0]",
+        "name": "",
+        "index": 0,
+        "actions": [
+          {
+            "kind": "add_group",
+            "group": "Ready"
+          }
+        ],
+        "commits": [
+          "1111111bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        ],
+        "skipped_commits": []
+      },
+      "routing[1]": {
+        "id": "routing[1]",
+        "name": "",
+        "index": 1,
+        "actions": [
+          {
+            "kind": "add_group",
+            "group": "Outside release"
+          }
+        ],
+        "commits": [
+          "3333333bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        ],
+        "skipped_commits": []
+      }
+    },
+    "rules_order": [
+      "routing[0]",
+      "routing[1]"
+    ],
     "projects": {
       "FE": {
         "key": "FE",

@@ -8,4 +8,7 @@ type Result struct {
 	// Skipped is true when a rule removed the commit from the notes; Groups is
 	// then empty.
 	Skipped bool
+	// Steps has one entry per rule that matched, in rule order, including the
+	// rule whose skip ended evaluation. Never nil.
+	Steps []Step
 }

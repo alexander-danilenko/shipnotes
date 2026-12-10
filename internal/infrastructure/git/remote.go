@@ -196,6 +196,22 @@ func NewestReachableTag(ctx context.Context, dir, remote string) (tag, hash stri
 	return "", "", ErrNoRangeStart
 }
 
+// ResolveCommit returns the full hash of the commit ref names — a hash, HEAD~N,
+// or a branch or tag name, a tag peeled to its commit — or "" when ref is
+// malformed or does not resolve. The cli records the range's ends with it.
+func ResolveCommit(ctx context.Context, dir, ref string) string {
+	if !isValidRangeStart(ref) {
+		return ""
+	}
+
+	output, err := gitIn(ctx, dir, "rev-parse", "--verify", "--quiet", ref+"^{commit}")
+	if err != nil {
+		return ""
+	}
+
+	return strings.TrimSpace(output)
+}
+
 // firstRemote returns the first remote `git remote` lists, or "" when there is
 // none.
 func firstRemote(ctx context.Context, dir string) string {

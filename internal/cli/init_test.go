@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -147,6 +148,13 @@ func TestConventionalTemplatesGroupConventionalCommits(t *testing.T) {
 
 	if settings.TicketSubject != nil {
 		t.Error("the conventional template should leave Jira off")
+	}
+
+	// The template names no rule, so each keeps the id of its place in the list.
+	for i, rule := range settings.Rules {
+		if want := fmt.Sprintf("routing[%d]", i); rule.ID != want {
+			t.Errorf("rule %d: ID = %q, want %q", i, rule.ID, want)
+		}
 	}
 
 	for _, tc := range tests {

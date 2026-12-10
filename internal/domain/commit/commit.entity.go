@@ -23,16 +23,22 @@ type Commit struct {
 	Topic string
 	// Message is the full commit message body.
 	Message string
-	// IsAlreadyShipped is true when this commit's change has already gone out,
-	// on either of two kinds of evidence: the release branch says it
+	// ShippedEvidence lists why this commit's change has already gone out, on
+	// either of two kinds of evidence: the release branch says it
 	// cherry-picked this commit, or another commit in the same range carries the
 	// very same change (linked by a `cherry-pick -x` trailer, or simply
-	// identical in content) and so lands it twice.
+	// identical in content) and so lands it twice. Empty when there is none.
 	//
 	// It cannot be decided from the message alone — both questions look outside
 	// the single commit — so the adapter fills it after reading the log, using
 	// ExtractCherryPickSources to find the explicit links.
-	IsAlreadyShipped bool
+	ShippedEvidence []ShippedEvidence
+}
+
+// IsAlreadyShipped reports whether any evidence says this commit's change has
+// already gone out. It is derived from ShippedEvidence, so the two always agree.
+func (c Commit) IsAlreadyShipped() bool {
+	return len(c.ShippedEvidence) > 0
 }
 
 // cherryPickSourcePattern matches the trailer `git cherry-pick -x` appends to a

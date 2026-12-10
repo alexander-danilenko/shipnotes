@@ -1,7 +1,7 @@
 ---
 title: Cherry-picked work still listed as new in the release notes
 date: 2026-09-02
-last_updated: 2026-12-09
+last_updated: 2026-12-10
 category: logic-errors
 module: already-shipped-detection
 problem_type: logic_error
@@ -76,7 +76,7 @@ Both new signals are intra-range equivalence, so nothing outside the reported ra
 ## Prevention
 
 - **An inference that gates a feature must announce what it resolved.** The existing code warned only when *nothing* resolved. A wrong-but-valid guess was silent, and a fail-open feature has no other way to tell "no evidence" from "looking in the wrong place". Both `git.shipped_ref` and `github.repo` infer from git remotes when unset; the same trap applies to any future inference.
-- **When already-shipped detection reports nothing, check the ref first, not the code.** `git symbolic-ref --short refs/remotes/origin/HEAD` against the branch releases really ship from is a two-second check that would have skipped this entire investigation.
+- **When already-shipped detection reports nothing, check the ref first, not the code.** `git symbolic-ref --short refs/remotes/origin/HEAD` against the branch releases really ship from is a two-second check that would have skipped this entire investigation. The `--format=json` output now answers it too: `run.shipped_ref` names the scanned ref and its `source` (`config`, `default_branch` or `none`), and each commit's `shipped_evidence` lists what flagged it, so an empty evidence list next to `source: default_branch` points straight at this failure.
 - **In git fixtures, move the branch before cherry-picking.** A pick without `-x` onto an unmoved branch reproduces the original commit object byte-for-byte. `TestLogMarksDuplicatesInsideTheRange` (`internal/infrastructure/git/repository.adapter_internal_test.go`) covers both the `-x` and the trailer-less path against real `git`, and asserts the merge commit stays unflagged.
 - **Detection stays fail-open.** `releasedSources` and `patchIDs` (`internal/infrastructure/git/repository.adapter.go`) both return nothing on any error, so a missing or unreadable ref never fails the run. That is deliberate — absent evidence is not evidence of a release — and it is exactly why the reporting line is load-bearing rather than cosmetic.
 - **Known cost:** the patch-id pass reads the full diff of the range. Measured on a large downstream repository (not reproducible here) at 0.2s for a 32-commit release range and **17.5s** over full history. `Log` runs its three reads concurrently (`Repository.Log`), which does not help here — patch-id is the long pole, not a parallelizable tail.
@@ -85,5 +85,5 @@ Both new signals are intra-range equivalence, so nothing outside the reported ra
 ## Related Issues
 
 - `ARCHITECTURE.md` §9 carries both decision rows — reading the trailer from the release branch, and pairing duplicates inside the range — with the scope boundaries stated.
-- Issue #34 (open as of this writing) proposes recording the shipped ref, where it came from, and each commit's shipped evidence (`shipped_ref_trailer`, `x_trailer` or `patch_id`) in the JSON output, which would make "looking in the wrong place" visible in the notes themselves rather than only on stderr.
+- Issue #34 records the shipped ref, where it came from (`run.shipped_ref`), and each commit's shipped evidence (`shipped_ref_trailer`, `x_trailer` or `patch_id`, with the other commit and where it sits) in the JSON output, so "looking in the wrong place" is visible in the notes themselves rather than only on stderr. A `cherry picked from commit` trailer that names a short hash still matches nothing; the missing evidence entry is now where that shows.
 - The gate's original design (2026-08-13) left out two cases, and this work reopened both: patch-id equivalence for picks made without `-x`, and duplicates whose two copies both sit in the range. The second was left out because "it never occurs in the target workflow", and that assumption did not hold.

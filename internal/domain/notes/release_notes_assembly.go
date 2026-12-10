@@ -3,6 +3,9 @@ package notes
 import (
 	"maps"
 	"time"
+
+	"github.com/alexander-danilenko/shipnotes/internal/domain/commit"
+	"github.com/alexander-danilenko/shipnotes/internal/domain/routing"
 )
 
 // newModel returns a model with no commits, whose lists and maps are all
@@ -13,39 +16,72 @@ func newModel(settings Settings) ReleaseNotes {
 		generatedAt = settings.GeneratedAt.Format(time.RFC3339)
 	}
 
+	rules, rulesOrder := indexRules(settings.Rules)
+
 	return ReleaseNotes{
-		GeneratedAt:    generatedAt,
-		RepositoryURL:  settings.Coordinates.GithubBaseURL,
-		Commits:        map[string]Commit{},
-		CommitsOrder:   []string{},
-		Groups:         map[string]Group{},
-		GroupsOrder:    []string{},
-		Ungrouped:      []string{},
-		Projects:       map[string]Project{},
-		ProjectsOrder:  []string{},
-		Tickets:        map[string]Ticket{},
-		TicketsOrder:   []string{},
-		MissingTickets: []string{},
+		GeneratedAt:         generatedAt,
+		RepositoryURL:       settings.Coordinates.GithubBaseURL,
+		Run:                 settings.Run,
+		Commits:             map[string]Commit{},
+		CommitsOrder:        []string{},
+		SkippedCommits:      map[string]SkippedCommit{},
+		SkippedCommitsOrder: []string{},
+		Groups:              map[string]Group{},
+		GroupsOrder:         []string{},
+		Ungrouped:           []string{},
+		Rules:               rules,
+		RulesOrder:          rulesOrder,
+		Projects:            map[string]Project{},
+		ProjectsOrder:       []string{},
+		Tickets:             map[string]Ticket{},
+		TicketsOrder:        []string{},
+		MissingTickets:      []string{},
 	}
 }
 
-// addCommit records one kept commit in the commits, groups and tickets.
+// indexRules lists every configured routing rule by id, in config order, each
+// with no matched commits yet; recordSteps fills those in.
+func indexRules(configured []routing.Rule) (map[string]Rule, []string) {
+	rules := make(map[string]Rule, len(configured))
+	order := make([]string, 0, len(configured))
+
+	for index, rule := range configured {
+		actions := make([]RuleAction, 0, len(rule.Actions))
+		for _, action := range rule.Actions {
+			actions = append(actions, RuleAction{Kind: action.Kind.String(), Group: action.Group})
+		}
+
+		rules[rule.ID] = Rule{
+			ID: rule.ID, Name: rule.Name, Index: index, Actions: actions,
+			Commits: []string{}, SkippedCommits: []string{},
+		}
+		order = append(order, rule.ID)
+	}
+
+	return rules, order
+}
+
+// addCommit records one kept commit in the commits, groups, rules and tickets.
 func (m *ReleaseNotes) addCommit(
-	kept keptCommit, resolved map[string]resolvedTicket, coords Coordinates, links linker,
+	kept routedCommit, resolved map[string]resolvedTicket, coords Coordinates, links linker,
+	where map[string]EvidenceLocation,
 ) {
 	c, groups, keys := kept.commit, kept.groups, kept.keys
 	hash := c.CanonicalHash
 
 	m.Commits[hash] = Commit{
-		Hash:         hash,
-		ShortHash:    c.Hash,
-		URL:          commitURL(coords.GithubBaseURL, hash),
-		Topic:        links.rewrite(c.Topic, keys),
-		Body:         links.rewrite(c.Message, keys),
-		Authors:      append([]string{}, c.Authors...),
-		Groups:       append([]string{}, groups...),
-		Tickets:      keys,
-		PullRequests: pullRequests(c.Topic, coords.GithubBaseURL),
+		Hash:            hash,
+		ShortHash:       c.Hash,
+		URL:             commitURL(coords.GithubBaseURL, hash),
+		Topic:           links.rewrite(c.Topic, keys),
+		Body:            links.rewrite(c.Message, keys),
+		Authors:         append([]string{}, c.Authors...),
+		Groups:          append([]string{}, groups...),
+		Tickets:         keys,
+		PullRequests:    pullRequests(c.Topic, coords.GithubBaseURL),
+		RoutedBy:        m.recordSteps(kept.steps, hash, false),
+		AlreadyShipped:  c.IsAlreadyShipped(),
+		ShippedEvidence: shippedEvidence(c.ShippedEvidence, coords.GithubBaseURL, where),
 	}
 	m.CommitsOrder = append(m.CommitsOrder, hash)
 
@@ -76,6 +112,72 @@ func (m *ReleaseNotes) addCommit(
 		ticket.Commits = append(ticket.Commits, hash)
 		m.Tickets[key] = ticket
 	}
+}
+
+// addSkippedCommit records one commit a skip dropped, with its raw text: the
+// preprocessors do not run on it, and it joins no group and lists no ticket.
+func (m *ReleaseNotes) addSkippedCommit(skipped routedCommit, githubBaseURL string, where map[string]EvidenceLocation) {
+	c := skipped.commit
+	hash := c.CanonicalHash
+
+	m.SkippedCommits[hash] = SkippedCommit{
+		Hash:            hash,
+		ShortHash:       c.Hash,
+		URL:             commitURL(githubBaseURL, hash),
+		Topic:           c.Topic,
+		Body:            c.Message,
+		Authors:         append([]string{}, c.Authors...),
+		RoutedBy:        m.recordSteps(skipped.steps, hash, true),
+		AlreadyShipped:  c.IsAlreadyShipped(),
+		ShippedEvidence: shippedEvidence(c.ShippedEvidence, githubBaseURL, where),
+	}
+	m.SkippedCommitsOrder = append(m.SkippedCommitsOrder, hash)
+}
+
+// recordSteps lists hash under each matching rule, in the rule's skipped or
+// kept commits, and returns the steps as the commit's routed_by.
+func (m *ReleaseNotes) recordSteps(steps []routing.Step, hash string, skipped bool) []RoutingStep {
+	routedBy := make([]RoutingStep, 0, len(steps))
+
+	for _, step := range steps {
+		routedBy = append(routedBy, RoutingStep{
+			Rule: step.RuleID, AddedGroups: append([]string{}, step.AddedGroups...), Stopped: step.Stopped,
+		})
+
+		rule := m.Rules[step.RuleID]
+		if skipped {
+			rule.SkippedCommits = append(rule.SkippedCommits, hash)
+		} else {
+			rule.Commits = append(rule.Commits, hash)
+		}
+
+		m.Rules[step.RuleID] = rule
+	}
+
+	return routedBy
+}
+
+// shippedEvidence turns a commit's evidence into the model's, adding each named
+// commit's link and where in the notes it is: a hash where does not hold is
+// outside the range, on the shipped ref.
+func shippedEvidence(
+	found []commit.ShippedEvidence, githubBaseURL string, where map[string]EvidenceLocation,
+) []ShippedEvidence {
+	evidence := make([]ShippedEvidence, 0, len(found))
+
+	for _, entry := range found {
+		location, inRange := where[entry.Hash]
+		if !inRange {
+			location = OnShippedRef
+		}
+
+		evidence = append(evidence, ShippedEvidence{
+			Method: entry.Method, Hash: entry.Hash, ShortHash: entry.ShortHash,
+			URL: commitURL(githubBaseURL, entry.Hash), Location: location, Ref: entry.Ref,
+		})
+	}
+
+	return evidence
 }
 
 // setTicketsOrder fills tickets_order, oldest ticket first, and each group's

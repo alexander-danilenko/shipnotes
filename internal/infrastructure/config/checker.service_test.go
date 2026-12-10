@@ -115,6 +115,88 @@ func TestGate1_RoutingShapeProblems(t *testing.T) {
 	}
 }
 
+// A rule's id is its name when set, else its place in the list, so a named
+// rule keeps its id when a rule is inserted above it.
+func TestRuleIDs(t *testing.T) {
+	tests := map[string]struct {
+		routing string
+		want    []string
+	}{
+		"named and unnamed": {
+			"  - actions: [skip]\n  - name: deps\n    actions: [skip]\n  - actions: [break]\n",
+			[]string{"routing[0]", "deps", "routing[2]"},
+		},
+		"a rule inserted above": {
+			"  - actions: [break]\n  - actions: [skip]\n  - name: deps\n    actions: [skip]\n",
+			[]string{"routing[0]", "routing[1]", "deps"},
+		},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			cfg, err := Finalize(mustLoad(t, map[string]string{".shipnotes.yml": "routing:\n" + test.routing}), nil)
+			if err != nil {
+				t.Fatalf("Finalize: %v", err)
+			}
+
+			got := make([]string, 0, len(cfg.Routing))
+			for _, rule := range cfg.Routing {
+				got = append(got, rule.ID)
+			}
+
+			if strings.Join(got, ",") != strings.Join(test.want, ",") {
+				t.Errorf("ids = %v, want %v", got, test.want)
+			}
+		})
+	}
+}
+
+func TestGate1_RuleNameProblems(t *testing.T) {
+	tests := map[string]struct {
+		routing  string
+		path     string
+		line     int
+		fragment string
+	}{
+		"not the name pattern": {
+			"  - name: Deps Bump\n    actions: [skip]\n", "routing[0].name", 2, "must match",
+		},
+		"a leading dash": {
+			"  - name: -deps\n    actions: [skip]\n", "routing[0].name", 2, "must match",
+		},
+		"not a single value": {
+			"  - name: [deps]\n    actions: [skip]\n", "routing[0].name", 2, "must match",
+		},
+		"used twice": {
+			"  - name: deps\n    actions: [skip]\n  - name: deps\n    actions: [break]\n",
+			"routing[1].name", 4, "already names routing[0]",
+		},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			_, err := LoadFiles(writeFiles(t, map[string]string{".shipnotes.yml": "routing:\n" + test.routing}))
+
+			problems := gateError(t, err, GatePrimary).Problems
+			if len(problems) != 1 || problems[0].Path != test.path || problems[0].Line != test.line ||
+				!strings.Contains(problems[0].Message, test.fragment) {
+				t.Errorf("problems = %+v, want one at line %d, %s containing %q", problems, test.line, test.path, test.fragment)
+			}
+		})
+	}
+}
+
+// A name added by an override is checked at gate 3, against the file's names.
+func TestGate3_RuleNameFromFlagIsCheckedAgainstTheFile(t *testing.T) {
+	files := mustLoad(t, map[string]string{".shipnotes.yml": "routing:\n  - name: deps\n    actions: [skip]\n"})
+
+	_, err := Finalize(files, []Override{mustFlag(t, `--routing+=[{"name":"deps","actions":["break"]}]`)})
+
+	problems := gateError(t, err, GateOverrides).Problems
+	if len(problems) != 1 || problems[0].Path != "routing[1].name" || problems[0].Source != "flag --routing+=" ||
+		!strings.Contains(problems[0].Message, "already names routing[0]") {
+		t.Errorf("problems = %+v, want one on routing[1].name from the flag", problems)
+	}
+}
+
 func TestGate1_RoutingRuleNotAMap(t *testing.T) {
 	dir := writeFiles(t, map[string]string{".shipnotes.yml": "routing:\n  - actions: [skip]\n  - skip\n"})
 

@@ -8,9 +8,9 @@ Files are named `<subject>.<role>.go` and grouped by role (see "File naming" in 
 
 ```text
 Services
-  classify.service.go            Classify: ordered rules -> a commit's groups, or skip.
+  classify.service.go            Classify: ordered rules -> a commit's groups, or skip, and each matching rule's step.
 Entities
-  rule.entity.go                 Rule: a condition and the actions to run when it holds.
+  rule.entity.go                 Rule: its id, a condition and the actions to run when it holds.
 Conditions
   all.condition.go               All: holds when every condition holds.
   any.condition.go               Any: holds when at least one condition holds.
@@ -21,9 +21,10 @@ DTOs
   action.dto.go                  One step a matching rule takes.
   commit.dto.go                  What a condition can see of one commit.
   result.dto.go                  What the rules decided for one commit.
+  step.dto.go                    What one matching rule did to one commit.
   ticket.dto.go                  What a condition can see of one ticket.
 Enums
-  action_kind.enum.go            AddGroup, Skip or Break.
+  action_kind.enum.go            AddGroup, Skip or Break, and each one's config spelling.
 Helpers
   regex.go                       ParseRegex: the config's /pattern/flags notation -> Go regexp.
 Folders

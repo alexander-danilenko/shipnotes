@@ -2,6 +2,23 @@
   "notes": {
     "generated_at": "2026-12-08T10:30:00Z",
     "repository_url": "https://github.com/acme/widgets",
+    "run": {
+      "range_start": {
+        "ref": "v1.0.0",
+        "hash": "9999999aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "source": "newest_tag"
+      },
+      "range_end": {
+        "ref": "HEAD",
+        "hash": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+      },
+      "shipped_ref": {
+        "ref": "origin/main",
+        "source": "default_branch"
+      },
+      "remote": "",
+      "jira_filter_jql": "fixVersion = 1.2.0"
+    },
     "commits": {
       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
         "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -18,7 +35,18 @@
         "tickets": [
           "PROJ-1"
         ],
-        "pull_requests": []
+        "pull_requests": [],
+        "routed_by": [
+          {
+            "rule": "routing[0]",
+            "added_groups": [
+              "Features"
+            ],
+            "stopped": false
+          }
+        ],
+        "already_shipped": false,
+        "shipped_evidence": []
       },
       "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": {
         "hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
@@ -35,7 +63,18 @@
         "tickets": [
           "PROJ-2"
         ],
-        "pull_requests": []
+        "pull_requests": [],
+        "routed_by": [
+          {
+            "rule": "routing[1]",
+            "added_groups": [
+              "Fixes"
+            ],
+            "stopped": false
+          }
+        ],
+        "already_shipped": false,
+        "shipped_evidence": []
       },
       "cccccccccccccccccccccccccccccccccccccccc": {
         "hash": "cccccccccccccccccccccccccccccccccccccccc",
@@ -53,7 +92,18 @@
         "tickets": [
           "PROJ-1"
         ],
-        "pull_requests": []
+        "pull_requests": [],
+        "routed_by": [
+          {
+            "rule": "routing[1]",
+            "added_groups": [
+              "Fixes"
+            ],
+            "stopped": false
+          }
+        ],
+        "already_shipped": false,
+        "shipped_evidence": []
       },
       "dddddddddddddddddddddddddddddddddddddddd": {
         "hash": "dddddddddddddddddddddddddddddddddddddddd",
@@ -68,7 +118,18 @@
           "Fixes"
         ],
         "tickets": [],
-        "pull_requests": []
+        "pull_requests": [],
+        "routed_by": [
+          {
+            "rule": "routing[1]",
+            "added_groups": [
+              "Fixes"
+            ],
+            "stopped": false
+          }
+        ],
+        "already_shipped": false,
+        "shipped_evidence": []
       },
       "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee": {
         "hash": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
@@ -81,7 +142,10 @@
         ],
         "groups": [],
         "tickets": [],
-        "pull_requests": []
+        "pull_requests": [],
+        "routed_by": [],
+        "already_shipped": false,
+        "shipped_evidence": []
       }
     },
     "commits_order": [
@@ -91,6 +155,8 @@
       "dddddddddddddddddddddddddddddddddddddddd",
       "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
     ],
+    "skipped_commits": {},
+    "skipped_commits_order": [],
     "groups": {
       "Features": {
         "commits": [
@@ -131,6 +197,44 @@
     ],
     "ungrouped": [
       "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+    ],
+    "rules": {
+      "routing[0]": {
+        "id": "routing[0]",
+        "name": "",
+        "index": 0,
+        "actions": [
+          {
+            "kind": "add_group",
+            "group": "Features"
+          }
+        ],
+        "commits": [
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ],
+        "skipped_commits": []
+      },
+      "routing[1]": {
+        "id": "routing[1]",
+        "name": "",
+        "index": 1,
+        "actions": [
+          {
+            "kind": "add_group",
+            "group": "Fixes"
+          }
+        ],
+        "commits": [
+          "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "cccccccccccccccccccccccccccccccccccccccc",
+          "dddddddddddddddddddddddddddddddddddddddd"
+        ],
+        "skipped_commits": []
+      }
+    },
+    "rules_order": [
+      "routing[0]",
+      "routing[1]"
     ],
     "projects": {
       "PROJ": {

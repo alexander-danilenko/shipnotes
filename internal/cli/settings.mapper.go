@@ -50,7 +50,7 @@ func builderSettings(cfg config.Config) (notes.Settings, error) {
 }
 
 // ruleFrom turns one configured routing rule into a domain rule. The config
-// already built its conditions; only the action kinds are mapped here.
+// already built its conditions and its id; only the action kinds are mapped here.
 func ruleFrom(configured config.Rule) routing.Rule {
 	kinds := map[config.ActionKind]routing.ActionKind{
 		config.ActionAddGroup: routing.AddGroup,
@@ -58,7 +58,7 @@ func ruleFrom(configured config.Rule) routing.Rule {
 		config.ActionBreak:    routing.Break,
 	}
 
-	rule := routing.Rule{When: configured.When}
+	rule := routing.Rule{ID: configured.ID, Name: configured.Name, When: configured.When}
 
 	for _, action := range configured.Actions {
 		rule.Actions = append(rule.Actions, routing.Action{Kind: kinds[action.Kind], Group: action.Group})

@@ -1,0 +1,338 @@
+{
+  "$schema": "https://example.com/shipnotes-output.schema.json",
+  "generated_at": "2026-12-10T09:00:00Z",
+  "repository_url": "https://github.com/acme/widgets",
+  "run": {
+    "range_start": {
+      "ref": "v2.0.0",
+      "hash": "9999999aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "source": "newest_tag"
+    },
+    "range_end": {
+      "ref": "HEAD",
+      "hash": "6666666ccccccccccccccccccccccccccccccccc"
+    },
+    "shipped_ref": {
+      "ref": "origin/main",
+      "source": "config"
+    },
+    "remote": "origin",
+    "jira_filter_jql": ""
+  },
+  "commits": {
+    "1111111ccccccccccccccccccccccccccccccccc": {
+      "hash": "1111111ccccccccccccccccccccccccccccccccc",
+      "short_hash": "1111111",
+      "url": "https://github.com/acme/widgets/commit/1111111ccccccccccccccccccccccccccccccccc",
+      "topic": "fix: hotfix login",
+      "body": "fix: hotfix login",
+      "authors": [
+        "Jane Smith"
+      ],
+      "groups": [
+        "Already shipped"
+      ],
+      "tickets": [],
+      "pull_requests": [],
+      "routed_by": [
+        {
+          "rule": "routing[1]",
+          "added_groups": [
+            "Already shipped"
+          ],
+          "stopped": true
+        }
+      ],
+      "already_shipped": true,
+      "shipped_evidence": [
+        {
+          "method": "shipped_ref_trailer",
+          "hash": "fffffffeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "short_hash": "fffffff",
+          "url": "https://github.com/acme/widgets/commit/fffffffeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "location": "shipped_ref",
+          "ref": "origin/main"
+        },
+        {
+          "method": "x_trailer",
+          "hash": "2222222ccccccccccccccccccccccccccccccccc",
+          "short_hash": "2222222",
+          "url": "https://github.com/acme/widgets/commit/2222222ccccccccccccccccccccccccccccccccc",
+          "location": "commits",
+          "ref": ""
+        }
+      ]
+    },
+    "2222222ccccccccccccccccccccccccccccccccc": {
+      "hash": "2222222ccccccccccccccccccccccccccccccccc",
+      "short_hash": "2222222",
+      "url": "https://github.com/acme/widgets/commit/2222222ccccccccccccccccccccccccccccccccc",
+      "topic": "fix: hotfix login",
+      "body": "fix: hotfix login\n\n(cherry picked from commit 1111111ccccccccccccccccccccccccccccccccc)",
+      "authors": [
+        "Jane Smith"
+      ],
+      "groups": [
+        "Already shipped"
+      ],
+      "tickets": [],
+      "pull_requests": [],
+      "routed_by": [
+        {
+          "rule": "routing[1]",
+          "added_groups": [
+            "Already shipped"
+          ],
+          "stopped": true
+        }
+      ],
+      "already_shipped": true,
+      "shipped_evidence": [
+        {
+          "method": "x_trailer",
+          "hash": "1111111ccccccccccccccccccccccccccccccccc",
+          "short_hash": "1111111",
+          "url": "https://github.com/acme/widgets/commit/1111111ccccccccccccccccccccccccccccccccc",
+          "location": "commits",
+          "ref": ""
+        }
+      ]
+    },
+    "4444444ccccccccccccccccccccccccccccccccc": {
+      "hash": "4444444ccccccccccccccccccccccccccccccccc",
+      "short_hash": "4444444",
+      "url": "https://github.com/acme/widgets/commit/4444444ccccccccccccccccccccccccccccccccc",
+      "topic": "feat: add CSV export",
+      "body": "feat: add CSV export",
+      "authors": [
+        "Jane Smith"
+      ],
+      "groups": [
+        "Features"
+      ],
+      "tickets": [],
+      "pull_requests": [],
+      "routed_by": [
+        {
+          "rule": "features",
+          "added_groups": [
+            "Features"
+          ],
+          "stopped": false
+        },
+        {
+          "rule": "routing[3]",
+          "added_groups": [],
+          "stopped": false
+        }
+      ],
+      "already_shipped": true,
+      "shipped_evidence": [
+        {
+          "method": "patch_id",
+          "hash": "5555555ccccccccccccccccccccccccccccccccc",
+          "short_hash": "5555555",
+          "url": "https://github.com/acme/widgets/commit/5555555ccccccccccccccccccccccccccccccccc",
+          "location": "skipped_commits",
+          "ref": ""
+        }
+      ]
+    },
+    "6666666ccccccccccccccccccccccccccccccccc": {
+      "hash": "6666666ccccccccccccccccccccccccccccccccc",
+      "short_hash": "6666666",
+      "url": "https://github.com/acme/widgets/commit/6666666ccccccccccccccccccccccccccccccccc",
+      "topic": "docs: explain export",
+      "body": "docs: explain export",
+      "authors": [
+        "Jane Smith"
+      ],
+      "groups": [],
+      "tickets": [],
+      "pull_requests": [],
+      "routed_by": [],
+      "already_shipped": false,
+      "shipped_evidence": []
+    }
+  },
+  "commits_order": [
+    "1111111ccccccccccccccccccccccccccccccccc",
+    "2222222ccccccccccccccccccccccccccccccccc",
+    "4444444ccccccccccccccccccccccccccccccccc",
+    "6666666ccccccccccccccccccccccccccccccccc"
+  ],
+  "skipped_commits": {
+    "3333333ccccccccccccccccccccccccccccccccc": {
+      "hash": "3333333ccccccccccccccccccccccccccccccccc",
+      "short_hash": "3333333",
+      "url": "https://github.com/acme/widgets/commit/3333333ccccccccccccccccccccccccccccccccc",
+      "topic": "Merge branch 'release/2.0'",
+      "body": "Merge branch 'release/2.0'",
+      "authors": [
+        "Bob"
+      ],
+      "routed_by": [
+        {
+          "rule": "skip_merges",
+          "added_groups": [],
+          "stopped": true
+        }
+      ],
+      "already_shipped": false,
+      "shipped_evidence": []
+    },
+    "5555555ccccccccccccccccccccccccccccccccc": {
+      "hash": "5555555ccccccccccccccccccccccccccccccccc",
+      "short_hash": "5555555",
+      "url": "https://github.com/acme/widgets/commit/5555555ccccccccccccccccccccccccccccccccc",
+      "topic": "Merge pull request #9 from acme/export",
+      "body": "Merge pull request #9 from acme/export",
+      "authors": [
+        "Bob"
+      ],
+      "routed_by": [
+        {
+          "rule": "skip_merges",
+          "added_groups": [],
+          "stopped": true
+        }
+      ],
+      "already_shipped": true,
+      "shipped_evidence": [
+        {
+          "method": "patch_id",
+          "hash": "4444444ccccccccccccccccccccccccccccccccc",
+          "short_hash": "4444444",
+          "url": "https://github.com/acme/widgets/commit/4444444ccccccccccccccccccccccccccccccccc",
+          "location": "commits",
+          "ref": ""
+        }
+      ]
+    }
+  },
+  "skipped_commits_order": [
+    "3333333ccccccccccccccccccccccccccccccccc",
+    "5555555ccccccccccccccccccccccccccccccccc"
+  ],
+  "groups": {
+    "Already shipped": {
+      "commits": [
+        "1111111ccccccccccccccccccccccccccccccccc",
+        "2222222ccccccccccccccccccccccccccccccccc"
+      ],
+      "tickets": {},
+      "tickets_order": []
+    },
+    "Features": {
+      "commits": [
+        "4444444ccccccccccccccccccccccccccccccccc"
+      ],
+      "tickets": {},
+      "tickets_order": []
+    }
+  },
+  "groups_order": [
+    "Features",
+    "Already shipped"
+  ],
+  "ungrouped": [
+    "6666666ccccccccccccccccccccccccccccccccc"
+  ],
+  "rules": {
+    "features": {
+      "id": "features",
+      "name": "features",
+      "index": 2,
+      "actions": [
+        {
+          "kind": "add_group",
+          "group": "Features"
+        }
+      ],
+      "commits": [
+        "4444444ccccccccccccccccccccccccccccccccc"
+      ],
+      "skipped_commits": []
+    },
+    "routing[1]": {
+      "id": "routing[1]",
+      "name": "",
+      "index": 1,
+      "actions": [
+        {
+          "kind": "add_group",
+          "group": "Already shipped"
+        },
+        {
+          "kind": "break",
+          "group": ""
+        }
+      ],
+      "commits": [
+        "1111111ccccccccccccccccccccccccccccccccc",
+        "2222222ccccccccccccccccccccccccccccccccc"
+      ],
+      "skipped_commits": []
+    },
+    "routing[3]": {
+      "id": "routing[3]",
+      "name": "",
+      "index": 3,
+      "actions": [
+        {
+          "kind": "add_group",
+          "group": "Features"
+        }
+      ],
+      "commits": [
+        "4444444ccccccccccccccccccccccccccccccccc"
+      ],
+      "skipped_commits": []
+    },
+    "routing[4]": {
+      "id": "routing[4]",
+      "name": "",
+      "index": 4,
+      "actions": [
+        {
+          "kind": "add_group",
+          "group": "Never"
+        }
+      ],
+      "commits": [],
+      "skipped_commits": []
+    },
+    "skip_merges": {
+      "id": "skip_merges",
+      "name": "skip_merges",
+      "index": 0,
+      "actions": [
+        {
+          "kind": "skip",
+          "group": ""
+        },
+        {
+          "kind": "break",
+          "group": ""
+        }
+      ],
+      "commits": [],
+      "skipped_commits": [
+        "3333333ccccccccccccccccccccccccccccccccc",
+        "5555555ccccccccccccccccccccccccccccccccc"
+      ]
+    }
+  },
+  "rules_order": [
+    "skip_merges",
+    "routing[1]",
+    "features",
+    "routing[3]",
+    "routing[4]"
+  ],
+  "projects": {},
+  "projects_order": [],
+  "tickets": {},
+  "tickets_order": [],
+  "missing_tickets": []
+}
