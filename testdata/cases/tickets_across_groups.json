@@ -353,7 +353,8 @@
         "tags": [
           "ui",
           "breaking"
-        ]
+        ],
+        "fields": {}
       },
       "PROJ-2": {
         "key": "PROJ-2",
@@ -369,7 +370,8 @@
         ],
         "tags": [
           "breaking"
-        ]
+        ],
+        "fields": {}
       },
       "PROJ-9": {
         "key": "PROJ-9",
@@ -381,7 +383,8 @@
         "match_filter": true,
         "missing_in_range": true,
         "commits": [],
-        "tags": []
+        "tags": [],
+        "fields": {}
       }
     },
     "tickets_order": [
@@ -389,6 +392,7 @@
       "PROJ-2",
       "PROJ-9"
     ],
+    "ticket_fields_order": [],
     "missing_tickets": [
       "PROJ-9"
     ]

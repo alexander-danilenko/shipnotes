@@ -19,6 +19,7 @@ DTOs
   github.dto.go            github: the repository used for links.
   group.dto.go             One output group.
   jira.dto.go              jira: connection and how commits are tied to tickets.
+  jira_field.dto.go        One jira.fields entry: an alias and a Jira field ID or name.
   markdown.dto.go          markdown: the Markdown template.
   override.dto.go          One env-var or flag override.
   problem.dto.go           One thing wrong with the config, with its source (+ DefaultSource).

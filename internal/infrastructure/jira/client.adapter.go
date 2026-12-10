@@ -3,6 +3,7 @@ package jira
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -39,24 +40,57 @@ type Client struct {
 	apiToken   string
 	httpClient *http.Client
 	reporter   report.Reporter
+
+	// fields are the configured Jira fields every issue carries (jira.fields),
+	// in config order; fieldIDs maps each alias to the Jira field ID it
+	// resolved to, and has no entry for one that did not resolve.
+	fields         []ConfiguredField
+	fieldIDs       map[string]string
+	fieldsResolved bool
+	// fieldProblems are the fields that are blank or skipped, and why, waiting
+	// to be printed under one warning; blankFields holds their aliases, so each
+	// is reported once.
+	fieldProblems []fieldProblem
+	blankFields   map[string]bool
 }
 
 // New creates a Jira client. The base URL's trailing slash, if any, is removed
-// so request URLs are built consistently.
-func New(baseURL, email, apiToken string, reporter report.Reporter) *Client {
+// so request URLs are built consistently. fields are the configured Jira fields
+// to load onto every issue; an alias a template cannot use is skipped.
+func New(baseURL, email, apiToken string, fields []ConfiguredField, reporter report.Reporter) *Client {
+	usable, problems := usableFields(fields)
+
 	return &Client{
-		baseURL:    strings.TrimRight(baseURL, "/"),
-		email:      email,
-		apiToken:   apiToken,
-		httpClient: &http.Client{Timeout: requestTimeout},
-		reporter:   reporter,
+		baseURL:       strings.TrimRight(baseURL, "/"),
+		email:         email,
+		apiToken:      apiToken,
+		httpClient:    &http.Client{Timeout: requestTimeout},
+		reporter:      reporter,
+		fields:        usable,
+		fieldIDs:      make(map[string]string, len(usable)),
+		fieldProblems: problems,
+		blankFields:   make(map[string]bool, len(usable)),
 	}
+}
+
+// FieldAliases returns the aliases of the configured fields every ticket
+// carries, in config order: the skipped ones are left out.
+func (c *Client) FieldAliases() []string {
+	aliases := make([]string, 0, len(c.fields))
+	for _, field := range c.fields {
+		aliases = append(aliases, field.Alias)
+	}
+
+	return aliases
 }
 
 // LoadByKeys fetches every requested issue and maps it onto the domain issue
 // entity, splitting the work into batches and following Jira's pagination within
-// each batch.
+// each batch. Every jira.fields problem found on the way is printed under one
+// warning when it returns.
 func (c *Client) LoadByKeys(ctx context.Context, issueKeys []string) ([]issue.Issue, error) {
+	defer c.reportFieldProblems()
+
 	if len(issueKeys) == 0 {
 		return nil, nil
 	}
@@ -83,7 +117,7 @@ func (c *Client) LoadByKeys(ctx context.Context, issueKeys []string) ([]issue.Is
 		}
 
 		for _, raw := range batchIssues {
-			allIssues = append(allIssues, toDomain(raw))
+			allIssues = append(allIssues, toDomain(raw, c.ticketFields(raw.Fields)))
 		}
 	}
 
@@ -106,8 +140,11 @@ func (c *Client) LoadByKeys(ctx context.Context, issueKeys []string) ([]issue.Is
 // matching issue, following pagination until Jira stops handing back a token. It
 // implements the application's IssueSearcher port: jira.filter.jql uses it to
 // turn a query into the release issue list. An empty query returns no keys without
-// calling Jira.
+// calling Jira. A jira.fields problem found before the search is printed when
+// it returns, so it is shown even when no ticket is loaded afterwards.
 func (c *Client) SearchByJQL(ctx context.Context, jql string) ([]string, error) {
+	defer c.reportFieldProblems()
+
 	if strings.TrimSpace(jql) == "" {
 		return nil, nil
 	}
@@ -167,6 +204,10 @@ func (c *Client) fetchPages(
 ) ([]apiIssue, int, error) {
 	var issues []apiIssue
 
+	// The configured fields' IDs join the search's fields parameter, so they
+	// must be known before the first search.
+	c.resolveFields(ctx)
+
 	pageToken := "" // Empty on the first request; Jira returns the next one.
 
 	for pages := 1; ; pages++ {
@@ -202,37 +243,14 @@ func plural(count int, singular, pluralForm string) string {
 func (c *Client) fetchPage(
 	ctx context.Context, jql, pageToken string, issueKeys []string,
 ) (searchResponse, error) {
-	requestURL := c.buildSearchURL(jql, pageToken)
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, requestURL, nil)
+	body, err := c.get(ctx, searchPath, c.searchParams(jql, pageToken))
 	if err != nil {
-		return searchResponse{}, &NetworkError{BaseURL: c.baseURL, Cause: err}
-	}
-
-	req.SetBasicAuth(c.email, c.apiToken)
-	req.Header.Set("Accept", "application/json")
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return searchResponse{}, &NetworkError{BaseURL: c.baseURL, Cause: err}
-	}
-	defer resp.Body.Close()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return searchResponse{}, &NetworkError{BaseURL: c.baseURL, Cause: err}
-	}
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return searchResponse{}, &APIError{
-			Status:          resp.StatusCode,
-			StatusText:      statusText(resp),
-			RequestURL:      c.baseURL + searchPath,
-			IssueKeys:       issueKeys,
-			JQL:             jql,
-			Messages:        parseAPIMessages(body),
-			ResponseDetails: string(body),
+		// Say what was asked for, so the failure points at its cause.
+		if apiErr, ok := errors.AsType[*APIError](err); ok {
+			apiErr.IssueKeys, apiErr.JQL = issueKeys, jql
 		}
+
+		return searchResponse{}, err
 	}
 
 	var decoded searchResponse
@@ -243,19 +261,60 @@ func (c *Client) fetchPage(
 	return decoded, nil
 }
 
-// buildSearchURL assembles the search endpoint URL with query parameters. A
-// non-empty pageToken requests the next page of a multi-page result.
-func (c *Client) buildSearchURL(jql, pageToken string) string {
+// get makes one authenticated GET request to a Jira REST path and returns the
+// response body. A request that fails to reach Jira is a *NetworkError; an
+// error status is an *APIError carrying Jira's own explanation.
+func (c *Client) get(ctx context.Context, path string, params url.Values) ([]byte, error) {
+	requestURL := c.baseURL + path
+	if len(params) > 0 {
+		requestURL += "?" + params.Encode()
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, requestURL, nil)
+	if err != nil {
+		return nil, &NetworkError{BaseURL: c.baseURL, Cause: err}
+	}
+
+	req.SetBasicAuth(c.email, c.apiToken)
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, &NetworkError{BaseURL: c.baseURL, Cause: err}
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, &NetworkError{BaseURL: c.baseURL, Cause: err}
+	}
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, &APIError{
+			Status:          resp.StatusCode,
+			StatusText:      statusText(resp),
+			RequestURL:      c.baseURL + path,
+			Messages:        parseAPIMessages(body),
+			ResponseDetails: string(body),
+		}
+	}
+
+	return body, nil
+}
+
+// searchParams builds the search endpoint's query parameters. A non-empty
+// pageToken requests the next page of a multi-page result.
+func (c *Client) searchParams(jql, pageToken string) url.Values {
 	params := url.Values{}
 	params.Set("jql", jql)
 	params.Set("maxResults", strconv.Itoa(batchSize))
-	params.Set("fields", issueFields)
+	params.Set("fields", c.searchFields())
 
 	if pageToken != "" {
 		params.Set("nextPageToken", pageToken)
 	}
 
-	return c.baseURL + searchPath + "?" + params.Encode()
+	return params
 }
 
 // buildKeyInJQL builds a JQL clause like: key IN ("ABC-1","ABC-2"). Each key is

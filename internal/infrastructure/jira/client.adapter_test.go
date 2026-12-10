@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -18,7 +19,7 @@ import (
 
 // newTestClient builds a Client pointed at a test server.
 func newTestClient(serverURL string) *Client {
-	return New(serverURL, "ci@example.com", "token", terminal.New(io.Discard))
+	return New(serverURL, "ci@example.com", "token", nil, terminal.New(io.Discard))
 }
 
 func TestLoadByKeysEmpty(t *testing.T) {
@@ -58,7 +59,7 @@ func TestLoadByKeysMapsFields(t *testing.T) {
 		{Key: "PROJ-2", Title: "No status", Status: ""},
 	}
 	for i, w := range want {
-		if issues[i] != w {
+		if !reflect.DeepEqual(issues[i], w) {
 			t.Errorf("issue %d: got %+v, want %+v", i, issues[i], w)
 		}
 	}
@@ -320,7 +321,7 @@ func TestSearchByJQLReportsPages(t *testing.T) {
 
 	reporter := &recordingReporter{}
 
-	if _, err := New(server.URL, "ci@example.com", "token", reporter).SearchByJQL(context.Background(), "x"); err != nil {
+	if _, err := New(server.URL, "ci@example.com", "token", nil, reporter).SearchByJQL(context.Background(), "x"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
@@ -347,7 +348,7 @@ func TestLoadByKeysReportsBatches(t *testing.T) {
 
 	reporter := &recordingReporter{}
 
-	if _, err := New(server.URL, "ci@example.com", "token", reporter).LoadByKeys(context.Background(), keys); err != nil {
+	if _, err := New(server.URL, "ci@example.com", "token", nil, reporter).LoadByKeys(context.Background(), keys); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
@@ -374,7 +375,7 @@ func TestSearchByJQLNoMatchesWarns(t *testing.T) {
 	defer server.Close()
 
 	reporter := &recordingReporter{}
-	client := New(server.URL, "ci@example.com", "token", reporter)
+	client := New(server.URL, "ci@example.com", "token", nil, reporter)
 
 	keys, err := client.SearchByJQL(context.Background(), "project = EMPTY")
 	if err != nil {
@@ -413,7 +414,7 @@ func TestLoadByKeysWarnsWhenNothingLoads(t *testing.T) {
 
 	reporter := &recordingReporter{}
 
-	if _, err := New(server.URL, "ci@example.com", "token", reporter).LoadByKeys(context.Background(), []string{"FE-1", "FE-2"}); err != nil {
+	if _, err := New(server.URL, "ci@example.com", "token", nil, reporter).LoadByKeys(context.Background(), []string{"FE-1", "FE-2"}); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
@@ -468,25 +469,21 @@ func TestBuildKeyInJQLEscapes(t *testing.T) {
 	}
 }
 
-func TestBuildSearchURL(t *testing.T) {
+func TestSearchParams(t *testing.T) {
 	client := newTestClient("https://acme.atlassian.net")
 
-	first := client.buildSearchURL(`key IN ("PROJ-1")`, "")
-	if !strings.Contains(first, "/rest/api/3/search/jql?") {
-		t.Errorf("missing endpoint path: %q", first)
+	first := client.searchParams(`key IN ("PROJ-1")`, "")
+	if first.Has("nextPageToken") {
+		t.Errorf("first page should not carry a page token: %v", first)
 	}
 
-	if strings.Contains(first, "nextPageToken") {
-		t.Errorf("first page should not carry a page token: %q", first)
+	if got := first.Get("fields"); got != "summary,status,created,project" {
+		t.Errorf("fields = %q, want only summary,status,created,project", got)
 	}
 
-	if !strings.Contains(first, "fields=summary%2Cstatus%2Ccreated%2Cproject") {
-		t.Errorf("expected only summary,status,created,project fields: %q", first)
-	}
-
-	next := client.buildSearchURL(`key IN ("PROJ-1")`, "tok")
-	if !strings.Contains(next, "nextPageToken=tok") {
-		t.Errorf("expected page token in URL: %q", next)
+	next := client.searchParams(`key IN ("PROJ-1")`, "tok")
+	if next.Get("nextPageToken") != "tok" {
+		t.Errorf("expected page token in params: %v", next)
 	}
 }
 
@@ -503,7 +500,7 @@ func TestChunk(t *testing.T) {
 
 // --- small test helpers ---
 
-func writeJSON(t *testing.T, w http.ResponseWriter, body searchResponse) {
+func writeJSON(t *testing.T, w http.ResponseWriter, body any) {
 	t.Helper()
 
 	if err := json.NewEncoder(w).Encode(body); err != nil {

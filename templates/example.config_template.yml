@@ -114,6 +114,10 @@ jira:
     - FE: Frontend
     - INFRA: Infrastructure
 
+  # Jira fields a template can show as $ticket.fields.<alias>.
+  # fields:
+  #   - flagged: customfield_10002
+
   filter:
     jql: fixVersion = earliestUnreleasedVersion(PROJ)
 

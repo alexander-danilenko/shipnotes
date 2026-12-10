@@ -6,6 +6,7 @@ import (
 	"net/mail"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -33,6 +34,7 @@ func (c *checker) run() Config {
 	c.patterns(config)
 	c.preprocessors(config)
 	c.markdownTemplate(config.Markdown.Template)
+	c.jiraFieldSources(config.Jira.Fields)
 
 	if c.gate == GateOverrides {
 		c.required(config)
@@ -212,6 +214,22 @@ func (c *checker) jiraOff(config Config) {
 		if preprocessor == PreprocessorJiraLinks {
 			c.add(fmt.Sprintf("preprocessors[%d]", i),
 				"jira_markdown_links needs Jira; set jira.enabled to true or remove it", "jira.enabled")
+		}
+	}
+}
+
+// jiraFieldSources records where each jira.fields entry was set. The entries are
+// not checked here: a problem with one only blanks that field, so the Jira
+// adapter warns about it rather than the config failing.
+func (c *checker) jiraFieldSources(fields []JiraField) {
+	for i := range fields {
+		source, line, ok := c.sourceOf(fmt.Sprintf("jira.fields[%d]", i))
+
+		switch {
+		case ok && line > 0:
+			fields[i].Source = source + ":" + strconv.Itoa(line)
+		case ok:
+			fields[i].Source = source
 		}
 	}
 }

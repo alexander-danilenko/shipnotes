@@ -1,0 +1,412 @@
+{
+  "notes": {
+    "generated_at": "2026-12-08T10:30:00Z",
+    "repository_url": "https://github.com/acme/widgets",
+    "run": {
+      "range_start": {
+        "ref": "v1.0.0",
+        "hash": "9999999aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "source": "newest_tag"
+      },
+      "range_end": {
+        "ref": "HEAD",
+        "hash": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+      },
+      "shipped_ref": {
+        "ref": "origin/main",
+        "source": "default_branch"
+      },
+      "remote": "",
+      "jira_filter_jql": "fixVersion = 1.2.0"
+    },
+    "commits": {
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+        "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "short_hash": "aaaaaaa",
+        "url": "https://github.com/acme/widgets/commit/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "topic": "PROJ-1: add login form",
+        "body": "PROJ-1: add login form",
+        "authors": [
+          "Jane Smith"
+        ],
+        "groups": [
+          "Features"
+        ],
+        "tags": [
+          "ui",
+          "breaking"
+        ],
+        "tickets": [
+          "PROJ-1"
+        ],
+        "pull_requests": [],
+        "routed_by": [
+          {
+            "rule": "routing[0]",
+            "added_groups": [
+              "Features"
+            ],
+            "added_tags": [],
+            "stopped": false
+          },
+          {
+            "rule": "routing[2]",
+            "added_groups": [],
+            "added_tags": [
+              "ui"
+            ],
+            "stopped": false
+          },
+          {
+            "rule": "routing[3]",
+            "added_groups": [],
+            "added_tags": [
+              "breaking"
+            ],
+            "stopped": false
+          }
+        ],
+        "already_shipped": false,
+        "shipped_evidence": []
+      },
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": {
+        "hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "short_hash": "bbbbbbb",
+        "url": "https://github.com/acme/widgets/commit/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "topic": "PROJ-2: fix crash on empty cart",
+        "body": "PROJ-2: fix crash on empty cart",
+        "authors": [
+          "Bob"
+        ],
+        "groups": [
+          "Fixes"
+        ],
+        "tags": [
+          "breaking"
+        ],
+        "tickets": [
+          "PROJ-2"
+        ],
+        "pull_requests": [],
+        "routed_by": [
+          {
+            "rule": "routing[1]",
+            "added_groups": [
+              "Fixes"
+            ],
+            "added_tags": [],
+            "stopped": false
+          },
+          {
+            "rule": "routing[3]",
+            "added_groups": [],
+            "added_tags": [
+              "breaking"
+            ],
+            "stopped": false
+          }
+        ],
+        "already_shipped": false,
+        "shipped_evidence": []
+      },
+      "cccccccccccccccccccccccccccccccccccccccc": {
+        "hash": "cccccccccccccccccccccccccccccccccccccccc",
+        "short_hash": "ccccccc",
+        "url": "https://github.com/acme/widgets/commit/cccccccccccccccccccccccccccccccccccccccc",
+        "topic": "PROJ-1: fix login typo",
+        "body": "PROJ-1: fix login typo",
+        "authors": [
+          "Jane Smith",
+          "Bob"
+        ],
+        "groups": [
+          "Fixes"
+        ],
+        "tags": [
+          "ui"
+        ],
+        "tickets": [
+          "PROJ-1"
+        ],
+        "pull_requests": [],
+        "routed_by": [
+          {
+            "rule": "routing[1]",
+            "added_groups": [
+              "Fixes"
+            ],
+            "added_tags": [],
+            "stopped": false
+          },
+          {
+            "rule": "routing[2]",
+            "added_groups": [],
+            "added_tags": [
+              "ui"
+            ],
+            "stopped": false
+          }
+        ],
+        "already_shipped": false,
+        "shipped_evidence": []
+      },
+      "dddddddddddddddddddddddddddddddddddddddd": {
+        "hash": "dddddddddddddddddddddddddddddddddddddddd",
+        "short_hash": "ddddddd",
+        "url": "https://github.com/acme/widgets/commit/dddddddddddddddddddddddddddddddddddddddd",
+        "topic": "fix flaky upload test",
+        "body": "fix flaky upload test",
+        "authors": [
+          "Bob"
+        ],
+        "groups": [
+          "Fixes"
+        ],
+        "tags": [],
+        "tickets": [],
+        "pull_requests": [],
+        "routed_by": [
+          {
+            "rule": "routing[1]",
+            "added_groups": [
+              "Fixes"
+            ],
+            "added_tags": [],
+            "stopped": false
+          }
+        ],
+        "already_shipped": false,
+        "shipped_evidence": []
+      },
+      "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee": {
+        "hash": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "short_hash": "eeeeeee",
+        "url": "https://github.com/acme/widgets/commit/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "topic": "wip",
+        "body": "wip",
+        "authors": [
+          "Jane Smith"
+        ],
+        "groups": [],
+        "tags": [],
+        "tickets": [],
+        "pull_requests": [],
+        "routed_by": [],
+        "already_shipped": false,
+        "shipped_evidence": []
+      }
+    },
+    "commits_order": [
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "cccccccccccccccccccccccccccccccccccccccc",
+      "dddddddddddddddddddddddddddddddddddddddd",
+      "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+    ],
+    "skipped_commits": {},
+    "skipped_commits_order": [],
+    "groups": {
+      "Features": {
+        "commits": [
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ],
+        "tickets": {
+          "PROJ-1": [
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          ]
+        },
+        "tickets_order": [
+          "PROJ-1"
+        ]
+      },
+      "Fixes": {
+        "commits": [
+          "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "cccccccccccccccccccccccccccccccccccccccc",
+          "dddddddddddddddddddddddddddddddddddddddd"
+        ],
+        "tickets": {
+          "PROJ-1": [
+            "cccccccccccccccccccccccccccccccccccccccc"
+          ],
+          "PROJ-2": [
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          ]
+        },
+        "tickets_order": [
+          "PROJ-1",
+          "PROJ-2"
+        ]
+      }
+    },
+    "groups_order": [
+      "Features",
+      "Fixes"
+    ],
+    "ungrouped": [
+      "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+    ],
+    "rules": {
+      "routing[0]": {
+        "id": "routing[0]",
+        "name": "",
+        "index": 0,
+        "actions": [
+          {
+            "kind": "add_group",
+            "group": "Features",
+            "tag": ""
+          }
+        ],
+        "commits": [
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ],
+        "skipped_commits": []
+      },
+      "routing[1]": {
+        "id": "routing[1]",
+        "name": "",
+        "index": 1,
+        "actions": [
+          {
+            "kind": "add_group",
+            "group": "Fixes",
+            "tag": ""
+          }
+        ],
+        "commits": [
+          "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "cccccccccccccccccccccccccccccccccccccccc",
+          "dddddddddddddddddddddddddddddddddddddddd"
+        ],
+        "skipped_commits": []
+      },
+      "routing[2]": {
+        "id": "routing[2]",
+        "name": "",
+        "index": 2,
+        "actions": [
+          {
+            "kind": "tag",
+            "group": "",
+            "tag": "ui"
+          }
+        ],
+        "commits": [
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "cccccccccccccccccccccccccccccccccccccccc"
+        ],
+        "skipped_commits": []
+      },
+      "routing[3]": {
+        "id": "routing[3]",
+        "name": "",
+        "index": 3,
+        "actions": [
+          {
+            "kind": "tag",
+            "group": "",
+            "tag": "breaking"
+          }
+        ],
+        "commits": [
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        ],
+        "skipped_commits": []
+      }
+    },
+    "rules_order": [
+      "routing[0]",
+      "routing[1]",
+      "routing[2]",
+      "routing[3]"
+    ],
+    "projects": {
+      "PROJ": {
+        "key": "PROJ",
+        "title": "Project",
+        "tickets": [
+          "PROJ-1",
+          "PROJ-2",
+          "PROJ-9"
+        ]
+      }
+    },
+    "projects_order": [
+      "PROJ"
+    ],
+    "tickets": {
+      "PROJ-1": {
+        "key": "PROJ-1",
+        "project": "PROJ",
+        "title": "Login page",
+        "status": "Done",
+        "created_at": "2026-11-01T09:00:00Z",
+        "url": "https://acme.atlassian.net/browse/PROJ-1",
+        "match_filter": true,
+        "missing_in_range": false,
+        "commits": [
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "cccccccccccccccccccccccccccccccccccccccc"
+        ],
+        "tags": [
+          "ui",
+          "breaking"
+        ],
+        "fields": {
+          "flagged": "Impediment",
+          "fix_versions": "1.2.0"
+        }
+      },
+      "PROJ-2": {
+        "key": "PROJ-2",
+        "project": "PROJ",
+        "title": "Checkout crash",
+        "status": "Done",
+        "created_at": "2026-11-02T09:00:00Z",
+        "url": "https://acme.atlassian.net/browse/PROJ-2",
+        "match_filter": true,
+        "missing_in_range": false,
+        "commits": [
+          "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        ],
+        "tags": [
+          "breaking"
+        ],
+        "fields": {
+          "flagged": "",
+          "fix_versions": "1.2.0, 1.2.1"
+        }
+      },
+      "PROJ-9": {
+        "key": "PROJ-9",
+        "project": "PROJ",
+        "title": "Document the API",
+        "status": "In Progress",
+        "created_at": "2026-11-20T08:30:00Z",
+        "url": "https://acme.atlassian.net/browse/PROJ-9",
+        "match_filter": true,
+        "missing_in_range": true,
+        "commits": [],
+        "tags": [],
+        "fields": {
+          "flagged": "",
+          "fix_versions": ""
+        }
+      }
+    },
+    "tickets_order": [
+      "PROJ-1",
+      "PROJ-2",
+      "PROJ-9"
+    ],
+    "ticket_fields_order": [
+      "flagged",
+      "fix_versions"
+    ],
+    "missing_tickets": [
+      "PROJ-9"
+    ]
+  }
+}

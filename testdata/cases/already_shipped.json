@@ -193,7 +193,8 @@
         "commits": [
           "1111111eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
         ],
-        "tags": []
+        "tags": [],
+        "fields": {}
       },
       "FE-4": {
         "key": "FE-4",
@@ -207,13 +208,15 @@
         "commits": [
           "2222222eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
         ],
-        "tags": []
+        "tags": [],
+        "fields": {}
       }
     },
     "tickets_order": [
       "FE-3",
       "FE-4"
     ],
+    "ticket_fields_order": [],
     "missing_tickets": []
   }
 }

@@ -230,7 +230,8 @@
           "1111111bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
           "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
         ],
-        "tags": []
+        "tags": [],
+        "fields": {}
       },
       "FE-9": {
         "key": "FE-9",
@@ -242,7 +243,8 @@
         "match_filter": true,
         "missing_in_range": true,
         "commits": [],
-        "tags": []
+        "tags": [],
+        "fields": {}
       },
       "OPS-2": {
         "key": "OPS-2",
@@ -256,7 +258,8 @@
         "commits": [
           "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
         ],
-        "tags": []
+        "tags": [],
+        "fields": {}
       }
     },
     "tickets_order": [
@@ -264,6 +267,7 @@
       "FE-1",
       "OPS-2"
     ],
+    "ticket_fields_order": [],
     "missing_tickets": [
       "FE-9"
     ]
