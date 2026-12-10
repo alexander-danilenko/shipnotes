@@ -89,7 +89,7 @@ func Run(args []string, version string, stdout, stderr io.Writer) int {
 
 	return generate(ctx, console, service, application.Input{
 		CommitHash: ref,
-		OutputPath: resolveOutputPath(repoDir, options.outputPath()),
+		OutputPath: resolveRepoPath(repoDir, options.outputPath()),
 		JQL:        cfg.Jira.Filter.JQL,
 	})
 }
@@ -126,7 +126,7 @@ func runRender(console *terminal.Console, stdout io.Writer, opts options, repoDi
 		return usageError(console, err)
 	}
 
-	location, err := service.Run(opts.input, resolveOutputPath(repoDir, opts.outputPath()))
+	location, err := service.Run(resolveRepoPath(repoDir, opts.input), resolveRepoPath(repoDir, opts.outputPath()))
 	if err != nil {
 		console.Failure("\n💥 Failed to render release notes\n")
 		console.Plain(err.Error())
@@ -167,16 +167,18 @@ func renderTemplate(console *terminal.Console, opts options, repoDir string) (st
 	return string(text), nil
 }
 
-// resolveOutputPath turns the -o value into the path the writer gets: "-"
-// (standard output) and absolute paths as they are, and a relative path inside
-// the repository directory, so the notes land in the same place whichever
-// folder the command runs from.
-func resolveOutputPath(repoDir, output string) string {
-	if output == stdoutTarget || filepath.IsAbs(output) {
-		return output
+// resolveRepoPath turns a path from the command line (the -o output, or
+// render's input) into the path to use: "-" (standard output for -o, standard
+// input for render) and absolute paths as they are, and a relative path inside
+// the repository directory. So `shipnotes --format=json` followed by
+// `shipnotes render SHIPNOTES.json` finds the same file whichever folder the
+// commands run from.
+func resolveRepoPath(repoDir, path string) string {
+	if path == stdoutTarget || filepath.IsAbs(path) {
+		return path
 	}
 
-	return filepath.Join(repoDir, output)
+	return filepath.Join(repoDir, path)
 }
 
 // usageError reports a bad argument the same way everywhere: the message, then

@@ -322,6 +322,7 @@ shipnotes render SHIPNOTES.json --template qa.tmpl -o QA.md
 shipnotes --format=json -o - | jq '.' | shipnotes render - -o - | gh release create v1.2.0 -F -
 ```
 
+- A relative input path and a relative `-o` are both inside the repository, so `shipnotes render SHIPNOTES.json` finds what `shipnotes --format=json` wrote from any folder. `-` reads stdin.
 - The template is `--template FILE`, else `markdown.template` from the config, else the built-in one. Without a config file, `render` uses the built-in template.
 - `render` loads the config like a normal run, so with `jira.enabled: true` the Jira credentials must still be set, although `render` never calls Jira.
 - The input is checked strictly. A key that the schema does not list is an error, so an added key cannot be silently dropped. A `$schema` from another major version of shipnotes is refused; a document without `$schema` is accepted.

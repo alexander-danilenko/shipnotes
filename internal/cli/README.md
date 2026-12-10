@@ -29,7 +29,7 @@ Tests
   app.module_test.go         Disabled Jira and GitHub links give untyped nils.
   args_test.go               Argument parsing and the -- terminator.
   cli.controller_test.go     End-to-end runs against real git repositories.
-  cli_render.controller_test.go  End-to-end render: saved JSON to stdout, no config, --template, the Jira gate, errors.
+  cli_render.controller_test.go  End-to-end render: stdout, stdin, repo-relative paths, no config, --template, the Jira gate, versions, errors.
   init_test.go               Every config template is valid and works.
   repo_test.go               Repository directory resolution.
   resolver.service_test.go   Resolver decisions and the run record, with fake git lookups.

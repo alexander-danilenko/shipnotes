@@ -7,9 +7,15 @@ import (
 	"testing"
 )
 
-// goldenPath is a file in testdata/golden, seen from this package.
+// goldenPath is the absolute path of a file in testdata/golden. It must be
+// absolute: render reads a relative input path inside --repo-dir.
 func goldenPath(name string) string {
-	return filepath.Join("..", "..", "testdata", "golden", name)
+	path, err := filepath.Abs(filepath.Join("..", "..", "testdata", "golden", name))
+	if err != nil {
+		panic(err)
+	}
+
+	return path
 }
 
 // Gather once with --format=json, then render the saved document: the notes
@@ -111,6 +117,74 @@ func TestRenderKeepsTheJiraCredentialGate(t *testing.T) {
 	code, stdout, stderr := runStreams("render", goldenPath("multi_group.json.golden"), "--repo-dir", dir, "-o", "-")
 	if code != 1 || stdout != "" || !strings.Contains(stderr, "jira.token") {
 		t.Errorf("code %d, stdout %q; want 1 and a jira.token problem on stderr:\n%s", code, stdout, stderr)
+	}
+}
+
+// resolveRepoPath serves both the -o output and render's input.
+func TestResolveRepoPath(t *testing.T) {
+	repoDir := filepath.Join(string(filepath.Separator), "repo")
+	absolute := filepath.Join(string(filepath.Separator), "tmp", "notes.json")
+
+	tests := []struct{ use, path, want string }{
+		{"output relative", "SHIPNOTES.md", filepath.Join(repoDir, "SHIPNOTES.md")},
+		{"output nested relative", filepath.Join("docs", "notes.md"), filepath.Join(repoDir, "docs", "notes.md")},
+		{"output absolute", absolute, absolute},
+		{"output stdout", "-", "-"},
+		{"input relative", "SHIPNOTES.json", filepath.Join(repoDir, "SHIPNOTES.json")},
+		{"input absolute", absolute, absolute},
+		{"input stdin", "-", "-"},
+	}
+
+	for _, tc := range tests {
+		if got := resolveRepoPath(repoDir, tc.path); got != tc.want {
+			t.Errorf("%s: resolveRepoPath(%q) = %q, want %q", tc.use, tc.path, got, tc.want)
+		}
+	}
+}
+
+// From a subfolder, `render SHIPNOTES.json` reads the file the gather wrote at
+// the repository root, as the documented loop promises.
+func TestRenderRelativeInputIsInsideTheRepository(t *testing.T) {
+	repoDir := releaseRepo(t)
+
+	if code, _, stderr := runStreams("--repo-dir", repoDir, "--format=json"); code != 0 {
+		t.Fatalf("gather exit code = %d; stderr:\n%s", code, stderr)
+	}
+
+	t.Chdir(t.TempDir())
+
+	code, stdout, stderr := runStreams("render", "SHIPNOTES.json", "--repo-dir", repoDir, "-o", "-")
+	if code != 0 || !strings.Contains(stdout, "feat: a") {
+		t.Errorf("code %d, stdout %q, stderr:\n%s", code, stdout, stderr)
+	}
+}
+
+// `render -` reads the document from standard input.
+func TestRenderDashReadsStdin(t *testing.T) {
+	isolateEnv(t)
+
+	input, err := os.Open(goldenPath("multi_group.json.golden"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = input.Close() })
+
+	// newRenderModule reads os.Stdin; swap it for the golden file for this test.
+	stdin := os.Stdin
+	os.Stdin = input
+
+	t.Cleanup(func() { os.Stdin = stdin })
+
+	code, stdout, stderr := runStreams("render", "-", "--repo-dir", t.TempDir(), "-o", "-")
+
+	want, err := os.ReadFile(goldenPath("multi_group.golden"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if code != 0 || stdout != string(want) {
+		t.Errorf("code %d, stdout differs from multi_group.golden:\n%s\nstderr:\n%s", code, stdout, stderr)
 	}
 }
 
