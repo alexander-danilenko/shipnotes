@@ -33,8 +33,8 @@ DTOs
   skipped_commit.dto.go                 One commit a routing rule's skip dropped.
   ticket.dto.go                         One Jira ticket in the notes.
 Enums
-  gate_check.enum.go                    What found a gate failure: rule, missing_tickets or ungrouped.
   evidence_location.enum.go             Where the commit a piece of evidence names is: commits, skipped commits or shipped ref.
+  gate_check.enum.go                    What found a gate failure: rule, missing_tickets or ungrouped.
   range_start_source.enum.go            Where the range start came from: argument, last_ref or newest tag.
   shipped_ref_source.enum.go            Where the shipped ref came from: config, default branch or none.
 Helpers

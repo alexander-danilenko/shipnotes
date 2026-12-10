@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alexander-danilenko/shipnotes/internal/domain/notes"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/config"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/terminal"
 )
@@ -375,6 +376,37 @@ func TestRunGithubLinksUnreachableRemote(t *testing.T) {
 
 // printNotices keeps the resolver's order and puts the warning sign on
 // warnings only; the console wording users saw before must not change.
+// A commit's gate failure names its short hash and topic; a missing ticket's
+// names its key and title.
+func TestGateFailureLine(t *testing.T) {
+	model := notes.ReleaseNotes{
+		Commits: map[string]notes.Commit{"abc1234full": {ShortHash: "abc1234", Topic: "fix: login"}},
+		Tickets: map[string]notes.Ticket{"FE-9": {Key: "FE-9", Title: "Document the API"}},
+	}
+
+	tests := map[string]struct {
+		failure notes.GateFailure
+		want    string
+	}{
+		"commit": {
+			failure: notes.GateFailure{Check: notes.GateRule, Reason: "needs a ticket", Commit: "abc1234full"},
+			want:    "   needs a ticket: abc1234 fix: login",
+		},
+		"ticket": {
+			failure: notes.GateFailure{Check: notes.GateMissingTickets, Reason: "missing", Ticket: "FE-9"},
+			want:    "   missing: FE-9 Document the API",
+		},
+	}
+
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			if got := gateFailureLine(model, test.failure); got != test.want {
+				t.Errorf("gateFailureLine = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
 func TestPrintNotices(t *testing.T) {
 	t.Parallel()
 

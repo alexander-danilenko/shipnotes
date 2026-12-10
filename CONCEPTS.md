@@ -6,7 +6,7 @@ Shared domain vocabulary for this project — entities, named processes, and sta
 
 ### Range
 
-The commits between the range start and the current checkout — the unit of work that one set of release notes describes. The range start is the ref the user names, else `git.last_ref`, else the newest release tag `HEAD` contains. Everything reported is derived from the range: nothing outside it appears, and a commit inside it leaves the notes only when a routing rule says `skip`.
+The commits between the range start and the current checkout — the unit of work that one set of release notes describes. The range start is the ref the user names, else `git.last_ref`, else the newest release tag `HEAD` contains. Everything reported is derived from the range: nothing outside it appears, and a commit inside it leaves the notes only when a routing rule says `skip`, and not even then when it has a **gate failure**.
 
 ### Release list
 
@@ -46,7 +46,7 @@ What one matching **routing rule** did to one commit: its **rule id**, the group
 
 ### Skipped commit
 
-A commit a routing rule's `skip` dropped from the notes. It is not hidden: the output keeps it apart from the kept commits, with its raw text, its **routing steps** and its **shipped evidence**, but in no group and with no tickets.
+A commit a routing rule's `skip` dropped from the notes, unless a `fail` action gave it a **gate failure** first: that commit stays in the notes. A skipped commit is not hidden: the output keeps it apart from the kept commits, with its raw text, its **routing steps** and its **shipped evidence**, but in no group and with no tickets.
 
 ### Condition
 
