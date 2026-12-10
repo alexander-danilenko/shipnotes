@@ -217,9 +217,9 @@ The `Status` field moves through these values, in order:
 | Status | Meaning |
 |--------|---------|
 | `Backlog` | An idea: a brief explanation, a few lines of intent, or (preferably) the brief high-level plan from a `/ce-brainstorm` or `/grill-me` session. |
-| `Ready` | Ready to start: usually a full, detailed implementation plan with every tradeoff resolved and every decision made. |
+| `Ready to start` | Ready to start: usually a full, detailed implementation plan with every tradeoff resolved and every decision made. |
 | `In progress` | Implementation has started: `/ce-work`, `/lfg`, or any other work that changes the code. Move the ticket here when it starts. |
-| `In review` | Waiting for a human review. Do not babysit the PR: no `ce-babysit-pr`, no CI or review watch. |
+| `In review` | Waiting for a human review. Do not babysit the PR: no `ce-babysit-pr`, no CI or review watch. A `/afg` run's own wait for `ci.yml` before it merges its PR is not babysitting. |
 | `Done` | The ticket's work landed on `master`: its PR (or PRs) merged there. |
 
 Once a `Done` ticket's work is released (its PR merged into `master`), archive the ticket's item on the project board: `gh project item-archive <number> --owner <owner> --id <item-id>`. Archiving hides the item from the board and keeps the issue.
@@ -235,7 +235,7 @@ Once a `Done` ticket's work is released (its PR merged into `master`), archive t
 
 - **`master` is the only long-lived branch and the default branch.** All work happens on a feature branch cut from `master`.
 - **`master` changes only through a PR.** A ruleset enforces this: no direct pushes, no force-pushes, no deletion.
-- **Every feature branch opens a PR into `master`** (`gh pr create --draft --base master`). A PR merges into `master` with a merge commit, which keeps each of its commits, because every commit subject is release copy; the `main` ruleset on `master` allows only merge commits.
+- **Every feature branch opens a PR into `master`.** A PR a human opens, or `lfg` or `ce-work` outside a `/afg` run, is a draft (`gh pr create --draft --base master`) and the owner merges it. A `/afg` run opens its PR ready for review, only after a `ce-code-review` receipt with no unresolved P0/P1 findings, linked in the PR body. A PR merges into `master` with a merge commit, which keeps each of its commits, because every commit subject is release copy; the `main` ruleset on `master` allows only merge commits.
 - **A `Closes #N` line in the PR closes its ticket** when the PR merges into `master`.
 - **Every push to `master` and every PR runs `.github/workflows/ci.yml`** (`golangci-lint` and `go test ./...` as parallel jobs, the tests' coverage uploaded to Codecov).
-- **Merging a PR publishes nothing**; only a pushed `v*` tag releases (see [Releases](#releases)). A `/afg` run may merge a PR through its own script and within its saved settings; no other agent merges into `master`.
+- **Merging a PR publishes nothing**; only a pushed `v*` tag releases (see [Releases](#releases)). A `/afg` run merges only the PRs it opened, through its own script and within its saved settings, after `ci.yml` passes in that run; red or unfinished CI parks the PR. It resolves a conflict with `master` by merging `master` into the branch (never a rebase, which needs a force-push), re-running its checks and waiting for CI again; it parks the PR when the checks fail or the conflict touches a judged file. No other agent merges into `master`.
