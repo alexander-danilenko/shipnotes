@@ -244,7 +244,7 @@
         "range_start": { "$ref": "#/$defs/range_start" },
         "range_end": { "$ref": "#/$defs/range_end" },
         "shipped_ref": { "$ref": "#/$defs/shipped_ref" },
-        "remote": { "description": "The configured git.remote. \"\" when unset, which means the first remote.", "type": "string", "examples": ["origin"] },
+        "remote": { "description": "The configured git.remote. \"\" when unset, which means the first remote, and when git.remote is not a plain remote name (a URL could carry a password).", "type": "string", "examples": ["origin"] },
         "jira_filter_jql": { "description": "The jira.filter.jql query the run used. \"\" when Jira is off or no query is set.", "type": "string" }
       }
     },
