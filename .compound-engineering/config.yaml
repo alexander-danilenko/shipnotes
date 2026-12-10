@@ -15,23 +15,26 @@ auto_babysit: false
 autonomous_profile: hands-off
 autonomous_motions: [main-red, bugs, backlog, stack]
 autonomous_landing: pull-request
-autonomous_ci: if-running
+# required: afg merges only after a green hosted CI run (ci.yml).
+autonomous_ci: required
 autonomous_merge_method: merge
 autonomous_checks:
   - { run: "go build ./... && go vet ./... && go test ./..." }
   - { run: "golangci-lint run ./..." }
   - { run: "npx --yes markdownlint-cli2" }
+# Gate files afg must not change unreviewed; golden and sync-test diffs are the intended change and review covers them.
 autonomous_judges:
   - .golangci.yml
   - .markdownlint-cli2.yaml
-  - "**/*sync_test.go"
-  - testdata/golden/**
   - .github/**
 autonomous_landing_steps:
-  - Write every commit message as type(scope): description
+  - "Write every commit message as type(scope): description"
   - No AI or tool attribution in commits, PR descriptions or issues
   - "A `Closes #N` line in the PR closes its ticket"
-  - Always create GitHub PRs in Draft state
+  - The PR body links the ce-code-review receipt
+  - afg opens its PR ready for review
 autonomous_trusted_authors:
   - alexander-danilenko
+# afg may run and fix a codecov PR here but never merges it: it merges only PRs it opened (#50).
+autonomous_babysit_authors:
   - codecov[bot]

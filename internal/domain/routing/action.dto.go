@@ -6,4 +6,6 @@ type Action struct {
 	Kind ActionKind
 	// Group is the group name, used only by AddGroup.
 	Group string
+	// Tag is the label name, used only by Tag.
+	Tag string
 }

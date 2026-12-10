@@ -32,6 +32,7 @@
         "groups": [
           "Fixes"
         ],
+        "tags": [],
         "tickets": [],
         "pull_requests": [],
         "routed_by": [
@@ -40,6 +41,7 @@
             "added_groups": [
               "Fixes"
             ],
+            "added_tags": [],
             "stopped": false
           }
         ],
@@ -59,6 +61,7 @@
           "Fixes",
           "Reverted"
         ],
+        "tags": [],
         "tickets": [],
         "pull_requests": [],
         "routed_by": [
@@ -67,6 +70,7 @@
             "added_groups": [
               "Fixes"
             ],
+            "added_tags": [],
             "stopped": false
           },
           {
@@ -74,6 +78,7 @@
             "added_groups": [
               "Reverted"
             ],
+            "added_tags": [],
             "stopped": false
           }
         ],
@@ -117,7 +122,8 @@
         "actions": [
           {
             "kind": "add_group",
-            "group": "Fixes"
+            "group": "Fixes",
+            "tag": ""
           }
         ],
         "commits": [
@@ -133,7 +139,8 @@
         "actions": [
           {
             "kind": "add_group",
-            "group": "Reverted"
+            "group": "Reverted",
+            "tag": ""
           }
         ],
         "commits": [
