@@ -52,6 +52,11 @@ func newAppModule(
 
 	settings.GeneratedAt = time.Now()
 
+	settings.Run = repository.run
+	if cfg.Jira.Enabled {
+		settings.Run.JiraFilterJQL = cfg.Jira.Filter.JQL
+	}
+
 	renderer, err := provideRenderer(cfg, opts.format, version)
 	if err != nil {
 		return nil, "", err

@@ -181,3 +181,31 @@ func TestGitInKeepsStderr(t *testing.T) {
 		t.Errorf("gitIn error = %q, want it to contain git's stderr %q", err, "not a git repository")
 	}
 }
+
+// TestResolveCommit checks that a tag, by name or by the object hash the
+// remote lists, resolves to its commit, and that a bad ref resolves to "".
+func TestResolveCommit(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed; skipping integration test")
+	}
+
+	dir := setUpTaggedRemote(t)
+	commit := gitOutput(t, dir, "rev-parse", "v1.1.0^{commit}")
+	tagObject := gitOutput(t, dir, "rev-parse", "v1.1.0")
+
+	if tagObject == commit {
+		t.Fatal("v1.1.0 should be an annotated tag, whose object is not its commit")
+	}
+
+	for ref, want := range map[string]string{
+		"v1.1.0":       commit,
+		tagObject:      commit,
+		"HEAD":         gitOutput(t, dir, "rev-parse", "HEAD"),
+		"no-such-tag":  "",
+		"--output=foo": "",
+	} {
+		if got := ResolveCommit(t.Context(), dir, ref); got != want {
+			t.Errorf("ResolveCommit(%q) = %q, want %q", ref, got, want)
+		}
+	}
+}

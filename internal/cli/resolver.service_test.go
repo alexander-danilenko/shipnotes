@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/alexander-danilenko/shipnotes/internal/domain/notes"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/config"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/git"
 )
@@ -62,6 +63,88 @@ func (f fakeLookups) resolver(t *testing.T) resolver {
 
 			return f.tag, f.hash, f.tagErr
 		},
+		// Every ref resolves, to a value that names it, so a test can see
+		// which ref was resolved.
+		commitHash: func(_ context.Context, ref string) string {
+			return "commit of " + ref
+		},
+	}
+}
+
+// The run record says which ref started and ended the range, what scanned
+// for released work, and where each choice came from.
+func TestResolveRun(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name          string
+		lookups       fakeLookups
+		gitConfig     config.Git
+		positionalRef string
+		want          notes.Run
+	}{
+		{
+			name:          "the argument and git.shipped_ref",
+			gitConfig:     config.Git{ShippedRef: "origin/release", Remote: "origin"},
+			positionalRef: "v1.0.0",
+			want: notes.Run{
+				RangeStart: notes.RangeStart{Ref: "v1.0.0", Hash: "commit of v1.0.0", Source: notes.RangeStartFromArgument},
+				RangeEnd:   notes.RangeEnd{Ref: "HEAD", Hash: "commit of HEAD"},
+				ShippedRef: notes.ShippedRef{Ref: "origin/release", Source: notes.ShippedRefFromConfig},
+				Remote:     "origin",
+			},
+		},
+		{
+			name:      "git.last_ref and the default branch",
+			lookups:   fakeLookups{defaultBranchRef: new("origin/main")},
+			gitConfig: config.Git{LastRef: "abc1234"},
+			want: notes.Run{
+				RangeStart: notes.RangeStart{Ref: "abc1234", Hash: "commit of abc1234", Source: notes.RangeStartFromLastRef},
+				RangeEnd:   notes.RangeEnd{Ref: "HEAD", Hash: "commit of HEAD"},
+				ShippedRef: notes.ShippedRef{Ref: "origin/main", Source: notes.ShippedRefFromDefaultBranch},
+			},
+		},
+		{
+			// The tag may not exist locally under its name, so its object hash
+			// is what gets peeled to the commit.
+			name:      "the newest tag and no shipped ref",
+			lookups:   fakeLookups{defaultBranchRef: new(""), tag: "v1.2.3", hash: "deadbeef", tagAllowed: true},
+			gitConfig: config.Git{Remote: "origin"},
+			want: notes.Run{
+				RangeStart: notes.RangeStart{Ref: "v1.2.3", Hash: "commit of deadbeef", Source: notes.RangeStartFromNewestTag},
+				RangeEnd:   notes.RangeEnd{Ref: "HEAD", Hash: "commit of HEAD"},
+				ShippedRef: notes.ShippedRef{Source: notes.ShippedRefNone},
+				Remote:     "origin",
+			},
+		},
+		{
+			// Only a remote name reaches the output: a URL typed here could
+			// carry a password.
+			name:          "a remote that is not a name is left out",
+			gitConfig:     config.Git{ShippedRef: "origin/main", Remote: "https://me:secret@example.com/repo.git"},
+			positionalRef: "v1.0.0",
+			want: notes.Run{
+				RangeStart: notes.RangeStart{Ref: "v1.0.0", Hash: "commit of v1.0.0", Source: notes.RangeStartFromArgument},
+				RangeEnd:   notes.RangeEnd{Ref: "HEAD", Hash: "commit of HEAD"},
+				ShippedRef: notes.ShippedRef{Ref: "origin/main", Source: notes.ShippedRefFromConfig},
+			},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := test.lookups.resolver(t).resolve(
+				t.Context(), config.Github{Repo: "acme/widgets"}, test.gitConfig, test.positionalRef, false)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+
+			if got.run != test.want {
+				t.Errorf("run = %+v, want %+v", got.run, test.want)
+			}
+		})
 	}
 }
 
