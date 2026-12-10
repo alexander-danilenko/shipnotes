@@ -99,8 +99,8 @@ Commands:
                         example            every key, documented
   render <file | ->   Render a document that --format=json wrote (or stdin,
                       for "-") to Markdown, with no git and no Jira calls.
-                      A relative input path, like -o, is inside the
-                      repository directory. The template is --template FILE, else markdown.template
+                      Relative input, --template and -o paths are inside
+                      the repository directory. The template is --template FILE, else markdown.template
                       from the config, else the built-in one. It loads the
                       config like a normal run, so with jira.enabled the Jira
                       credentials must still be set. The document is checked

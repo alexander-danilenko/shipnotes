@@ -159,7 +159,7 @@ func renderTemplate(console *terminal.Console, opts options, repoDir string) (st
 		return cfg.Markdown.Template, nil
 	}
 
-	text, err := os.ReadFile(opts.templateFile)
+	text, err := os.ReadFile(resolveRepoPath(repoDir, opts.templateFile))
 	if err != nil {
 		return "", fmt.Errorf("--template: %w", err)
 	}
@@ -168,7 +168,7 @@ func renderTemplate(console *terminal.Console, opts options, repoDir string) (st
 }
 
 // resolveRepoPath turns a path from the command line (the -o output, or
-// render's input) into the path to use: "-" (standard output for -o, standard
+// render's input or --template) into the path to use: "-" (standard output for -o, standard
 // input for render) and absolute paths as they are, and a relative path inside
 // the repository directory. So `shipnotes --format=json` followed by
 // `shipnotes render SHIPNOTES.json` finds the same file whichever folder the

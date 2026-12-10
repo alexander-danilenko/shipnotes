@@ -69,7 +69,7 @@ func TestRenderWithoutConfigUsesTheBuiltInTemplate(t *testing.T) {
 	}
 }
 
-// --template wins over markdown.template, and a relative -o lands in the repository.
+// --template wins over markdown.template, and a relative --template and -o are inside the repository.
 func TestRenderTemplateFlagWins(t *testing.T) {
 	isolateEnv(t)
 
@@ -91,7 +91,10 @@ func TestRenderTemplateFlagWins(t *testing.T) {
 		t.Errorf("config template: code %d, stdout %q, stderr:\n%s", code, stdout, stderr)
 	}
 
-	code, _, stderr := runStreams("render", input, "--repo-dir", dir, "--template", templatePath, "-o", "out.md")
+	// Run from another folder: a relative --template, like -o, is inside the repository.
+	t.Chdir(t.TempDir())
+
+	code, _, stderr := runStreams("render", input, "--repo-dir", dir, "--template", "qa.tmpl", "-o", "out.md")
 	if code != 0 {
 		t.Fatalf("exit code = %d; stderr:\n%s", code, stderr)
 	}
@@ -133,6 +136,8 @@ func TestResolveRepoPath(t *testing.T) {
 		{"input relative", "SHIPNOTES.json", filepath.Join(repoDir, "SHIPNOTES.json")},
 		{"input absolute", absolute, absolute},
 		{"input stdin", "-", "-"},
+		{"template relative", "qa.tmpl", filepath.Join(repoDir, "qa.tmpl")},
+		{"template absolute", absolute, absolute},
 	}
 
 	for _, tc := range tests {
