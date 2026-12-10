@@ -2,12 +2,12 @@
 
 ### Features
 
-- [`aaaaaaa`](https://github.com/acme/widgets/commit/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa) PROJ-1: add login form by `Jane Smith`
+- [`aaaaaaa`](https://github.com/acme/widgets/commit/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa) PROJ-1: add login form by `Jane Smith` <kbd>ui</kbd> <kbd>breaking</kbd>
 
 ### Fixes
 
-- [`bbbbbbb`](https://github.com/acme/widgets/commit/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) PROJ-2: fix crash on empty cart by `Bob`
-- [`ccccccc`](https://github.com/acme/widgets/commit/cccccccccccccccccccccccccccccccccccccccc) PROJ-1: fix login typo by `Jane Smith, Bob`
+- [`bbbbbbb`](https://github.com/acme/widgets/commit/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) PROJ-2: fix crash on empty cart by `Bob` <kbd>breaking</kbd>
+- [`ccccccc`](https://github.com/acme/widgets/commit/cccccccccccccccccccccccccccccccccccccccc) PROJ-1: fix login typo by `Jane Smith, Bob` <kbd>ui</kbd>
 - [`ddddddd`](https://github.com/acme/widgets/commit/dddddddddddddddddddddddddddddddddddddddd) fix flaky upload test by `Bob`
 
 ### Ungrouped

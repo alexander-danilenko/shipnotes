@@ -32,6 +32,10 @@
         "groups": [
           "Features"
         ],
+        "tags": [
+          "ui",
+          "breaking"
+        ],
         "tickets": [
           "PROJ-1"
         ],
@@ -41,6 +45,23 @@
             "rule": "routing[0]",
             "added_groups": [
               "Features"
+            ],
+            "added_tags": [],
+            "stopped": false
+          },
+          {
+            "rule": "routing[2]",
+            "added_groups": [],
+            "added_tags": [
+              "ui"
+            ],
+            "stopped": false
+          },
+          {
+            "rule": "routing[3]",
+            "added_groups": [],
+            "added_tags": [
+              "breaking"
             ],
             "stopped": false
           }
@@ -60,6 +81,9 @@
         "groups": [
           "Fixes"
         ],
+        "tags": [
+          "breaking"
+        ],
         "tickets": [
           "PROJ-2"
         ],
@@ -69,6 +93,15 @@
             "rule": "routing[1]",
             "added_groups": [
               "Fixes"
+            ],
+            "added_tags": [],
+            "stopped": false
+          },
+          {
+            "rule": "routing[3]",
+            "added_groups": [],
+            "added_tags": [
+              "breaking"
             ],
             "stopped": false
           }
@@ -89,6 +122,9 @@
         "groups": [
           "Fixes"
         ],
+        "tags": [
+          "ui"
+        ],
         "tickets": [
           "PROJ-1"
         ],
@@ -98,6 +134,15 @@
             "rule": "routing[1]",
             "added_groups": [
               "Fixes"
+            ],
+            "added_tags": [],
+            "stopped": false
+          },
+          {
+            "rule": "routing[2]",
+            "added_groups": [],
+            "added_tags": [
+              "ui"
             ],
             "stopped": false
           }
@@ -117,6 +162,7 @@
         "groups": [
           "Fixes"
         ],
+        "tags": [],
         "tickets": [],
         "pull_requests": [],
         "routed_by": [
@@ -125,6 +171,7 @@
             "added_groups": [
               "Fixes"
             ],
+            "added_tags": [],
             "stopped": false
           }
         ],
@@ -141,6 +188,7 @@
           "Jane Smith"
         ],
         "groups": [],
+        "tags": [],
         "tickets": [],
         "pull_requests": [],
         "routed_by": [],
@@ -206,7 +254,8 @@
         "actions": [
           {
             "kind": "add_group",
-            "group": "Features"
+            "group": "Features",
+            "tag": ""
           }
         ],
         "commits": [
@@ -221,7 +270,8 @@
         "actions": [
           {
             "kind": "add_group",
-            "group": "Fixes"
+            "group": "Fixes",
+            "tag": ""
           }
         ],
         "commits": [
@@ -230,11 +280,47 @@
           "dddddddddddddddddddddddddddddddddddddddd"
         ],
         "skipped_commits": []
+      },
+      "routing[2]": {
+        "id": "routing[2]",
+        "name": "",
+        "index": 2,
+        "actions": [
+          {
+            "kind": "tag",
+            "group": "",
+            "tag": "ui"
+          }
+        ],
+        "commits": [
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "cccccccccccccccccccccccccccccccccccccccc"
+        ],
+        "skipped_commits": []
+      },
+      "routing[3]": {
+        "id": "routing[3]",
+        "name": "",
+        "index": 3,
+        "actions": [
+          {
+            "kind": "tag",
+            "group": "",
+            "tag": "breaking"
+          }
+        ],
+        "commits": [
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        ],
+        "skipped_commits": []
       }
     },
     "rules_order": [
       "routing[0]",
-      "routing[1]"
+      "routing[1]",
+      "routing[2]",
+      "routing[3]"
     ],
     "projects": {
       "PROJ": {
@@ -264,6 +350,10 @@
           "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "cccccccccccccccccccccccccccccccccccccccc"
         ],
+        "tags": [
+          "ui",
+          "breaking"
+        ],
         "fields": {
           "flagged": "Impediment",
           "fix_versions": "1.2.0"
@@ -281,6 +371,9 @@
         "commits": [
           "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
         ],
+        "tags": [
+          "breaking"
+        ],
         "fields": {
           "flagged": "",
           "fix_versions": "1.2.0, 1.2.1"
@@ -296,6 +389,7 @@
         "match_filter": true,
         "missing_in_range": true,
         "commits": [],
+        "tags": [],
         "fields": {
           "flagged": "",
           "fix_versions": ""

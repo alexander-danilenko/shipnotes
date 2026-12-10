@@ -32,6 +32,7 @@
         "groups": [
           "Features"
         ],
+        "tags": [],
         "tickets": [],
         "pull_requests": [],
         "routed_by": [
@@ -40,6 +41,7 @@
             "added_groups": [
               "Features"
             ],
+            "added_tags": [],
             "stopped": false
           }
         ],
@@ -56,6 +58,7 @@
           "Bob"
         ],
         "groups": [],
+        "tags": [],
         "tickets": [],
         "pull_requests": [],
         "routed_by": [],
@@ -92,7 +95,8 @@
         "actions": [
           {
             "kind": "add_group",
-            "group": "Features"
+            "group": "Features",
+            "tag": ""
           }
         ],
         "commits": [

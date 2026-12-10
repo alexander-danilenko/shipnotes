@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -10,8 +11,12 @@ import (
 	"github.com/alexander-danilenko/shipnotes/templates"
 )
 
-// stdoutTarget is the -o value that writes the notes to standard output.
+// stdoutTarget is the -o value that writes the notes to standard output. As
+// render's input, the same "-" reads standard input.
 const stdoutTarget = "-"
+
+// renderCommand is the first argument that selects `shipnotes render`.
+const renderCommand = "render"
 
 // The output formats --format accepts.
 const (
@@ -25,13 +30,22 @@ type options struct {
 	init bool
 	// template is the config template init writes, such as "conventional".
 	template string
+	// render is set when the first argument is `render`: render a saved JSON
+	// document instead of reading git.
+	render bool
+	// input is the JSON document render reads, or "-" for standard input.
+	input string
+	// templateFile is render's --template: a Markdown template file that wins
+	// over markdown.template from the config.
+	templateFile string
 	// ref is the positional range start, or "" to take it from the config
 	// (git.last_ref) or the newest release tag.
 	ref string
 	// output is the -o/--output path, "-" for standard output, or "" for
 	// SHIPNOTES.md / SHIPNOTES.json.
 	output string
-	// format is "markdown" or "json".
+	// format is "markdown" or "json". It is "" until parseArgs fills in the
+	// default, so an explicit --format can be told apart (render rejects it).
 	format  string
 	repoDir string
 	// overrides are the `--<dotted.path>=value` config flags, in command-line
@@ -48,7 +62,8 @@ type options struct {
 func registerFlags(fs *flag.FlagSet, opts *options) {
 	fs.StringVar(&opts.output, "o", "", "Output file path")
 	fs.StringVar(&opts.output, "output", "", "Output file path")
-	fs.StringVar(&opts.format, "format", formatMarkdown, "Output format: markdown or json")
+	fs.StringVar(&opts.format, "format", "", "Output format: markdown or json")
+	fs.StringVar(&opts.templateFile, "template", "", "Markdown template file (render only)")
 	fs.StringVar(&opts.repoDir, "repo-dir", "", "Git repository directory (defaults to current directory)")
 	fs.BoolVar(&opts.showVersion, "v", false, "Show the version and exit")
 	fs.BoolVar(&opts.showVersion, "version", false, "Show the version and exit")
@@ -71,6 +86,8 @@ Jira, and writes the notes as Markdown or JSON.
 Usage:
   shipnotes [<ref>] [options] [--<config.key>=<value> ...]
   shipnotes init <template> [--repo-dir DIR]
+  shipnotes render <notes.json | -> [--template FILE] [-o FILE | -o -]
+                   [--repo-dir DIR] [--<config.key>=<value> ...]
 
 Commands:
   init <template>     Write a config template as .shipnotes.yml in the
@@ -80,6 +97,17 @@ Commands:
                         jira_simple        a Jira key starts each subject
                         jira_conventional  Conventional Commits with Jira keys
                         example            every key, documented
+  render <file | ->   Render a document that --format=json wrote (or stdin,
+                      for "-") to Markdown, with no git and no Jira calls.
+                      Relative input, --template and -o paths are inside
+                      the repository directory. The template is --template FILE, else markdown.template
+                      from the config, else the built-in one. It loads the
+                      config like a normal run, so with jira.enabled the Jira
+                      credentials must still be set. The document is checked
+                      strictly: an unknown key is an error, and a $schema
+                      pinned to another major version is refused. It takes no
+                      <ref> and no --format. To read from a branch named
+                      "render" instead, write: shipnotes -- render
 
 Argument:
   <ref>               Where the range starts (exclusive): a commit hash, HEAD~N,
@@ -139,16 +167,28 @@ Examples:
 
   # Copy the notes to the clipboard without writing a file:
   shipnotes -o - | pbcopy
+
+  # Gather once, then try a template without git or Jira:
+  shipnotes --format=json
+  shipnotes render SHIPNOTES.json --template qa.tmpl -o -
+
+  # Edit the facts between gather and render, then publish:
+  shipnotes --format=json -o - | jq '...' | shipnotes render - -o - |
+    gh release create v1.2.0 -F -
 `
 
-// parseArgs reads the arguments: an optional leading `init`, the config-key
-// overrides, the fixed flags, and the optional positional range start. Flags
-// may appear before or after the positional argument.
+// parseArgs reads the arguments: an optional leading `init` or `render`, the
+// config-key overrides, the fixed flags, and the positionals, then checks them
+// for the command they belong to. Flags may appear before or after a
+// positional argument.
 func parseArgs(args []string) (options, error) {
 	var opts options
 
 	if len(args) > 0 && args[0] == "init" {
 		opts.init = true
+		args = args[1:]
+	} else if len(args) > 0 && args[0] == renderCommand {
+		opts.render = true
 		args = args[1:]
 	}
 
@@ -178,23 +218,43 @@ func parseArgs(args []string) (options, error) {
 	positionals = append(positionals, afterTerminator...)
 
 	// --version needs nothing else, so it is accepted with any other arguments.
-	if opts.showVersion {
+	switch {
+	case opts.showVersion:
 		return opts, nil
+	case opts.render:
+		return renderOptions(opts, positionals)
+	case opts.init:
+		return initOptions(opts, positionals)
+	default:
+		return runOptions(opts, positionals)
+	}
+}
+
+// initOptions checks the arguments of `shipnotes init`: one template name.
+func initOptions(opts options, positionals []string) (options, error) {
+	if len(positionals) != 1 || len(opts.overrides) > 0 || opts.format != "" || opts.templateFile != "" {
+		return options{}, fmt.Errorf("init takes one template name (%s) and no option but --repo-dir",
+			strings.Join(templates.Names(), ", "))
+	}
+
+	opts.template = positionals[0]
+
+	return opts, nil
+}
+
+// runOptions checks the arguments of a normal run: a known --format (markdown
+// by default), no --template, and at most one positional range start.
+func runOptions(opts options, positionals []string) (options, error) {
+	if opts.templateFile != "" {
+		return options{}, errors.New("--template works only with render; a run takes markdown.template from the config")
+	}
+
+	if opts.format == "" {
+		opts.format = formatMarkdown
 	}
 
 	if opts.format != formatMarkdown && opts.format != formatJSON {
 		return options{}, fmt.Errorf("invalid --format %q: expected %q or %q", opts.format, formatJSON, formatMarkdown)
-	}
-
-	if opts.init {
-		if len(positionals) != 1 || len(opts.overrides) > 0 {
-			return options{}, fmt.Errorf("init takes one template name (%s) and no option but --repo-dir",
-				strings.Join(templates.Names(), ", "))
-		}
-
-		opts.template = positionals[0]
-
-		return opts, nil
 	}
 
 	switch len(positionals) {
@@ -207,6 +267,23 @@ func parseArgs(args []string) (options, error) {
 	default:
 		return options{}, fmt.Errorf("unexpected extra arguments: %v", positionals[1:])
 	}
+}
+
+// renderOptions checks the arguments of `shipnotes render`: exactly one input
+// (a file or "-"), and no --format, since render writes Markdown only.
+func renderOptions(opts options, positionals []string) (options, error) {
+	if opts.format != "" {
+		return options{}, errors.New("render writes Markdown only and takes no --format")
+	}
+
+	if len(positionals) != 1 {
+		return options{}, errors.New("render takes one input: a JSON file that --format=json wrote, or - for stdin")
+	}
+
+	opts.format = formatMarkdown
+	opts.input = positionals[0]
+
+	return opts, nil
 }
 
 // parseFlags parses the fixed flags into opts and returns the positional

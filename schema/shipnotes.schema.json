@@ -266,6 +266,19 @@
               "minLength": 1
             }
           }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["tag"],
+          "properties": {
+            "tag": {
+              "description": "Adds this tag to the commit. The notes show it beside the commit, such as <kbd>breaking</kbd>. Lowercase letters, digits, _ and -.",
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]*$",
+              "examples": ["breaking", "security", "ui"]
+            }
+          }
         }
       ]
     }

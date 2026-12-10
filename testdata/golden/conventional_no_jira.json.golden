@@ -33,6 +33,7 @@
       "groups": [
         "Features"
       ],
+      "tags": [],
       "tickets": [],
       "pull_requests": [
         {
@@ -46,6 +47,7 @@
           "added_groups": [
             "Features"
           ],
+          "added_tags": [],
           "stopped": false
         }
       ],
@@ -64,6 +66,7 @@
       "groups": [
         "Fixes"
       ],
+      "tags": [],
       "tickets": [],
       "pull_requests": [],
       "routed_by": [
@@ -72,6 +75,7 @@
           "added_groups": [
             "Fixes"
           ],
+          "added_tags": [],
           "stopped": false
         }
       ],
@@ -88,6 +92,7 @@
       "groups": [
         "Features"
       ],
+      "tags": [],
       "tickets": [],
       "pull_requests": [],
       "routed_by": [
@@ -96,6 +101,7 @@
           "added_groups": [
             "Features"
           ],
+          "added_tags": [],
           "stopped": false
         }
       ],
@@ -140,7 +146,8 @@
       "actions": [
         {
           "kind": "add_group",
-          "group": "Features"
+          "group": "Features",
+          "tag": ""
         }
       ],
       "commits": [
@@ -156,7 +163,8 @@
       "actions": [
         {
           "kind": "add_group",
-          "group": "Fixes"
+          "group": "Fixes",
+          "tag": ""
         }
       ],
       "commits": [

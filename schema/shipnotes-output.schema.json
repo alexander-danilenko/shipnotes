@@ -1,13 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "shipnotes JSON output",
-  "description": "The release notes shipnotes writes with --format=json. It is also exactly the data a Markdown template (markdown.template) reads. Each kind of item is a map keyed by hash, name or key, with a matching *_order list; items refer to each other by key. Every list and map is present, so an empty one is [] or {}, never null.",
+  "description": "The release notes shipnotes writes with --format=json. It is also exactly the data a Markdown template (markdown.template) reads, and the input of `shipnotes render`, which rejects a key this schema does not list. Each kind of item is a map keyed by hash, name or key, with a matching *_order list; items refer to each other by key. Every list and map is present, so an empty one is [] or {}, never null.",
   "type": "object",
   "additionalProperties": false,
   "required": ["$schema", "generated_at", "repository_url", "run", "commits", "commits_order", "skipped_commits", "skipped_commits_order", "groups", "groups_order", "ungrouped", "rules", "rules_order", "projects", "projects_order", "tickets", "tickets_order", "ticket_fields_order", "missing_tickets"],
   "properties": {
     "$schema": {
-      "description": "The URL of this schema, pinned to the shipnotes version that wrote the file.",
+      "description": "The URL of this schema, pinned to the shipnotes version that wrote the file. Optional for `shipnotes render`; when present, its major version must match the reading shipnotes.",
       "type": "string"
     },
     "generated_at": {
@@ -104,7 +104,7 @@
     "commit": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["hash", "short_hash", "url", "topic", "body", "authors", "groups", "tickets", "pull_requests", "routed_by", "already_shipped", "shipped_evidence"],
+      "required": ["hash", "short_hash", "url", "topic", "body", "authors", "groups", "tags", "tickets", "pull_requests", "routed_by", "already_shipped", "shipped_evidence"],
       "properties": {
         "hash": { "description": "Full 40-character hash.", "type": "string" },
         "short_hash": { "description": "7-character hash.", "type": "string" },
@@ -120,6 +120,12 @@
           "description": "Groups the commit joined, in the order the routing rules added them. [] when no rule grouped it.",
           "type": "array",
           "items": { "type": "string" }
+        },
+        "tags": {
+          "description": "Tags the routing rules' tag actions added, in rule order, each once. [] when no rule tagged it.",
+          "type": "array",
+          "items": { "type": "string" },
+          "examples": [["breaking", "ui"]]
         },
         "tickets": {
           "description": "Keys of every ticket the commit carries, inside the Jira filter or not (see each ticket's match_filter).",
@@ -175,11 +181,16 @@
     "routing_step": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["rule", "added_groups", "stopped"],
+      "required": ["rule", "added_groups", "added_tags", "stopped"],
       "properties": {
         "rule": { "description": "The matching rule's id, a key of rules.", "type": "string", "examples": ["routing[3]", "skip_merges"] },
         "added_groups": {
           "description": "The groups this rule newly added, in order. [] when it added none, such as a group an earlier rule already added.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "added_tags": {
+          "description": "The tags this rule newly added, in order. [] when it added none, such as a tag an earlier rule already added.",
           "type": "array",
           "items": { "type": "string" }
         },
@@ -235,10 +246,11 @@
     "rule_action": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["kind", "group"],
+      "required": ["kind", "group", "tag"],
       "properties": {
-        "kind": { "description": "What the action does.", "type": "string", "enum": ["add_group", "skip", "break"] },
-        "group": { "description": "The group add_group adds the commit to; \"\" for skip and break.", "type": "string" }
+        "kind": { "description": "What the action does.", "type": "string", "enum": ["add_group", "skip", "break", "tag"] },
+        "group": { "description": "The group add_group adds the commit to; \"\" for the other kinds.", "type": "string" },
+        "tag": { "description": "The tag a tag action adds to the commit; \"\" for the other kinds.", "type": "string" }
       }
     },
     "run": {
@@ -340,7 +352,7 @@
     "ticket": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["key", "project", "title", "status", "created_at", "url", "match_filter", "missing_in_range", "commits", "fields"],
+      "required": ["key", "project", "title", "status", "created_at", "url", "match_filter", "missing_in_range", "commits", "tags", "fields"],
       "properties": {
         "key": { "description": "Ticket key, such as PROJ-123.", "type": "string", "examples": ["PROJ-123"] },
         "project": { "description": "Project key.", "type": "string" },
@@ -352,6 +364,11 @@
         "missing_in_range": { "description": "true for a ticket jira.filter.jql returned that no commit in the range carries (its key is in missing_tickets and it has no commits); false otherwise.", "type": "boolean" },
         "commits": {
           "description": "Hashes of the ticket's commits, oldest first. [] for a missing ticket.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "tags": {
+          "description": "The tags of the ticket's commits, each once, in the order its commits (oldest first) first carry them. [] when none of its commits is tagged.",
           "type": "array",
           "items": { "type": "string" }
         },

@@ -465,6 +465,7 @@ routing:
   - subject: /(/
     actions: []
   - actions: [{add_group: ""}]
+  - actions: [{tag: ok}, {tag: "<b>"}, {tag: ""}, {tag: UI}, {tag: -x}]
 `}))
 
 	problems := gateError(t, err, GatePrimary).Problems
@@ -474,7 +475,8 @@ routing:
 		paths = append(paths, problem.Path)
 	}
 
-	want := "routing[0].subject,routing[0].actions,routing[1].actions[0]"
+	want := "routing[0].subject,routing[0].actions,routing[1].actions[0],routing[2].actions[1],routing[2].actions[2]," +
+		"routing[2].actions[3],routing[2].actions[4]"
 	if got := strings.Join(paths, ","); got != want {
 		t.Errorf("paths = %s, want %s", got, want)
 	}

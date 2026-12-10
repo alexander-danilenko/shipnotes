@@ -11,10 +11,12 @@ const (
 	// Break stops later rules for this commit; the current rule's remaining
 	// actions still run.
 	Break
+	// Tag adds the label named in Action.Tag to the commit.
+	Tag
 )
 
 // String returns the action's config spelling, which is also how the JSON
-// output names it: "add_group", "skip" or "break".
+// output names it: "add_group", "skip", "break" or "tag".
 func (k ActionKind) String() string {
 	switch k {
 	case AddGroup:
@@ -23,6 +25,8 @@ func (k ActionKind) String() string {
 		return "skip"
 	case Break:
 		return "break"
+	case Tag:
+		return "tag"
 	}
 
 	return ""
