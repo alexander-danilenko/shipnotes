@@ -325,14 +325,16 @@ func markDuplicates(commits []commit.Commit, patchGroups map[string][]string) {
 			continue
 		}
 
-		// The group's members, in range order, so the evidence order is stable.
+		// The group's members, sorted into range order so the evidence order is stable.
 		var members []int
 
-		for i := range commits {
-			if slices.Contains(hashes, commits[i].CanonicalHash) {
+		for _, hash := range hashes {
+			if i, ok := inRange[hash]; ok {
 				members = append(members, i)
 			}
 		}
+
+		slices.Sort(members)
 
 		for _, i := range members {
 			for _, j := range members {

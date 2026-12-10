@@ -16,7 +16,9 @@ func newModel(settings Settings) ReleaseNotes {
 		generatedAt = settings.GeneratedAt.Format(time.RFC3339)
 	}
 
-	model := ReleaseNotes{
+	rules, rulesOrder := indexRules(settings.Rules)
+
+	return ReleaseNotes{
 		GeneratedAt:         generatedAt,
 		RepositoryURL:       settings.Coordinates.GithubBaseURL,
 		Run:                 settings.Run,
@@ -27,29 +29,36 @@ func newModel(settings Settings) ReleaseNotes {
 		Groups:              map[string]Group{},
 		GroupsOrder:         []string{},
 		Ungrouped:           []string{},
-		Rules:               map[string]Rule{},
-		RulesOrder:          []string{},
+		Rules:               rules,
+		RulesOrder:          rulesOrder,
 		Projects:            map[string]Project{},
 		ProjectsOrder:       []string{},
 		Tickets:             map[string]Ticket{},
 		TicketsOrder:        []string{},
 		MissingTickets:      []string{},
 	}
+}
 
-	for index, configured := range settings.Rules {
-		actions := make([]RuleAction, 0, len(configured.Actions))
-		for _, action := range configured.Actions {
+// indexRules lists every configured routing rule by id, in config order, each
+// with no matched commits yet; recordSteps fills those in.
+func indexRules(configured []routing.Rule) (map[string]Rule, []string) {
+	rules := make(map[string]Rule, len(configured))
+	order := make([]string, 0, len(configured))
+
+	for index, rule := range configured {
+		actions := make([]RuleAction, 0, len(rule.Actions))
+		for _, action := range rule.Actions {
 			actions = append(actions, RuleAction{Kind: action.Kind.String(), Group: action.Group})
 		}
 
-		model.Rules[configured.ID] = Rule{
-			ID: configured.ID, Name: configured.Name, Index: index, Actions: actions,
+		rules[rule.ID] = Rule{
+			ID: rule.ID, Name: rule.Name, Index: index, Actions: actions,
 			Commits: []string{}, SkippedCommits: []string{},
 		}
-		model.RulesOrder = append(model.RulesOrder, configured.ID)
+		order = append(order, rule.ID)
 	}
 
-	return model
+	return rules, order
 }
 
 // addCommit records one kept commit in the commits, groups, rules and tickets.
