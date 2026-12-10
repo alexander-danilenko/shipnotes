@@ -32,6 +32,18 @@ A named section of the notes. The config's `groups` list fixes their order; a co
 
 One ordered rule in `routing`: conditions on a commit that must all hold, and actions to apply when they do — add the commit to a group, `skip` it, or `break` so later rules do not run. Routing rules replaced v1's fixed gates, and the commit parsers of early v2.
 
+### Rule id
+
+The key a **routing rule** goes by in the output: its optional `name` when set, otherwise its place in the list, `routing[<0-based index>]` — the same path config problems print. A named rule keeps its id when rules are inserted above it; an unnamed one does not.
+
+### Routing step
+
+What one matching **routing rule** did to one commit: its **rule id**, the groups it newly added (none when an earlier rule already added them), and whether its `break` or `skip` stopped evaluation. A commit's steps, in rule order, are its `routed_by`; a commit no rule matched has none.
+
+### Skipped commit
+
+A commit a routing rule's `skip` dropped from the notes. It is not hidden: the output keeps it apart from the kept commits, with its raw text, its **routing steps** and its **shipped evidence**, but in no group and with no tickets.
+
 ### Condition
 
 One test a routing rule applies to a commit: on the commit itself (`subject`, `body`, `already_shipped`) or on its tickets (`ticket_status_label`, `ticket_title`, `ticket_project_code`, `ticket_project_name`, `ticket_filter_match`). A ticket condition holds when any of the commit's tickets matches. Conditions combine with `and`, `or` and `not`; there are no negated `*_not` keys. Each condition is one file in `internal/domain/routing/conditions` and one entry in its registry. Not to be confused with `jira.filter`, the JQL query that names the release's tickets.
@@ -50,15 +62,23 @@ One of the three passes that check the config: the main file alone, then main + 
 
 ### Already shipped
 
-A commit that re-lands a change which has already gone out. It is a per-commit flag that the `already_shipped` condition reads; what the notes do with it is up to the config.
+A commit that re-lands a change which has already gone out. It is a per-commit flag, derived from the commit's **shipped evidence**, that the `already_shipped` condition reads; what the notes do with it is up to the config.
 
 A change can have gone out in two shapes. It was cherry-picked away to a release branch and shipped from there, leaving the record on the copy rather than on the commit in the range; or it was applied to the release branch directly and the development branch merged in afterwards, putting both copies of one change inside a single range under different hashes. In the second shape every copy counts as already shipped — flagging one side alone would leave that change reading as new work.
+
+### Shipped evidence
+
+One reason a commit counts as **already shipped**: the method git showed it by — a trailer on the **shipped ref** naming the commit, a `cherry-pick -x` trailer linking it to another commit in the range, or another commit in the range with the identical patch — plus the other commit and where it sits (kept, skipped, or on the shipped ref). A commit with no evidence is not already shipped; the flag and its evidence cannot disagree.
 
 ### Shipped ref
 
 The branch or tag holding work that has already been released, named by the user or inferred from the repository's default branch.
 
-It says *where* to look for evidence of an earlier release, never *what* counts as shipped — git's own records answer that. Detection fails open: a ref that does not resolve, cannot be read, or holds no evidence produces no findings rather than an error. A wrong ref and no ref therefore yield identical output, which is why the ref that was resolved is reported at the start of every run.
+It says *where* to look for evidence of an earlier release, never *what* counts as shipped — git's own records answer that. Detection fails open: a ref that does not resolve, cannot be read, or holds no evidence produces no findings rather than an error. A wrong ref and no ref therefore yield identical findings, which is why the ref that was resolved, and where it came from, is reported at the start of every run and recorded in the **run record**.
+
+### Run record
+
+How one run chose its inputs, written into the output: the range start (the ref, its commit, and whether it came from the argument, `git.last_ref` or the newest release tag), the range end (`HEAD`), the **shipped ref** and its source (the config, the default branch, or none), the remote, and the Jira filter query. It lets a reader tell a range that held nothing from a run pointed at the wrong place.
 
 ## Flagged ambiguities
 
