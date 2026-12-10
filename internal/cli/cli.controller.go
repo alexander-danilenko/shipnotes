@@ -160,6 +160,12 @@ func renderTemplate(console *terminal.Console, opts options, repoDir string) (st
 		return "", fmt.Errorf("--template: %w", err)
 	}
 
+	// An empty template would write empty notes; the config gates reject an
+	// empty markdown.template for the same reason.
+	if len(text) == 0 {
+		return "", fmt.Errorf("--template %s: the file is empty", opts.templateFile)
+	}
+
 	return string(text), nil
 }
 

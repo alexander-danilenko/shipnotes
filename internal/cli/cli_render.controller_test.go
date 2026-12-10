@@ -70,6 +70,23 @@ func TestRenderWithoutConfigUsesTheBuiltInTemplate(t *testing.T) {
 }
 
 // --template wins over markdown.template, and a relative --template and -o are inside the repository.
+// An empty --template file is an error, like an empty markdown.template, and
+// writes nothing.
+func TestRenderRejectsAnEmptyTemplateFile(t *testing.T) {
+	isolateEnv(t)
+
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "empty.tmpl"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	code, stdout, stderr := runStreams("render", goldenPath("multi_group.json.golden"), "--repo-dir", dir,
+		"--template", "empty.tmpl", "-o", "-")
+	if code == 0 || stdout != "" || !strings.Contains(stderr, "--template empty.tmpl: the file is empty") {
+		t.Errorf("code %d, stdout %q, stderr:\n%s\nwant a failure naming the empty --template", code, stdout, stderr)
+	}
+}
+
 func TestRenderTemplateFlagWins(t *testing.T) {
 	isolateEnv(t)
 
