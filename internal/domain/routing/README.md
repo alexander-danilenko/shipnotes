@@ -1,6 +1,6 @@
 # `routing` — the routing rules engine
 
-The engine that decides which groups a commit goes into. A Rule is one Condition plus actions; Classify runs the configured rules over a commit in order. All, Any and Not combine conditions; every leaf condition lives in `conditions/`.
+The engine that decides which groups a commit goes into and which tags it carries. A Rule is one Condition plus actions; Classify runs the configured rules over a commit in order. All, Any and Not combine conditions; every leaf condition lives in `conditions/`.
 
 ## File map
 
@@ -24,13 +24,13 @@ DTOs
   step.dto.go                    What one matching rule did to one commit.
   ticket.dto.go                  What a condition can see of one ticket.
 Enums
-  action_kind.enum.go            AddGroup, Skip or Break, and each one's config spelling.
+  action_kind.enum.go            AddGroup, Skip, Break or Tag, and each one's config spelling.
 Helpers
   regex.go                       ParseRegex: the config's /pattern/flags notation -> Go regexp.
 Folders
   conditions/                    Every leaf condition, one file each, and their registry.
 Tests
-  classify.service_test.go       Rule order, groups, skip and break.
+  classify.service_test.go       Rule order, groups, tags, skip and break.
   combinators.condition_test.go  All, Any and Not.
   regex_test.go                  Regex notation and its rejections.
 ```

@@ -32,6 +32,7 @@
         "groups": [
           "Features"
         ],
+        "tags": [],
         "tickets": [
           "FE-5"
         ],
@@ -47,6 +48,7 @@
             "added_groups": [
               "Features"
             ],
+            "added_tags": [],
             "stopped": false
           }
         ],
@@ -86,7 +88,8 @@
         "actions": [
           {
             "kind": "add_group",
-            "group": "Features"
+            "group": "Features",
+            "tag": ""
           }
         ],
         "commits": [
@@ -122,7 +125,8 @@
         "missing_in_range": false,
         "commits": [
           "1111111fffffffffffffffffffffffffffffffff"
-        ]
+        ],
+        "tags": []
       }
     },
     "tickets_order": [

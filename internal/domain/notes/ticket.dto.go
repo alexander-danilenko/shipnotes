@@ -18,4 +18,7 @@ type Ticket struct {
 	MissingInRange bool `json:"missing_in_range"`
 	// Commits are the hashes of the ticket's commits, oldest first.
 	Commits []string `json:"commits"`
+	// Tags are the tags of the ticket's commits, without duplicates, in the
+	// order its commits (oldest first) first carry them.
+	Tags []string `json:"tags"`
 }

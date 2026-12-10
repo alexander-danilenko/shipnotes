@@ -94,6 +94,7 @@ func (t resolvedTicket) modelTicket(jiraBaseURL string) Ticket {
 		URL:         ticketURL(jiraBaseURL, t.key),
 		MatchFilter: t.inFilter,
 		Commits:     []string{},
+		Tags:        []string{},
 	}
 }
 
