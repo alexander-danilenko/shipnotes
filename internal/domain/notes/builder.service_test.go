@@ -202,7 +202,24 @@ func TestTicketsOrderByCreationThenKey(t *testing.T) {
 	assertEqual(t, "tickets_order", model.TicketsOrder, []string{"FE-9", "FE-10", "FE-50", "FE-3", "FE-77"})
 	assertEqual(t, "tickets.FE-3.created_at", model.Tickets["FE-3"].CreatedAt, "2026-01-05T09:00:00Z")
 	assertEqual(t, "tickets.FE-77", model.Tickets["FE-77"],
-		notes.Ticket{Key: "FE-77", Project: "FE", MatchFilter: true, Commits: []string{"d4"}, Tags: []string{}})
+		notes.Ticket{Key: "FE-77", Project: "FE", MatchFilter: true, Commits: []string{"d4"}, Tags: []string{}, Fields: map[string]string{}})
+}
+
+// Every configured field alias is on every ticket, "" when Jira did not send
+// it or did not return the ticket, and ticket_fields_order keeps config order.
+func TestTicketFieldsOnEveryTicket(t *testing.T) {
+	flagged := mkIssue("FE-1", "Done", day(1))
+	flagged.Fields = map[string]string{"flagged": "Impediment", "fix_versions": "1.2.0"}
+	provider := &fakeProvider{issues: []issue.Issue{flagged}}
+	settings := notes.Settings{TicketSubject: jiraKeys, TicketFields: []string{"flagged", "fix_versions"}}
+
+	model := build(t, provider, settings, []commit.Commit{mkCommit("a1", "FE-1: x"), mkCommit("b2", "FE-404: y")}, nil)
+
+	assertEqual(t, "ticket_fields_order", model.TicketFieldsOrder, []string{"flagged", "fix_versions"})
+	assertEqual(t, "tickets.FE-1.fields", model.Tickets["FE-1"].Fields,
+		map[string]string{"flagged": "Impediment", "fix_versions": "1.2.0"})
+	assertEqual(t, "tickets.FE-404.fields", model.Tickets["FE-404"].Fields,
+		map[string]string{"flagged": "", "fix_versions": ""})
 }
 
 // outsideRule adds a commit carrying a ticket outside the filter to group.
@@ -270,7 +287,7 @@ func TestMissingTickets(t *testing.T) {
 		assertEqual(t, "missing_tickets", model.MissingTickets, []string{"FE-9"})
 		assertEqual(t, "tickets.FE-9", model.Tickets["FE-9"], notes.Ticket{
 			Key: "FE-9", Project: "FE", Title: "FE-9 title", Status: "To Do", CreatedAt: "2026-01-09T09:00:00Z",
-			MatchFilter: true, MissingInRange: true, Commits: []string{}, Tags: []string{},
+			MatchFilter: true, MissingInRange: true, Commits: []string{}, Tags: []string{}, Fields: map[string]string{},
 		})
 		assertEqual(t, "tickets.FE-1.missing_in_range", model.Tickets["FE-1"].MissingInRange, false)
 		assertEqual(t, "tickets_order", model.TicketsOrder, []string{"FE-1", "FE-9"})

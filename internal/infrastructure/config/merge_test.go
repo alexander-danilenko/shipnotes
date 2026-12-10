@@ -20,7 +20,7 @@ func TestLoadFiles_LocalScalarOverridesKeyByKey(t *testing.T) {
 
 	want := Jira{
 		BaseURL:            "https://acme.atlassian.net",
-		CommitSubjectRegex: DefaultCommitSubjectRegex,
+		CommitSubjectRegex: defaultSubjectRegex,
 		Filter:             Filter{JQL: "project = B"},
 	}
 	if !reflect.DeepEqual(files.Config.Jira, want) {
@@ -52,6 +52,27 @@ func TestLoadFiles_LocalArrayReplacesWhole(t *testing.T) {
 
 	if files.Config.Git.Remote != "origin" {
 		t.Errorf("git.remote = %q, want origin from the main file", files.Config.Git.Remote)
+	}
+}
+
+// A section key whose children are all commented out reads as null; it sets no
+// keys, so the default config's values under it survive.
+func TestLoadFiles_EmptySectionKeepsTheDefaults(t *testing.T) {
+	dir := writeFiles(t, map[string]string{
+		".shipnotes.yml": "markdown:\n  # template: |\njira:\n  # enabled: true\n",
+	})
+
+	files, err := LoadFiles(dir)
+	if err != nil {
+		t.Fatalf("LoadFiles: %v", err)
+	}
+
+	if files.Config.Markdown.Template == "" {
+		t.Error("markdown.template is empty, want the built-in template")
+	}
+
+	if got := files.Config.Jira.CommitSubjectRegex; got != defaultSubjectRegex {
+		t.Errorf("commit_subject_regex = %q, want the default", got)
 	}
 }
 

@@ -128,12 +128,14 @@
         "commits": [
           "1111111fffffffffffffffffffffffffffffffff"
         ],
-        "tags": []
+        "tags": [],
+        "fields": {}
       }
     },
     "tickets_order": [
       "FE-5"
     ],
+    "ticket_fields_order": [],
     "missing_tickets": [],
     "gate_failures": []
   }

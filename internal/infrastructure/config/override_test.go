@@ -18,7 +18,8 @@ func lookupIn(env map[string]string) func(string) (string, bool) {
 	}
 }
 
-// parseRoot parses YAML text into a config tree, as LoadFiles would.
+// parseRoot parses YAML text into a config tree merged over the default
+// config, as LoadFiles would.
 func parseRoot(t *testing.T, text string) *yaml.Node {
 	t.Helper()
 
@@ -27,7 +28,7 @@ func parseRoot(t *testing.T, text string) *yaml.Node {
 		t.Fatalf("parse: %v", err)
 	}
 
-	return document.Content[0]
+	return mergeNodes(defaultDocument().Root, document.Content[0])
 }
 
 // applyAndDecode applies the env overrides, then the flag arguments, and

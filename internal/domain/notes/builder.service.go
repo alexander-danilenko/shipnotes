@@ -63,7 +63,7 @@ func (b *Builder) Build(ctx context.Context, commits []commit.Commit, filterKeys
 		return ReleaseNotes{}, err
 	}
 
-	resolved := resolveTickets(rangeKeys, filterKeys, loaded, b.settings.Projects)
+	resolved := resolveTickets(rangeKeys, filterKeys, loaded, b.settings.Projects, b.settings.TicketFields)
 
 	kept, skipped := b.classify(commits, keysByCommit, resolved)
 

@@ -8,9 +8,12 @@ import (
 	"strings"
 	"testing"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/alexander-danilenko/shipnotes/internal/domain/notes"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/jsonoutput"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/markdown"
+	"github.com/alexander-danilenko/shipnotes/templates"
 )
 
 // update, when set with `go test ./internal/infrastructure/markdown -update`,
@@ -41,9 +44,36 @@ func loadCase(t *testing.T, name string) notes.ReleaseNotes {
 	return fixture.Notes
 }
 
-// render renders a model with templateText ("" for the built-in template).
+// builtInTemplate reads the built-in template, markdown.template in the
+// default config.
+func builtInTemplate(t *testing.T) string {
+	t.Helper()
+
+	text, ok := templates.Get(templates.DefaultName)
+	if !ok {
+		t.Fatal("no default config")
+	}
+
+	var defaults struct {
+		Markdown struct {
+			Template string `yaml:"template"`
+		} `yaml:"markdown"`
+	}
+	if err := yaml.Unmarshal([]byte(text), &defaults); err != nil {
+		t.Fatalf("read the default config: %v", err)
+	}
+
+	return defaults.Markdown.Template
+}
+
+// render renders a model with templateText; "" here stands for the built-in
+// template, which the helper reads from the default config.
 func render(t *testing.T, templateText string, model notes.ReleaseNotes) (string, error) {
 	t.Helper()
+
+	if templateText == "" {
+		templateText = builtInTemplate(t)
+	}
 
 	renderer, err := markdown.New(templateText, jsonoutput.New(testSchemaURL))
 	if err != nil {
@@ -120,6 +150,12 @@ func TestDefaultTemplateSections(t *testing.T) {
 			contain: []string{"### Features\n", "### Ungrouped\n\n- "},
 		},
 		{
+			// With no group, the commits are one flat list with no headings.
+			name:       "no_groups",
+			contain:    []string{"## Changelog\n\n- [`1111111`]("},
+			notContain: []string{"###"},
+		},
+		{
 			name:       "jira_filter_missing",
 			contain:    []string{"## Missing tickets\n\n- [FE-9](https://acme.atlassian.net/browse/FE-9) - Document the API\n"},
 			notContain: []string{"### Ungrouped"},
@@ -189,6 +225,18 @@ func TestUserTemplateLinksWithoutBuildingURLs(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("output missing %q\n---\n%s", want, got)
 		}
+	}
+}
+
+// The documented jira.fields snippet marks a flagged ticket and leaves the rest alone.
+func TestUserTemplateReadsTicketFields(t *testing.T) {
+	template := "{{ range $ticket_key := .tickets_order }}{{ $ticket := index $.tickets $ticket_key }}" +
+		"{{ $ticket.key }}{{- if $ticket.fields.flagged }} 🚩{{ end }} ({{ $ticket.fields.fix_versions }})\n{{ end }}"
+
+	got := mustRender(t, template, loadCase(t, "ticket_fields"))
+
+	if want := "PROJ-1 🚩 (1.2.0)\nPROJ-2 (1.2.0, 1.2.1)\nPROJ-9 ()\n"; got != want {
+		t.Errorf("output = %q, want %q", got, want)
 	}
 }
 

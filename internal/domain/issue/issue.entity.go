@@ -23,4 +23,8 @@ type Issue struct {
 	// Created is when the issue was created; the zero time when unknown. The
 	// notes order tickets by it.
 	Created time.Time
+	// Fields are the configured Jira fields (jira.fields), keyed by alias, each
+	// already turned into one readable string; "" when the field is empty or
+	// could not be read.
+	Fields map[string]string
 }

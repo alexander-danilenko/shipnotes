@@ -21,6 +21,9 @@ type Settings struct {
 	Groups []string
 	// Projects are the configured Jira projects; their order is the output order.
 	Projects []ProjectName
+	// TicketFields are the aliases of the configured Jira fields, in config
+	// order; every ticket carries each one.
+	TicketFields []string
 	// Coordinates are the GitHub and Jira addresses the model's links are built on.
 	Coordinates Coordinates
 	// GeneratedAt is the time written as the notes' generation time; zero

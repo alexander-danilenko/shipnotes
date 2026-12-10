@@ -71,13 +71,13 @@ With the `conventional` template, the `SHIPNOTES.md` for a range of (fake) kerne
 How the configuration works:
 
 1. **Range.** shipnotes reads `<ref>..HEAD`, oldest commit first. Without `<ref>`, the range starts at `git.last_ref`. If that is not set, it starts at the newest tag on `git.remote` that `HEAD` contains.
-2. **Config file.** `.shipnotes.yml` in the repository root holds all settings. An optional, uncommitted `.shipnotes.local.yml` merges over it. Without a config file, shipnotes stops and tells you to run `shipnotes init`.
+2. **Config file.** `.shipnotes.yml` in the repository root holds all settings. An optional, uncommitted `.shipnotes.local.yml` merges over it. Without a config file, shipnotes uses its built-in defaults: it lists every commit with no groups, and tells you to run `shipnotes init`.
 3. **Groups and routing.** `groups` lists the sections in order. `routing` is an ordered list of rules. Each rule has conditions, combined with `and`, `or` and `not`, plus actions: `add_group: <name>`, `tag: <name>`, `fail: <reason>`, `skip` and `break`.
 4. **Preprocessors.** After routing, `github_markdown_links` and `jira_markdown_links` change pull-request numbers, commit hashes and ticket keys into links.
 5. **Output.** `--format=json` writes the release data. The Markdown output is a Go [`text/template`](https://pkg.go.dev/text/template) that reads the same JSON, so you control the layout, and `shipnotes render` turns saved JSON into Markdown again without git or Jira.
-6. **Overrides.** Precedence, lowest to highest: `.shipnotes.yml`, `.shipnotes.local.yml`, `SHIPNOTES_*` environment variable, `--dotted.key=` flag. shipnotes validates every layer. Each problem names its source: the file and line, the variable, or the flag.
+6. **Overrides.** Precedence, lowest to highest: the built-in defaults, `.shipnotes.yml`, `.shipnotes.local.yml`, `SHIPNOTES_*` environment variable, `--dotted.key=` flag. shipnotes validates every layer. Each problem names its source: the file and line, the variable, or the flag.
 
-Every key, with its documentation and default, is in [`templates/example.config_template.yml`](templates/example.config_template.yml). The config's [JSON Schema](schema/shipnotes.schema.json) gives editors with the YAML language server autocomplete and checks.
+Every key, with its documentation and default, is in [`templates/default.config_template.yml`](templates/default.config_template.yml), the built-in defaults every run starts from; without a `.shipnotes.yml` they apply alone, and every commit is listed with no groups. The config's [JSON Schema](schema/shipnotes.schema.json) gives editors with the YAML language server autocomplete and checks.
 
 ## Install
 
@@ -100,7 +100,7 @@ Run `shipnotes init <template>` in your repository, then commit `.shipnotes.yml`
 | `conventional` | [Conventional Commits](https://www.conventionalcommits.org/), one group per type, Jira off |
 | `jira_simple` | a Jira key at the start of each subject (`PROJ-123 Fix login`), groups Changes and Outside Release |
 | `jira_conventional` | Conventional Commits that name a Jira key (`feat(PROJ-123): add login`) |
-| `example` | every key, with its documentation and default |
+| `example` | a worked demo: most keys filled in, with groups, routing and Jira |
 
 Each template skips merge commits.
 
@@ -343,7 +343,7 @@ The Jira templates list each ticket with its commits under every group:
 - `join` is the one function added to the functions of Go.
 - `template: |` keeps the final newline. `|-` removes it.
 
-Without `markdown.template`, shipnotes uses its built-in template: a heading per group over a list of commits, then Ungrouped and Missing tickets. [`schema/shipnotes-output.schema.json`](schema/shipnotes-output.schema.json) is the JSON Schema of the output.
+Without `markdown.template`, shipnotes uses its built-in template, the default in `templates/default.config_template.yml`: a heading per group over a list of commits, then Ungrouped and Missing tickets. With no groups, it lists the commits with no headings. [`schema/shipnotes-output.schema.json`](schema/shipnotes-output.schema.json) is the JSON Schema of the output.
 
 ### Render saved notes again
 

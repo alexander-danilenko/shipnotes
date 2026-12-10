@@ -6,6 +6,7 @@ import (
 	"net/mail"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -34,6 +35,7 @@ func (c *checker) run() Config {
 	c.preprocessors(config)
 	c.failOn(config)
 	c.markdownTemplate(config.Markdown.Template)
+	c.jiraFieldSources(config.Jira.Fields)
 
 	if c.gate == GateOverrides {
 		c.required(config)
@@ -140,13 +142,16 @@ func compileRegex(literal string) (*regexp.Regexp, error) {
 	return re, nil
 }
 
-// markdownTemplate checks that markdown.template parses. A file problem points
-// at the template's own line in the file: block-scalar text (`template: |`)
-// starts on the line after the key.
+// markdownTemplate checks that markdown.template is set and parses. Another
+// layer's template replaces the default one whole, so an empty one would
+// render empty notes. A file problem points at the template's own line in the
+// file: block-scalar text (`template: |`) starts on the line after the key.
 func (c *checker) markdownTemplate(text string) {
 	const path = "markdown.template"
 
 	if text == "" {
+		c.add(path, "must not be empty; remove the key to use the built-in template", "markdown")
+
 		return
 	}
 
@@ -212,6 +217,22 @@ func (c *checker) jiraOff(config Config) {
 		if preprocessor == PreprocessorJiraLinks {
 			c.add(fmt.Sprintf("preprocessors[%d]", i),
 				"jira_markdown_links needs Jira; set jira.enabled to true or remove it", "jira.enabled")
+		}
+	}
+}
+
+// jiraFieldSources records where each jira.fields entry was set. The entries are
+// not checked here: a problem with one only blanks that field, so the Jira
+// adapter warns about it rather than the config failing.
+func (c *checker) jiraFieldSources(fields []JiraField) {
+	for i := range fields {
+		source, line, ok := c.sourceOf(fmt.Sprintf("jira.fields[%d]", i))
+
+		switch {
+		case ok && line > 0:
+			fields[i].Source = source + ":" + strconv.Itoa(line)
+		case ok:
+			fields[i].Source = source
 		}
 	}
 }

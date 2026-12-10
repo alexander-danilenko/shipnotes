@@ -1,0 +1,80 @@
+{
+  "notes": {
+    "generated_at": "2026-12-08T10:30:00Z",
+    "repository_url": "https://github.com/acme/widgets",
+    "run": {
+      "range_start": {
+        "ref": "v1.0.0",
+        "hash": "9999999aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "source": "newest_tag"
+      },
+      "range_end": {
+        "ref": "HEAD",
+        "hash": "2222222eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+      },
+      "shipped_ref": {
+        "ref": "origin/main",
+        "source": "default_branch"
+      },
+      "remote": "",
+      "jira_filter_jql": ""
+    },
+    "commits": {
+      "1111111eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee": {
+        "hash": "1111111eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "short_hash": "1111111",
+        "url": "https://github.com/acme/widgets/commit/1111111eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "topic": "feat: search",
+        "body": "feat: search",
+        "authors": [
+          "Jane Smith"
+        ],
+        "groups": [],
+        "tags": [],
+        "tickets": [],
+        "pull_requests": [],
+        "routed_by": [],
+        "already_shipped": false,
+        "shipped_evidence": []
+      },
+      "2222222eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee": {
+        "hash": "2222222eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "short_hash": "2222222",
+        "url": "https://github.com/acme/widgets/commit/2222222eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "topic": "fix: crash on start",
+        "body": "fix: crash on start",
+        "authors": [
+          "Bob"
+        ],
+        "groups": [],
+        "tags": [],
+        "tickets": [],
+        "pull_requests": [],
+        "routed_by": [],
+        "already_shipped": false,
+        "shipped_evidence": []
+      }
+    },
+    "commits_order": [
+      "1111111eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "2222222eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+    ],
+    "skipped_commits": {},
+    "skipped_commits_order": [],
+    "groups": {},
+    "groups_order": [],
+    "ungrouped": [
+      "1111111eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "2222222eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+    ],
+    "rules": {},
+    "rules_order": [],
+    "projects": {},
+    "projects_order": [],
+    "tickets": {},
+    "tickets_order": [],
+    "ticket_fields_order": [],
+    "missing_tickets": [],
+    "gate_failures": []
+  }
+}

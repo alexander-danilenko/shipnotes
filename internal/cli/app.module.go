@@ -68,7 +68,8 @@ func newAppModule(
 		return nil, "", err
 	}
 
-	provider, searcher := provideIssueClient(cfg, console)
+	provider, searcher, ticketFields := provideIssueClient(cfg, console)
+	settings.TicketFields = ticketFields
 	githubIndex := provideGithubIndex(ctx, githubLinks, repoDir, repository.githubBaseURL)
 
 	service := application.New(
@@ -83,8 +84,8 @@ func newAppModule(
 }
 
 // newRenderModule wires the render use case: the JSON reader (standard input
-// for "-"), the Markdown renderer on templateText ("" for the built-in
-// template), and the writer -o picks. It needs no git, Jira or resolver.
+// for "-"), the Markdown renderer on templateText (--template, else the
+// config's markdown.template), and the writer -o picks. It needs no git, Jira or resolver.
 func newRenderModule(
 	stdout io.Writer, templateText string, opts options, version string,
 ) (*application.RenderService, error) {
@@ -120,17 +121,26 @@ func provideWriter(output string, stdout io.Writer) application.Writer {
 // provideIssueClient returns the Jira client as both the issue provider and
 // the issue searcher, or two untyped nils when Jira is off, so a Jira-off run
 // never makes a network request (KTD7). The nils must stay untyped: a nil
-// *jira.Client stored in an interface would not compare equal to nil.
+// *jira.Client stored in an interface would not compare equal to nil. It also
+// returns the aliases of the jira.fields entries every ticket carries; the
+// client leaves out an alias a template cannot use.
 //
 //nolint:ireturn // reason: the caller needs the two ports, and an untyped nil for each when Jira is off.
-func provideIssueClient(cfg config.Config, console *terminal.Console) (issue.Provider, application.IssueSearcher) {
+func provideIssueClient(
+	cfg config.Config, console *terminal.Console,
+) (issue.Provider, application.IssueSearcher, []string) {
 	if !cfg.Jira.Enabled {
-		return nil, nil
+		return nil, nil, nil
 	}
 
-	client := jira.New(cfg.Jira.BaseURL, cfg.Jira.Email, cfg.Jira.Token, console)
+	fields := make([]jira.ConfiguredField, 0, len(cfg.Jira.Fields))
+	for _, field := range cfg.Jira.Fields {
+		fields = append(fields, jira.ConfiguredField{Alias: field.Alias, Field: field.Field, Source: field.Source})
+	}
 
-	return client, client
+	client := jira.New(cfg.Jira.BaseURL, cfg.Jira.Email, cfg.Jira.Token, fields, console)
+
+	return client, client, client.FieldAliases()
 }
 
 // provideRenderer returns the renderer --format picks: the JSON renderer, or the
@@ -144,7 +154,7 @@ func provideRenderer(cfg config.Config, format, version string) (notes.Renderer,
 	}
 
 	// The config passed gate 3, so its template parses; an error here means
-	// the built-in template is broken.
+	// validation missed a problem.
 	markdownRenderer, err := markdown.New(cfg.Markdown.Template, jsonRenderer)
 	if err != nil {
 		return nil, err

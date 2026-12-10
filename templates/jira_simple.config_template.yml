@@ -2,8 +2,9 @@
 
 # Template "jira_simple": commits whose subject starts with a Jira key, such as
 # "PROJ-123 Fix the login page". Every commit lands in Changes, linked to its
-# tickets. Every key is described in the "example" template
-# (shipnotes init example).
+# tickets.
+# Every key and its default is described in templates/default.config_template.yml,
+# the built-in defaults this file is layered over.
 
 # Env files loaded into the environment, most specific first: the first file to
 # set a variable wins, and a real environment variable wins over all of them.
@@ -50,8 +51,8 @@ preprocessors:
 # skip (leave the commit out) or break (stop here). subject matches the first
 # line of the message, body the whole message; each takes one regex written
 # /pattern/flags (i: ignore case, m: multiline). Combine conditions with
-# or: [...], and: [...] and not: {...}. The "example" template lists every
-# condition.
+# or: [...], and: [...] and not: {...}. default.config_template.yml lists
+# every condition and action.
 routing:
   # Merge commits say nothing new: leave them out.
   - subject: /^merge (branch|pull request|remote-tracking branch)/i
@@ -71,8 +72,8 @@ routing:
 
 # The Markdown output (the default format), as a Go text/template
 # (https://pkg.go.dev/text/template). It reads the same data --format=json
-# writes; schema/shipnotes-output.schema.json describes every key. The
-# "example" template explains how to write one.
+# writes; schema/shipnotes-output.schema.json describes every key.
+# default.config_template.yml explains how to write one.
 markdown:
   template: |
     {{- /*

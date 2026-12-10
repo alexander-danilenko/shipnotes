@@ -2,6 +2,7 @@ package config
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -467,6 +468,33 @@ func TestGate3_OverrideTypeErrorNamesOverride(t *testing.T) {
 
 	if strings.Contains(err.Error(), "hunter2") {
 		t.Errorf("error %q shows the override's value, which may be a secret", err)
+	}
+}
+
+// Each jira.fields entry records where it was set, so a warning about it can
+// point at the file line or the override.
+func TestGate3_JiraFieldSourcesNameFileLineAndOverride(t *testing.T) {
+	files := mustLoad(t, map[string]string{".shipnotes.yml": "jira:\n  fields:\n    - flagged: Flagged\n"})
+
+	config, err := Finalize(files, []Override{mustFlag(t, `--jira.fields+=[{"team": "customfield_1"}]`)})
+	if err != nil {
+		t.Fatalf("Finalize: %v", err)
+	}
+
+	want := []JiraField{
+		{Alias: "flagged", Field: "Flagged", Source: files.Main.Path + ":3"},
+		{Alias: "team", Field: "customfield_1", Source: "flag --jira.fields+="},
+	}
+	if !slices.Equal(config.Jira.Fields, want) {
+		t.Errorf("jira.fields = %+v, want %+v", config.Jira.Fields, want)
+	}
+}
+
+func TestGate1_JiraFieldShape(t *testing.T) {
+	_, err := LoadFiles(writeFiles(t, map[string]string{".shipnotes.yml": "jira:\n  fields: [flagged]\n"}))
+
+	if err == nil || !strings.Contains(err.Error(), "a Jira field must be one `alias: field` entry") {
+		t.Errorf("err = %v, want the jira.fields shape problem", err)
 	}
 }
 

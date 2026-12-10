@@ -21,4 +21,8 @@ type Ticket struct {
 	// Tags are the tags of the ticket's commits, without duplicates, in the
 	// order its commits (oldest first) first carry them.
 	Tags []string `json:"tags"`
+	// Fields are the configured Jira fields (jira.fields), keyed by alias. Every
+	// alias in ReleaseNotes.TicketFieldsOrder is present, "" when the field is
+	// empty, could not be read, or Jira did not return the ticket.
+	Fields map[string]string `json:"fields"`
 }

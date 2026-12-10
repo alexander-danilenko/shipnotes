@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/alexander-danilenko/shipnotes/internal/domain/routing/conditions"
 )
 
@@ -15,12 +17,13 @@ import (
 const schemaPath = "../../../schema/shipnotes.schema.json"
 
 // schemaNode is the part of a JSON Schema the sync test reads: an object's
-// properties and an array's item schema. Value rules (types, regex shape) are
-// not compared; Go has no standard-library JSON Schema validator, so those are
-// kept in step by review (KTD14).
+// properties, an array's item schema, and a key's default. Value rules (types,
+// regex shape) are not compared; Go has no standard-library JSON Schema
+// validator, so those are kept in step by review (KTD14).
 type schemaNode struct {
 	Properties map[string]schemaNode `json:"properties"`
 	Items      *schemaNode           `json:"items"`
+	Default    json.RawMessage       `json:"default"`
 }
 
 // TestSchema_MatchesConfigKeys fails when the schema and the Go config disagree
@@ -77,6 +80,49 @@ func TestSchema_MatchesConfigKeys(t *testing.T) {
 		}
 
 		compareKeys(t, path+"[] fields", goNames, schemaNames)
+	}
+}
+
+// TestSchema_DefaultsMatchDefaultConfig fails when a default the schema shows
+// an editor differs from the value in templates/default.config_template.yml,
+// the one source of defaults, or is missing there.
+func TestSchema_DefaultsMatchDefaultConfig(t *testing.T) {
+	checkSchemaDefaults(t, readSchema(t), "", defaultDocument().Root)
+}
+
+// checkSchemaDefaults compares the default of every property under node with
+// the value at the same key path in the default config.
+func checkSchemaDefaults(t *testing.T, node schemaNode, path string, defaults *yaml.Node) {
+	t.Helper()
+
+	for name, child := range node.Properties {
+		keyPath := joinPath(path, name)
+		checkSchemaDefaults(t, child, keyPath, defaults)
+
+		if child.Default == nil {
+			continue
+		}
+
+		var want any
+		if err := json.Unmarshal(child.Default, &want); err != nil {
+			t.Fatalf("schema %s: default: %v", keyPath, err)
+		}
+
+		value := nodeAt(defaults, keyPath)
+		if value == nil {
+			t.Errorf("schema %s: has default %s, but the default config does not set it", keyPath, child.Default)
+
+			continue
+		}
+
+		var got any
+		if err := value.Decode(&got); err != nil {
+			t.Fatalf("default config %s: %v", keyPath, err)
+		}
+
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: the schema's default is %v, the default config's %v", keyPath, want, got)
+		}
 	}
 }
 
