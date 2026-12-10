@@ -31,7 +31,10 @@ autonomous_landing_steps:
   - "Write every commit message as type(scope): description"
   - No AI or tool attribution in commits, PR descriptions or issues
   - "A `Closes #N` line in the PR closes its ticket"
+  - The PR body links the ce-code-review receipt
   - afg opens its PR ready for review
 autonomous_trusted_authors:
   - alexander-danilenko
+# afg may run and fix a codecov PR here but never merges it: it merges only PRs it opened (#50).
+autonomous_babysit_authors:
   - codecov[bot]
