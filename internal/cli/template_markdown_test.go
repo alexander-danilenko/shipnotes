@@ -64,16 +64,6 @@ func TestEveryTemplateRendersItsMarkdown(t *testing.T) {
 	}
 }
 
-// The templates without Jira carry the built-in template, so editing one
-// starts from what shipnotes does by default.
-func TestTemplatesWithoutJiraCarryTheBuiltInTemplate(t *testing.T) {
-	for _, name := range []string{"conventional", "example"} {
-		if got := loadTemplate(t, name, jiraCredentials()).Markdown.Template; got != markdown.DefaultTemplate() {
-			t.Errorf("%s: markdown.template differs from the built-in template:\n%s", name, got)
-		}
-	}
-}
-
 // jiraCredentials sets the Jira email and token the templates leave to the
 // environment, so a template with Jira on passes gate 3.
 func jiraCredentials() []config.Override {

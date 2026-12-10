@@ -11,7 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/config"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/terminal"
 )
 
@@ -234,23 +233,68 @@ func TestRunRejectsUnknownConfigFlag(t *testing.T) {
 	}
 }
 
-// Covers AE8: with no config file the run fails and points at `shipnotes init`.
-func TestRunWithoutConfigPointsAtInit(t *testing.T) {
-	isolateEnv(t)
-
-	dir := t.TempDir()
-
-	if code := Run([]string{"--repo-dir", dir}, "test", io.Discard, io.Discard); code == 0 {
-		t.Fatal("exit code = 0, want a failure")
+// With no config file the run uses the default config: it succeeds, says so
+// and points at `shipnotes init`, and lists every commit flat, with no group.
+func TestRunWithoutConfigUsesTheDefault(t *testing.T) {
+	repoDir := releaseRepo(t)
+	if err := os.Remove(filepath.Join(repoDir, ".shipnotes.yml")); err != nil {
+		t.Fatal(err)
 	}
 
-	_, err := config.LoadFiles(dir)
+	var stderr bytes.Buffer
+	if code := Run([]string{"--repo-dir", repoDir}, "test", io.Discard, &stderr); code != 0 {
+		t.Fatalf("exit code = %d, want 0\n%s", code, stderr.String())
+	}
 
-	var out bytes.Buffer
-	printConfigError(terminal.New(&out), err)
+	if want := "No .shipnotes.yml found; using an empty config. Run 'shipnotes init <template>' to group commits."; !strings.Contains(stderr.String(), want) {
+		t.Errorf("stderr does not have the notice %q:\n%s", want, stderr.String())
+	}
 
-	if !strings.Contains(out.String(), "shipnotes init") {
-		t.Errorf("message does not mention shipnotes init:\n%s", out.String())
+	raw, err := os.ReadFile(filepath.Join(repoDir, "SHIPNOTES.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := string(raw); !strings.HasPrefix(got, "## Changelog\n\n- ") || strings.Contains(got, "###") ||
+		strings.Count(got, "\n- ") != 3 {
+		t.Errorf("SHIPNOTES.md should list the three commits flat, with no heading:\n%s", got)
+	}
+}
+
+// Without .shipnotes.yml, the local file or a flag still layers over the
+// default config.
+func TestRunWithoutConfigLayersOverTheDefault(t *testing.T) {
+	const groups = `[{"name":"Features"}]`
+
+	const routing = `[{"subject":"/^feat/i","actions":[{"add_group":"Features"}]}]`
+
+	tests := map[string]struct {
+		local string
+		flags []string
+	}{
+		"the local file": {local: "groups: " + groups + "\nrouting: " + routing + "\n"},
+		"flags":          {flags: []string{"--groups=" + groups, "--routing=" + routing}},
+	}
+
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			repoDir := releaseRepo(t)
+			if err := os.Remove(filepath.Join(repoDir, ".shipnotes.yml")); err != nil {
+				t.Fatal(err)
+			}
+
+			if test.local != "" {
+				if err := os.WriteFile(filepath.Join(repoDir, ".shipnotes.local.yml"), []byte(test.local), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			notes := runJSON(t, repoDir, test.flags...)
+
+			if !slices.Equal(notes.GroupsOrder, []string{"Features"}) || len(notes.Groups["Features"].Commits) != 1 {
+				t.Errorf("groups_order = %v, groups = %+v; want the feat commit in Features", notes.GroupsOrder, notes.Groups)
+			}
+		})
 	}
 }
 

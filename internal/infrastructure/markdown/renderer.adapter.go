@@ -6,7 +6,6 @@
 package markdown
 
 import (
-	_ "embed"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -14,17 +13,6 @@ import (
 
 	"github.com/alexander-danilenko/shipnotes/internal/domain/notes"
 )
-
-// defaultTemplate is the built-in template, used when the config sets no
-// markdown.template. It is compiled into the binary at build time.
-//
-//go:embed templates/shipnotes.tmpl
-var defaultTemplate string
-
-// DefaultTemplate returns the built-in template's text.
-func DefaultTemplate() string {
-	return defaultTemplate
-}
 
 // Renderer turns the shipnotes model into Markdown. It satisfies
 // notes.Renderer.
@@ -34,13 +22,10 @@ type Renderer struct {
 	json notes.Renderer
 }
 
-// New returns a Renderer for templateText, or for the built-in template when
-// templateText is empty. jsonRenderer must write the --format=json document.
+// New returns a Renderer for templateText, the config's markdown.template
+// (whose default, the built-in template, is in the default config).
+// jsonRenderer must write the --format=json document.
 func New(templateText string, jsonRenderer notes.Renderer) (*Renderer, error) {
-	if templateText == "" {
-		templateText = defaultTemplate
-	}
-
 	parsed, err := ParseTemplate(templateText)
 	if err != nil {
 		return nil, fmt.Errorf("markdown.template: %w", err)

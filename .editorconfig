@@ -25,13 +25,9 @@ indent_size = 2
 [Makefile]
 indent_style = tab
 
-# Output contract: the template and golden files are locked byte-for-byte by the
-# golden tests. Do not trim whitespace or touch final newlines here, or the
-# goldens drift and tests break.
-[internal/infrastructure/markdown/templates/*.tmpl]
-trim_trailing_whitespace = false
-insert_final_newline = false
-
+# Output contract: the golden files are locked byte-for-byte by the golden
+# tests. Do not trim whitespace or touch final newlines here, or the goldens
+# drift and tests break.
 [testdata/golden/*.golden]
 trim_trailing_whitespace = false
 insert_final_newline = false

@@ -11,6 +11,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/alexander-danilenko/shipnotes/templates"
 )
 
 // Config file base names. Each may be spelled .yml or .yaml, but not both.
@@ -19,22 +21,17 @@ const (
 	localConfigBase = ".shipnotes.local"
 )
 
-// ErrNotFound reports that the project directory has no .shipnotes.yml (or
-// .yaml). The cli turns it into a hint to run `shipnotes init`.
-var ErrNotFound = errors.New("no .shipnotes.yml config file found")
-
-// LoadFiles reads .shipnotes.yml from dir, and .shipnotes.local.yml when it
-// exists, and runs the first two validation gates: gate 1 checks the main file
-// on its own, and gate 2 checks the local file merged over it. A problem
-// names the file and line it is in. A missing main file is ErrNotFound.
+// LoadFiles reads the config layers below the overrides and runs the first
+// two validation gates. The embedded default config is always the lowest
+// layer; .shipnotes.yml from dir is merged over it when it exists, and
+// .shipnotes.local.yml over both. Gate 1 checks the default with the main
+// file; gate 2 checks the local file merged over them. A problem names the
+// file and line it is in. A missing main file is not an error: the default
+// applies alone, and Files.Main is nil.
 func LoadFiles(dir string) (Files, error) {
 	mainPath, err := findConfigFile(dir, mainConfigBase)
 	if err != nil {
 		return Files{}, err
-	}
-
-	if mainPath == "" {
-		return Files{}, fmt.Errorf("%w in %s", ErrNotFound, dir)
 	}
 
 	localPath, err := findConfigFile(dir, localConfigBase)
@@ -42,12 +39,17 @@ func LoadFiles(dir string) (Files, error) {
 		return Files{}, err
 	}
 
-	mainDoc, err := readDocument(mainPath, GatePrimary)
-	if err != nil {
-		return Files{}, err
-	}
+	files := Files{Dir: dir, Default: defaultDocument()}
+	files.Merged = files.Default.Root
 
-	files := Files{Main: mainDoc, Merged: mainDoc.Root}
+	if mainPath != "" {
+		files.Main, err = readDocument(mainPath, GatePrimary)
+		if err != nil {
+			return Files{}, err
+		}
+
+		files.Merged = mergeNodes(files.Merged, files.Main.Root)
+	}
 
 	config, problems := validateTree(GatePrimary, files.Merged, sources{files: files.documents()})
 	if err := failGate(GatePrimary, problems); err != nil {
@@ -60,7 +62,7 @@ func LoadFiles(dir string) (Files, error) {
 			return Files{}, err
 		}
 
-		files.Merged = mergeNodes(mainDoc.Root, files.Local.Root)
+		files.Merged = mergeNodes(files.Merged, files.Local.Root)
 
 		config, problems = validateTree(GateFileSystem, files.Merged, sources{files: files.documents()})
 		if err := failGate(GateFileSystem, problems); err != nil {
@@ -71,6 +73,23 @@ func LoadFiles(dir string) (Files, error) {
 	files.Config = config
 
 	return files, nil
+}
+
+// defaultDocument parses the embedded default config. It is part of the
+// binary, so a default that is missing or does not parse is a build-time bug,
+// not a user error: it panics, the way template.Must does.
+func defaultDocument() *Document {
+	text, ok := templates.Get(templates.DefaultName)
+	if !ok {
+		panic("the embedded default config " + templates.DefaultFile + " is missing")
+	}
+
+	document, err := parseDocument(DefaultSource, []byte(text), GatePrimary)
+	if err != nil {
+		panic("the embedded default config " + templates.DefaultFile + " is broken: " + err.Error())
+	}
+
+	return document
 }
 
 // findConfigFile returns the path of base+".yml" or base+".yaml" in dir, or ""
@@ -88,8 +107,8 @@ func findConfigFile(dir, base string) (string, error) {
 		}
 
 		// Any other error (such as no permission) must not read as "no file":
-		// that would hide the main config behind ErrNotFound, or silently drop
-		// the local file's overrides.
+		// that would silently run on the default alone, or drop the local
+		// file's overrides.
 		if err != nil {
 			return "", fmt.Errorf("could not check config file: %w", err)
 		}
@@ -109,17 +128,23 @@ func findConfigFile(dir, base string) (string, error) {
 	}
 }
 
-// readDocument parses one config file and checks its keys and value types.
-// Its problems fail the given gate: the gate that first reads this file.
+// readDocument reads and parses one config file; see parseDocument.
 func readDocument(path string, gate Gate) (*Document, error) {
 	data, err := os.ReadFile(path) //nolint:gosec // G304: a fixed config file name inside the project directory.
 	if err != nil {
 		return nil, fmt.Errorf("could not read config file: %w", err)
 	}
 
+	return parseDocument(path, data, gate)
+}
+
+// parseDocument parses one config layer and checks its keys and value types.
+// source names the layer in problems: a file path, or DefaultSource. Its
+// problems fail the given gate: the gate that first reads this layer.
+func parseDocument(source string, data []byte, gate Gate) (*Document, error) {
 	var document yaml.Node
 	if err := yaml.Unmarshal(data, &document); err != nil {
-		return nil, failGate(gate, []Problem{{Source: path, Message: err.Error()}})
+		return nil, failGate(gate, []Problem{{Source: source, Message: err.Error()}})
 	}
 
 	root := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"} // an empty file is an empty config
@@ -129,20 +154,20 @@ func readDocument(path string, gate Gate) (*Document, error) {
 
 	if root.Kind != yaml.MappingNode {
 		return nil, failGate(gate, []Problem{
-			{Source: path, Line: root.Line, Message: "the config must be a YAML map of keys"},
+			{Source: source, Line: root.Line, Message: "the config must be a YAML map of keys"},
 		})
 	}
 
 	problems := typeProblems(root)
 	for i := range problems {
-		problems[i].Source = path
+		problems[i].Source = source
 	}
 
 	if err := failGate(gate, problems); err != nil {
 		return nil, err
 	}
 
-	return &Document{Path: path, Root: root}, nil
+	return &Document{Path: source, Root: root}, nil
 }
 
 // typeProblems returns the unknown keys and wrongly typed values in a config
@@ -159,9 +184,11 @@ func typeProblems(root *yaml.Node) []Problem {
 	return problems
 }
 
-// decode turns a config tree into typed structs, starting from the defaults.
+// decode turns a config tree into typed structs. Every default comes from the
+// default config layer in the tree, none from Go.
 func decode(root *yaml.Node) (Config, error) {
-	config := Config{Jira: Jira{CommitSubjectRegex: DefaultCommitSubjectRegex}}
+	var config Config
+
 	err := root.Decode(&config)
 
 	return config, err

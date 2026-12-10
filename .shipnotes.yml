@@ -3,7 +3,7 @@
 # shipnotes' own release notes. .github/workflows/release.yml runs shipnotes
 # with this file on every release and publishes the Markdown as the GitHub
 # Release body, so every commit subject here is release copy.
-# Every key is described in templates/example.config_template.yml.
+# Every key and its default is described in templates/default.config_template.yml.
 
 # One group per Conventional Commit type this repository uses. A type with no
 # rule below (perf, revert, style, build) lands under "Ungrouped": add a group

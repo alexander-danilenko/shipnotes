@@ -21,14 +21,14 @@ Enums
   notice_severity.enum.go    Whether a notice prints as a note or a warning.
 Helpers
   args.go                    Pre-scans --<config.key>= overrides, parses the fixed flags and the init/render commands, usage text.
-  init.go                    `shipnotes init <template>`: writes an embedded config template.
-  print_config_error.go      Prints config-validation problems, or the `init` hint.
+  init.go                    `shipnotes init <template>`: writes an embedded config template (never the default).
+  print_config_error.go      Prints config-validation problems, each with its key and source.
   repo.go                    Finds the repository directory (--repo-dir, else the git root).
   repository_context.go      What the resolver settled on, the run record for the notes, plus its notices.
 Tests
   app.module_test.go         Disabled Jira and GitHub links give untyped nils.
   args_test.go               Argument parsing and the -- terminator.
-  cli.controller_test.go     End-to-end runs against real git repositories.
+  cli.controller_test.go     End-to-end runs against real git repositories, with and without a config file.
   cli_render.controller_test.go  End-to-end render: stdout, stdin, repo-relative paths, no config, --template, the Jira gate, versions, errors.
   init_test.go               Every config template is valid and works.
   repo_test.go               Repository directory resolution.

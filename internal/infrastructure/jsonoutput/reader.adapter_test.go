@@ -6,9 +6,34 @@ import (
 	"strings"
 	"testing"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/jsonoutput"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/markdown"
+	"github.com/alexander-danilenko/shipnotes/templates"
 )
+
+// builtInTemplate reads the built-in template, markdown.template in the
+// default config.
+func builtInTemplate(t *testing.T) string {
+	t.Helper()
+
+	text, ok := templates.Get(templates.DefaultName)
+	if !ok {
+		t.Fatal("no default config")
+	}
+
+	var defaults struct {
+		Markdown struct {
+			Template string `yaml:"template"`
+		} `yaml:"markdown"`
+	}
+	if err := yaml.Unmarshal([]byte(text), &defaults); err != nil {
+		t.Fatalf("read the default config: %v", err)
+	}
+
+	return defaults.Markdown.Template
+}
 
 // TestReadRendersEveryGoldenBack is the round-trip contract of `shipnotes
 // render`: every JSON golden, read back strictly and rendered with the built-in
@@ -19,7 +44,7 @@ func TestReadRendersEveryGoldenBack(t *testing.T) {
 		t.Fatalf("list JSON goldens: %v (%d found)", err, len(paths))
 	}
 
-	renderer, err := markdown.New("", jsonoutput.New(testSchemaURL))
+	renderer, err := markdown.New(builtInTemplate(t), jsonoutput.New(testSchemaURL))
 	if err != nil {
 		t.Fatalf("built-in template: %v", err)
 	}
