@@ -48,6 +48,7 @@
               "Features"
             ],
             "added_tags": [],
+            "added_failures": [],
             "stopped": false
           }
         ],
@@ -76,6 +77,7 @@
               "Fixes"
             ],
             "added_tags": [],
+            "added_failures": [],
             "stopped": false
           }
         ],
@@ -102,6 +104,7 @@
               "Features"
             ],
             "added_tags": [],
+            "added_failures": [],
             "stopped": false
           }
         ],
@@ -147,7 +150,8 @@
           {
             "kind": "add_group",
             "group": "Features",
-            "tag": ""
+            "tag": "",
+            "reason": ""
           }
         ],
         "commits": [
@@ -164,7 +168,8 @@
           {
             "kind": "add_group",
             "group": "Fixes",
-            "tag": ""
+            "tag": "",
+            "reason": ""
           }
         ],
         "commits": [
@@ -182,6 +187,7 @@
     "tickets": {},
     "tickets_order": [],
     "ticket_fields_order": [],
-    "missing_tickets": []
+    "missing_tickets": [],
+    "gate_failures": []
   }
 }

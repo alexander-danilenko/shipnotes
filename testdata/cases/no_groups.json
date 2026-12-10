@@ -74,6 +74,7 @@
     "tickets": {},
     "tickets_order": [],
     "ticket_fields_order": [],
-    "missing_tickets": []
+    "missing_tickets": [],
+    "gate_failures": []
   }
 }

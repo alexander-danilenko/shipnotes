@@ -1,0 +1,302 @@
+{
+  "notes": {
+    "generated_at": "2026-12-08T10:30:00Z",
+    "repository_url": "https://github.com/acme/widgets",
+    "run": {
+      "range_start": {
+        "ref": "v1.0.0",
+        "hash": "9999999aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "source": "newest_tag"
+      },
+      "range_end": {
+        "ref": "HEAD",
+        "hash": "3333333bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "shipped_ref": {
+        "ref": "origin/main",
+        "source": "default_branch"
+      },
+      "remote": "",
+      "jira_filter_jql": "fixVersion = 1.2.0"
+    },
+    "commits": {
+      "1111111bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": {
+        "hash": "1111111bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "short_hash": "1111111",
+        "url": "https://github.com/acme/widgets/commit/1111111bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "topic": "fe-1: add login (#7)",
+        "body": "fe-1: add login (#7)",
+        "authors": [
+          "Jane Smith"
+        ],
+        "groups": [
+          "Ready"
+        ],
+        "tags": [],
+        "tickets": [
+          "FE-1"
+        ],
+        "pull_requests": [
+          {
+            "number": 7,
+            "url": "https://github.com/acme/widgets/pull/7"
+          }
+        ],
+        "routed_by": [
+          {
+            "rule": "routing[0]",
+            "added_groups": [
+              "Ready"
+            ],
+            "added_tags": [],
+            "added_failures": [],
+            "stopped": false
+          }
+        ],
+        "already_shipped": false,
+        "shipped_evidence": []
+      },
+      "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": {
+        "hash": "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "short_hash": "2222222",
+        "url": "https://github.com/acme/widgets/commit/2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "topic": "OPS-2 FE-1: tune pool",
+        "body": "OPS-2 FE-1: tune pool\n\nCo-authored-by: Bob <bob@acme.com>",
+        "authors": [
+          "Jane Smith",
+          "Bob"
+        ],
+        "groups": [
+          "Ready"
+        ],
+        "tags": [],
+        "tickets": [
+          "OPS-2",
+          "FE-1"
+        ],
+        "pull_requests": [],
+        "routed_by": [
+          {
+            "rule": "routing[0]",
+            "added_groups": [
+              "Ready"
+            ],
+            "added_tags": [],
+            "added_failures": [],
+            "stopped": false
+          }
+        ],
+        "already_shipped": false,
+        "shipped_evidence": []
+      },
+      "3333333bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": {
+        "hash": "3333333bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "short_hash": "3333333",
+        "url": "https://github.com/acme/widgets/commit/3333333bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "topic": "FE-50: unrelated tweak",
+        "body": "FE-50: unrelated tweak",
+        "authors": [
+          "Bob"
+        ],
+        "groups": [
+          "Outside release"
+        ],
+        "tags": [],
+        "tickets": [],
+        "pull_requests": [],
+        "routed_by": [
+          {
+            "rule": "routing[1]",
+            "added_groups": [
+              "Outside release"
+            ],
+            "added_tags": [],
+            "added_failures": [
+              "ticket not in this release's filter"
+            ],
+            "stopped": false
+          }
+        ],
+        "already_shipped": false,
+        "shipped_evidence": []
+      }
+    },
+    "commits_order": [
+      "1111111bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "3333333bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    ],
+    "skipped_commits": {},
+    "skipped_commits_order": [],
+    "groups": {
+      "Outside release": {
+        "commits": [
+          "3333333bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        ],
+        "tickets": {},
+        "tickets_order": []
+      },
+      "Ready": {
+        "commits": [
+          "1111111bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        ],
+        "tickets": {
+          "FE-1": [
+            "1111111bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          ],
+          "OPS-2": [
+            "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          ]
+        },
+        "tickets_order": [
+          "FE-1",
+          "OPS-2"
+        ]
+      }
+    },
+    "groups_order": [
+      "Ready",
+      "Outside release"
+    ],
+    "ungrouped": [],
+    "rules": {
+      "routing[0]": {
+        "id": "routing[0]",
+        "name": "",
+        "index": 0,
+        "actions": [
+          {
+            "kind": "add_group",
+            "group": "Ready",
+            "tag": "",
+            "reason": ""
+          }
+        ],
+        "commits": [
+          "1111111bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        ],
+        "skipped_commits": []
+      },
+      "routing[1]": {
+        "id": "routing[1]",
+        "name": "",
+        "index": 1,
+        "actions": [
+          {
+            "kind": "add_group",
+            "group": "Outside release",
+            "tag": "",
+            "reason": ""
+          },
+          {
+            "kind": "fail",
+            "group": "",
+            "tag": "",
+            "reason": "ticket not in this release's filter"
+          }
+        ],
+        "commits": [
+          "3333333bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        ],
+        "skipped_commits": []
+      }
+    },
+    "rules_order": [
+      "routing[0]",
+      "routing[1]"
+    ],
+    "projects": {
+      "FE": {
+        "key": "FE",
+        "title": "Frontend",
+        "tickets": [
+          "FE-9",
+          "FE-1"
+        ]
+      },
+      "OPS": {
+        "key": "OPS",
+        "title": "OPS",
+        "tickets": [
+          "OPS-2"
+        ]
+      }
+    },
+    "projects_order": [
+      "FE",
+      "OPS"
+    ],
+    "tickets": {
+      "FE-1": {
+        "key": "FE-1",
+        "project": "FE",
+        "title": "Add login",
+        "status": "Done",
+        "created_at": "2026-12-01T09:00:00Z",
+        "url": "https://acme.atlassian.net/browse/FE-1",
+        "match_filter": true,
+        "missing_in_range": false,
+        "commits": [
+          "1111111bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        ],
+        "tags": [],
+        "fields": {}
+      },
+      "FE-9": {
+        "key": "FE-9",
+        "project": "FE",
+        "title": "Document the API",
+        "status": "In Progress",
+        "created_at": "2026-11-20T08:30:00+02:00",
+        "url": "https://acme.atlassian.net/browse/FE-9",
+        "match_filter": true,
+        "missing_in_range": true,
+        "commits": [],
+        "tags": [],
+        "fields": {}
+      },
+      "OPS-2": {
+        "key": "OPS-2",
+        "project": "OPS",
+        "title": "",
+        "status": "",
+        "created_at": "",
+        "url": "https://acme.atlassian.net/browse/OPS-2",
+        "match_filter": true,
+        "missing_in_range": false,
+        "commits": [
+          "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        ],
+        "tags": [],
+        "fields": {}
+      }
+    },
+    "tickets_order": [
+      "FE-9",
+      "FE-1",
+      "OPS-2"
+    ],
+    "ticket_fields_order": [],
+    "missing_tickets": [
+      "FE-9"
+    ],
+    "gate_failures": [
+      {
+        "check": "rule",
+        "reason": "ticket not in this release's filter",
+        "commit": "3333333bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "ticket": ""
+      },
+      {
+        "check": "missing_tickets",
+        "reason": "ticket is in the Jira filter but no commit in the range carries it",
+        "commit": "",
+        "ticket": "FE-9"
+      }
+    ]
+  }
+}

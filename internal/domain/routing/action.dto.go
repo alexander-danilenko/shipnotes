@@ -8,4 +8,6 @@ type Action struct {
 	Group string
 	// Tag is the label name, used only by Tag.
 	Tag string
+	// Reason is the gate failure's reason, used only by Fail.
+	Reason string
 }

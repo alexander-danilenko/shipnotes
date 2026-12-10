@@ -42,6 +42,7 @@
               "Already shipped"
             ],
             "added_tags": [],
+            "added_failures": [],
             "stopped": true
           }
         ],
@@ -87,6 +88,7 @@
               "Already shipped"
             ],
             "added_tags": [],
+            "added_failures": [],
             "stopped": true
           }
         ],
@@ -124,12 +126,14 @@
               "Features"
             ],
             "added_tags": [],
+            "added_failures": [],
             "stopped": false
           },
           {
             "rule": "routing[3]",
             "added_groups": [],
             "added_tags": [],
+            "added_failures": [],
             "stopped": false
           }
         ],
@@ -184,6 +188,7 @@
             "rule": "skip_merges",
             "added_groups": [],
             "added_tags": [],
+            "added_failures": [],
             "stopped": true
           }
         ],
@@ -204,6 +209,7 @@
             "rule": "skip_merges",
             "added_groups": [],
             "added_tags": [],
+            "added_failures": [],
             "stopped": true
           }
         ],
@@ -257,12 +263,14 @@
           {
             "kind": "skip",
             "group": "",
-            "tag": ""
+            "tag": "",
+            "reason": ""
           },
           {
             "kind": "break",
             "group": "",
-            "tag": ""
+            "tag": "",
+            "reason": ""
           }
         ],
         "commits": [],
@@ -279,12 +287,14 @@
           {
             "kind": "add_group",
             "group": "Already shipped",
-            "tag": ""
+            "tag": "",
+            "reason": ""
           },
           {
             "kind": "break",
             "group": "",
-            "tag": ""
+            "tag": "",
+            "reason": ""
           }
         ],
         "commits": [
@@ -301,7 +311,8 @@
           {
             "kind": "add_group",
             "group": "Features",
-            "tag": ""
+            "tag": "",
+            "reason": ""
           }
         ],
         "commits": [
@@ -317,7 +328,8 @@
           {
             "kind": "add_group",
             "group": "Features",
-            "tag": ""
+            "tag": "",
+            "reason": ""
           }
         ],
         "commits": [
@@ -333,7 +345,8 @@
           {
             "kind": "add_group",
             "group": "Never",
-            "tag": ""
+            "tag": "",
+            "reason": ""
           }
         ],
         "commits": [],
@@ -352,6 +365,7 @@
     "tickets": {},
     "tickets_order": [],
     "ticket_fields_order": [],
-    "missing_tickets": []
+    "missing_tickets": [],
+    "gate_failures": []
   }
 }

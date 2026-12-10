@@ -8,14 +8,17 @@ import (
 )
 
 // Action is one routing action. In YAML it is either a bare word (`skip`,
-// `break`) or a one-entry map (`add_group: Fixes`, `tag: breaking`).
+// `break`) or a one-entry map (`add_group: Fixes`, `tag: breaking`,
+// `fail: "not in this release"`).
 type Action struct {
-	Kind  ActionKind
-	Group string // set only for ActionAddGroup
-	Tag   string // set only for ActionTag
+	Kind   ActionKind
+	Group  string // set only for ActionAddGroup
+	Tag    string // set only for ActionTag
+	Reason string // set only for ActionFail
 }
 
-// UnmarshalYAML reads the bare-word, `add_group:` and `tag:` forms of an action.
+// UnmarshalYAML reads the bare-word, `add_group:`, `tag:` and `fail:` forms of
+// an action.
 func (a *Action) UnmarshalYAML(node *yaml.Node) error {
 	if node.Kind == yaml.ScalarNode {
 		if kind := ActionKind(node.Value); kind == ActionSkip || kind == ActionBreak {
@@ -25,7 +28,8 @@ func (a *Action) UnmarshalYAML(node *yaml.Node) error {
 		}
 
 		return shapeError(node,
-			fmt.Sprintf("unknown action %q (want skip, break, add_group: <name> or tag: <name>)", node.Value))
+			fmt.Sprintf("unknown action %q (want skip, break, add_group: <name>, tag: <name> or fail: <reason>)",
+				node.Value))
 	}
 
 	if node.Kind == yaml.MappingNode && len(node.Content) == 2 && node.Content[1].Kind == yaml.ScalarNode {
@@ -40,10 +44,14 @@ func (a *Action) UnmarshalYAML(node *yaml.Node) error {
 			a.Kind, a.Tag = ActionTag, value
 
 			return nil
+		case ActionFail:
+			a.Kind, a.Reason = ActionFail, value
+
+			return nil
 		case ActionSkip, ActionBreak:
 			// Bare words only; fall through to the shape error below.
 		}
 	}
 
-	return shapeError(node, "an action must be skip, break, add_group: <name> or tag: <name>")
+	return shapeError(node, "an action must be skip, break, add_group: <name>, tag: <name> or fail: <reason>")
 }

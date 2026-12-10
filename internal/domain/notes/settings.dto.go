@@ -33,6 +33,9 @@ type Settings struct {
 	// and body into a Markdown link to the ticket. No request checks that the
 	// ticket exists.
 	ReplaceTicketLinks bool
+	// FailOn are the run-wide gate checks to apply: GateMissingTickets and
+	// GateUngrouped. Empty turns them off; fail actions still apply.
+	FailOn []GateCheck
 	// Run is how the caller chose the range and shipped ref; it is written to
 	// the notes as it is.
 	Run Run

@@ -1,6 +1,6 @@
 # `notes` — the release-notes model
 
-The release-notes model and the builder that assembles it. The builder takes the range's commits, finds each commit's ticket keys, loads the tickets, runs the routing rules, orders groups, projects and tickets, and optionally rewrites pull-request, hash and ticket references into links. It also records how the run chose its range, what each routing rule matched, the commits a rule skipped, and why a commit counts as already shipped. The model is index-rich: it is exactly what the JSON output and every Markdown template read.
+The release-notes model and the builder that assembles it. The builder takes the range's commits, finds each commit's ticket keys, loads the tickets, runs the routing rules, orders groups, projects and tickets, and optionally rewrites pull-request, hash and ticket references into links. It also records how the run chose its range, what each routing rule matched, the commits a rule skipped, why a commit counts as already shipped, and the gate failures that block the release. The model is index-rich: it is exactly what the JSON output and every Markdown template read.
 
 ## File map
 
@@ -16,6 +16,7 @@ DTOs
   release_notes.dto.go                  ReleaseNotes: the whole model, the root of the JSON output.
   commit.dto.go                         One commit kept in the notes.
   coordinates.dto.go                    The repository and Jira base URLs links are built from.
+  gate_failure.dto.go                   One reason the release gate failed.
   group.dto.go                          One group: its commits and its own tickets index.
   project.dto.go                        One Jira project with tickets in the notes.
   project_name.dto.go                   A configured Jira project title.
@@ -33,17 +34,18 @@ DTOs
   ticket.dto.go                         One Jira ticket in the notes.
 Enums
   evidence_location.enum.go             Where the commit a piece of evidence names is: commits, skipped commits or shipped ref.
+  gate_check.enum.go                    What found a gate failure: rule, missing_tickets or ungrouped.
   range_start_source.enum.go            Where the range start came from: argument, last_ref or newest tag.
   shipped_ref_source.enum.go            Where the shipped ref came from: config, default branch or none.
 Helpers
   links.go                              Commit, pull-request and ticket URLs; link rewriting in commit text.
   ordering.go                           Ordering helpers: config order first, tickets by date then key.
-  release_notes_assembly.go             Builder-only ReleaseNotes methods that add commits, skipped commits, rules, projects and tickets.
+  release_notes_assembly.go             Builder-only ReleaseNotes methods that add commits, skipped commits, rules, projects, tickets and gate failures.
   resolved_ticket.go                    Everything derived about one ticket key, worked out once.
 Package doc
   doc.go                                Package documentation.
 Tests
-  builder.service_test.go               Grouping, ordering, filters, missing tickets, the routing record and shipped evidence.
+  builder.service_test.go               Grouping, ordering, filters, missing tickets, the routing record, shipped evidence and gate failures.
   builder_github_links.service_test.go  GitHub link rewriting.
   builder_ticket_links.service_test.go  Jira ticket link rewriting.
 ```

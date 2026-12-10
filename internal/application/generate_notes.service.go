@@ -43,7 +43,8 @@ func New(
 
 // Run executes the full flow: validate the commit, read the commits, resolve the
 // filter's ticket keys from the JQL query (when given), build the model, render
-// it, and write it to disk.
+// it, and write it to disk. The result carries the model, gate failures
+// included, for the caller to report.
 func (s *Service) Run(ctx context.Context, in Input) (Result, error) {
 	valid, err := s.repo.Validate(ctx, in.CommitHash)
 	if err != nil {
@@ -87,5 +88,7 @@ func (s *Service) Run(ctx context.Context, in Input) (Result, error) {
 		return Result{}, err
 	}
 
-	return Result{CommitCount: len(commits), OutputPath: finalPath}, nil
+	// The notes are on disk before the caller checks the gate, so a failed gate
+	// always leaves a complete notes file behind.
+	return Result{CommitCount: len(commits), OutputPath: finalPath, Notes: data}, nil
 }

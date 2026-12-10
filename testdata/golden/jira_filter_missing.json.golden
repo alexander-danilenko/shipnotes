@@ -49,6 +49,7 @@
             "Ready"
           ],
           "added_tags": [],
+          "added_failures": [],
           "stopped": false
         }
       ],
@@ -81,6 +82,7 @@
             "Ready"
           ],
           "added_tags": [],
+          "added_failures": [],
           "stopped": false
         }
       ],
@@ -109,6 +111,7 @@
             "Outside release"
           ],
           "added_tags": [],
+          "added_failures": [],
           "stopped": false
         }
       ],
@@ -165,7 +168,8 @@
         {
           "kind": "add_group",
           "group": "Ready",
-          "tag": ""
+          "tag": "",
+          "reason": ""
         }
       ],
       "commits": [
@@ -182,7 +186,8 @@
         {
           "kind": "add_group",
           "group": "Outside release",
-          "tag": ""
+          "tag": "",
+          "reason": ""
         }
       ],
       "commits": [
@@ -270,5 +275,6 @@
   "ticket_fields_order": [],
   "missing_tickets": [
     "FE-9"
-  ]
+  ],
+  "gate_failures": []
 }

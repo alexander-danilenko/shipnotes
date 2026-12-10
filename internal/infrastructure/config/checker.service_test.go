@@ -248,6 +248,47 @@ func TestGate1_UnknownPreprocessor(t *testing.T) {
 	}
 }
 
+func TestGate1_UnknownFailOnCheck(t *testing.T) {
+	_, err := LoadFiles(writeFiles(t, map[string]string{".shipnotes.yml": "fail_on: [filter_mismatch]\n"}))
+
+	problems := gateError(t, err, GatePrimary).Problems
+	if len(problems) != 1 || problems[0].Path != "fail_on[0]" || !strings.Contains(problems[0].Message, "filter_mismatch") {
+		t.Errorf("problems = %+v, want one on fail_on[0] naming filter_mismatch", problems)
+	}
+}
+
+// fail_on: missing_tickets can only fire with Jira on and a filter query set.
+func TestGate3_MissingTicketsCheckNeedsJiraAndFilter(t *testing.T) {
+	jira := "jira:\n  enabled: true\n  base_url: https://acme.atlassian.net\n  email: me@acme.com\n  token: secret\n"
+	tests := map[string]struct {
+		file string
+		want string
+	}{
+		"jira off":  {file: "fail_on: [ungrouped, missing_tickets]\n", want: "needs Jira"},
+		"no filter": {file: jira + "fail_on: [missing_tickets]\n", want: "needs jira.filter.jql"},
+		"filter":    {file: jira + "  filter:\n    jql: project = FE\nfail_on: [missing_tickets]\n"},
+	}
+
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			_, err := Finalize(mustLoad(t, map[string]string{".shipnotes.yml": test.file}), nil)
+			if test.want == "" {
+				if err != nil {
+					t.Fatalf("err = %v, want none", err)
+				}
+
+				return
+			}
+
+			problems := gateError(t, err, GateOverrides).Problems
+			if len(problems) != 1 || !strings.HasPrefix(problems[0].Path, "fail_on[") ||
+				!strings.Contains(problems[0].Message, test.want) {
+				t.Errorf("problems = %+v, want one on fail_on saying %q", problems, test.want)
+			}
+		})
+	}
+}
+
 // The Jira templates set an empty JQL and still route ticket_filter_match.
 func TestGate3_FilterMatchWithEmptyJQLIsValid(t *testing.T) {
 	files := mustLoad(t, map[string]string{".shipnotes.yml": `jira:
@@ -466,6 +507,7 @@ routing:
     actions: []
   - actions: [{add_group: ""}]
   - actions: [{tag: ok}, {tag: "<b>"}, {tag: ""}, {tag: UI}, {tag: -x}]
+  - actions: [{fail: ok}, {fail: ""}]
 `}))
 
 	problems := gateError(t, err, GatePrimary).Problems
@@ -476,7 +518,7 @@ routing:
 	}
 
 	want := "routing[0].subject,routing[0].actions,routing[1].actions[0],routing[2].actions[1],routing[2].actions[2]," +
-		"routing[2].actions[3],routing[2].actions[4]"
+		"routing[2].actions[3],routing[2].actions[4],routing[3].actions[1]"
 	if got := strings.Join(paths, ","); got != want {
 		t.Errorf("paths = %s, want %s", got, want)
 	}

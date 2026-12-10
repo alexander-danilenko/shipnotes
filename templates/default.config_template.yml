@@ -117,6 +117,12 @@ env_files:
 #                      Each of the commit's tickets lists its tags too. It takes
 #                      lowercase letters, digits, _ and -, starting with a letter
 #                      or digit.
+# - fail: <reason>     fails the release gate for the commit: the notes are
+#                      still written, each failure is printed, and shipnotes
+#                      exits with code 2 (see fail_on). Later actions and rules
+#                      still run, and a skip after it keeps the commit in the
+#                      notes, so the commit that blocks the release is never
+#                      hidden. The reason must not be empty.
 #
 # Rule names
 # Optional. name: gives a rule the id the JSON output uses for it (in rules
@@ -161,6 +167,21 @@ env_files:
 #   "PROJ-123" -> "[PROJ-123](<base_url>/browse/PROJ-123)". Only the commit's
 #   own keys are linked, and nothing checks that the ticket exists. Jira only.
 # preprocessors: [github_markdown_links, jira_markdown_links]
+
+# Run-wide release gate checks. When one finds anything, shipnotes still writes
+# the notes, prints each failure, and exits with code 2 instead of 0, so CI can
+# block a release (exit code 1 stays "shipnotes itself failed"). A routing
+# rule's fail action adds commit-level checks, such as
+#   - ticket_filter_match: false
+#     actions:
+#       - fail: "ticket not in this release's filter"
+# The JSON output lists every failure under gate_failures.
+# - missing_tickets: fails for each ticket the jira.filter.jql query returned
+#   that no commit in the range carries. Needs jira.enabled and
+#   jira.filter.jql.
+# - ungrouped: fails for each commit no routing rule put in a group.
+# Turn the checks off for one run with --fail_on=[].
+fail_on: []
 
 jira:
   # Jira is off unless this is true. When it is off, no other jira key is used,

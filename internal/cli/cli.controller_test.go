@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alexander-danilenko/shipnotes/internal/domain/notes"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/terminal"
 )
 
@@ -173,6 +174,39 @@ func TestRunEndToEndPrependedRuleSkips(t *testing.T) {
 
 	if want := []string{"feat: a", "fix: b"}; !slices.Equal(notes.topics(), want) {
 		t.Errorf("commits = %v, want %v", notes.topics(), want)
+	}
+}
+
+// A fail action, or a fail_on check that finds anything, still writes the
+// notes, prints each failure and exits with code 2; with fail_on emptied for
+// the run and no fail action, the same range exits 0.
+func TestRunGateFailureExitsTwoAfterWritingTheNotes(t *testing.T) {
+	repoDir := releaseRepo(t)
+	notesPath := filepath.Join(repoDir, "SHIPNOTES.md")
+
+	var stderr strings.Builder
+
+	code := Run([]string{
+		"--repo-dir", repoDir,
+		`--routing=[{"subject":"/^fix/i","actions":[{"fail":"fixes need a ticket"},{"add_group":"Fixes"}]}]`,
+		`--fail_on=["ungrouped"]`,
+	}, "test", io.Discard, &stderr)
+	if code != exitGateFailed {
+		t.Fatalf("exit code = %d, want %d; stderr:\n%s", code, exitGateFailed, stderr.String())
+	}
+
+	if _, err := os.Stat(notesPath); err != nil {
+		t.Errorf("the notes were not written: %v", err)
+	}
+
+	for _, want := range []string{"Release gate failed (3)", "fixes need a ticket: ", "fix: b", "commit is in no group: "} {
+		if !strings.Contains(stderr.String(), want) {
+			t.Errorf("stderr misses %q:\n%s", want, stderr.String())
+		}
+	}
+
+	if code := Run([]string{"--repo-dir", repoDir, "--fail_on=[]"}, "test", io.Discard, io.Discard); code != exitOK {
+		t.Errorf("exit code with the gate off = %d, want %d", code, exitOK)
 	}
 }
 
@@ -381,6 +415,37 @@ func TestRunGithubLinksUnreachableRemote(t *testing.T) {
 
 	if _, err := os.Stat(filepath.Join(repoDir, "SHIPNOTES.md")); err == nil {
 		t.Error("notes were written despite the unreadable pull requests")
+	}
+}
+
+// A commit's gate failure names its short hash and topic; a missing ticket's
+// names its key and title.
+func TestGateFailureLine(t *testing.T) {
+	model := notes.ReleaseNotes{
+		Commits: map[string]notes.Commit{"abc1234full": {ShortHash: "abc1234", Topic: "fix: login"}},
+		Tickets: map[string]notes.Ticket{"FE-9": {Key: "FE-9", Title: "Document the API"}},
+	}
+
+	tests := map[string]struct {
+		failure notes.GateFailure
+		want    string
+	}{
+		"commit": {
+			failure: notes.GateFailure{Check: notes.GateRule, Reason: "needs a ticket", Commit: "abc1234full"},
+			want:    "   needs a ticket: abc1234 fix: login",
+		},
+		"ticket": {
+			failure: notes.GateFailure{Check: notes.GateMissingTickets, Reason: "missing", Ticket: "FE-9"},
+			want:    "   missing: FE-9 Document the API",
+		},
+	}
+
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			if got := gateFailureLine(model, test.failure); got != test.want {
+				t.Errorf("gateFailureLine = %q, want %q", got, test.want)
+			}
+		})
 	}
 }
 

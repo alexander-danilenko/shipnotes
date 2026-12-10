@@ -94,23 +94,27 @@ func (b *Builder) Build(ctx context.Context, commits []commit.Commit, filterKeys
 	model.GroupsOrder = orderNames(model.Groups, b.settings.Groups)
 	model.setTicketsOrder()
 	model.addProjects(b.settings.Projects, resolved)
+	model.addGateFailures(kept, b.settings.FailOn)
 
 	return model, nil
 }
 
 // routedCommit is a commit the routing rules ran over, with the groups it
-// joined, the tags it got, all of its ticket keys (never nil) and the steps of the rules that
-// matched it.
+// joined, the tags it got, the gate failures its rules recorded, all of its
+// ticket keys (never nil) and the steps of the rules that matched it.
 type routedCommit struct {
-	commit commit.Commit
-	groups []string
-	tags   []string
-	keys   []string
-	steps  []routing.Step
+	commit   commit.Commit
+	groups   []string
+	tags     []string
+	failures []string
+	keys     []string
+	steps    []routing.Step
 }
 
 // classify runs every commit through the routing rules, and returns the commits
-// that are kept and those a skip dropped, each in order. They are collected
+// that are kept and those a skip dropped, each in order. A skipped commit with
+// a gate failure is kept, so the commit that blocks the release is never
+// hidden and every gate failure names a commit in the notes. They are collected
 // before any is added to the model so the GitHub index is asked once for the
 // range.
 func (b *Builder) classify(
@@ -128,7 +132,7 @@ func (b *Builder) classify(
 		}
 
 		result := routing.Classify(b.settings.Rules, routed)
-		if result.Skipped {
+		if result.Skipped && len(result.Failures) == 0 {
 			skipped = append(skipped, routedCommit{commit: c, steps: result.Steps})
 
 			continue
@@ -136,8 +140,8 @@ func (b *Builder) classify(
 
 		// keys is non-nil so a commit with no tickets writes "tickets": [].
 		kept = append(kept, routedCommit{
-			commit: c, groups: result.Groups, tags: result.Tags, keys: append([]string{}, keys...),
-			steps: result.Steps,
+			commit: c, groups: result.Groups, tags: result.Tags, failures: result.Failures,
+			keys: append([]string{}, keys...), steps: result.Steps,
 		})
 	}
 

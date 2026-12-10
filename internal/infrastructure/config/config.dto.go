@@ -10,6 +10,7 @@ type Config struct {
 	Groups        []Group        `yaml:"groups"`
 	Routing       []Rule         `yaml:"routing"`
 	Preprocessors []Preprocessor `yaml:"preprocessors"`
+	FailOn        []FailCheck    `yaml:"fail_on"`
 	Jira          Jira           `yaml:"jira"`
 	Git           Git            `yaml:"git"`
 	Github        Github         `yaml:"github"`

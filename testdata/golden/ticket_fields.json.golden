@@ -47,6 +47,7 @@
             "Features"
           ],
           "added_tags": [],
+          "added_failures": [],
           "stopped": false
         },
         {
@@ -55,6 +56,7 @@
           "added_tags": [
             "ui"
           ],
+          "added_failures": [],
           "stopped": false
         },
         {
@@ -63,6 +65,7 @@
           "added_tags": [
             "breaking"
           ],
+          "added_failures": [],
           "stopped": false
         }
       ],
@@ -95,6 +98,7 @@
             "Fixes"
           ],
           "added_tags": [],
+          "added_failures": [],
           "stopped": false
         },
         {
@@ -103,6 +107,7 @@
           "added_tags": [
             "breaking"
           ],
+          "added_failures": [],
           "stopped": false
         }
       ],
@@ -136,6 +141,7 @@
             "Fixes"
           ],
           "added_tags": [],
+          "added_failures": [],
           "stopped": false
         },
         {
@@ -144,6 +150,7 @@
           "added_tags": [
             "ui"
           ],
+          "added_failures": [],
           "stopped": false
         }
       ],
@@ -172,6 +179,7 @@
             "Fixes"
           ],
           "added_tags": [],
+          "added_failures": [],
           "stopped": false
         }
       ],
@@ -255,7 +263,8 @@
         {
           "kind": "add_group",
           "group": "Features",
-          "tag": ""
+          "tag": "",
+          "reason": ""
         }
       ],
       "commits": [
@@ -271,7 +280,8 @@
         {
           "kind": "add_group",
           "group": "Fixes",
-          "tag": ""
+          "tag": "",
+          "reason": ""
         }
       ],
       "commits": [
@@ -289,7 +299,8 @@
         {
           "kind": "tag",
           "group": "",
-          "tag": "ui"
+          "tag": "ui",
+          "reason": ""
         }
       ],
       "commits": [
@@ -306,7 +317,8 @@
         {
           "kind": "tag",
           "group": "",
-          "tag": "breaking"
+          "tag": "breaking",
+          "reason": ""
         }
       ],
       "commits": [
@@ -407,5 +419,6 @@
   ],
   "missing_tickets": [
     "PROJ-9"
-  ]
+  ],
+  "gate_failures": []
 }

@@ -16,7 +16,7 @@ Ports
   writer.port.go                  Port: writes the rendered notes and returns where they went.
 DTOs
   input.dto.go                    What the caller passes in: range start, output path, JQL.
-  result.dto.go                   What the run reports back: commit count and output path.
+  result.dto.go                   What the run reports back: commit count, output path and the model, gate failures included.
 Tests
   generate_notes.service_test.go  Run against fake ports.
   render_notes.service_test.go    RenderService against fake ports: the flow, and errors naming the input.

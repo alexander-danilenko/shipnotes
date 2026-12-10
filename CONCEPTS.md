@@ -6,7 +6,7 @@ Shared domain vocabulary for this project — entities, named processes, and sta
 
 ### Range
 
-The commits between the range start and the current checkout — the unit of work that one set of release notes describes. The range start is the ref the user names, else `git.last_ref`, else the newest release tag `HEAD` contains. Everything reported is derived from the range: nothing outside it appears, and a commit inside it leaves the notes only when a routing rule says `skip`.
+The commits between the range start and the current checkout — the unit of work that one set of release notes describes. The range start is the ref the user names, else `git.last_ref`, else the newest release tag `HEAD` contains. Everything reported is derived from the range: nothing outside it appears, and a commit inside it leaves the notes only when a routing rule says `skip`, and not even then when it has a **gate failure**.
 
 ### Release list
 
@@ -38,7 +38,7 @@ A named section of the notes. The config's `groups` list fixes their order; a co
 
 ### Routing rule
 
-One ordered rule in `routing`: conditions on a commit that must all hold, and actions to apply when they do — add the commit to a group, `tag` it with a label shown beside it, `skip` it, or `break` so later rules do not run. Routing rules replaced v1's fixed gates, and the commit parsers of early v2.
+One ordered rule in `routing`: conditions on a commit that must all hold, and actions to apply when they do — add the commit to a group, `tag` it with a label shown beside it, `fail` the release gate for it, `skip` it, or `break` so later rules do not run. Routing rules replaced v1's fixed gates, and the commit parsers of early v2.
 
 ### Rule id
 
@@ -50,7 +50,7 @@ What one matching **routing rule** did to one commit: its **rule id**, the group
 
 ### Skipped commit
 
-A commit a routing rule's `skip` dropped from the notes. It is not hidden: the output keeps it apart from the kept commits, with its raw text, its **routing steps** and its **shipped evidence**, but in no group and with no tickets.
+A commit a routing rule's `skip` dropped from the notes, unless a `fail` action gave it a **gate failure** first: that commit stays in the notes. A skipped commit is not hidden: the output keeps it apart from the kept commits, with its raw text, its **routing steps** and its **shipped evidence**, but in no group and with no tickets.
 
 ### Condition
 
@@ -63,6 +63,14 @@ A named step that rewrites each commit's text after routing and before the outpu
 ### Gate (v1)
 
 In v1, a fixed rule that moved commits or issues out of the release summary into a section of their own — exclusion, then reverts, then already-shipped. Each became a routing rule the config controls: exclusion is a `skip`, reverts a `/^revert/i` rule, already-shipped an `already_shipped` condition. The principle carries over: work is relocated into a section that says why, rather than hidden.
+
+### Gate failure
+
+One reason the release gate failed: a routing rule's `fail` action matched a commit, or a **fail check** found something. The run still writes the notes, prints each gate failure, and exits with code `2`; the JSON output lists them under `gate_failures`, each naming the commit or the missing ticket. A commit with a gate failure stays in the notes even when a later `skip` matches it, so the commit that blocks the release is never hidden.
+
+### Fail check
+
+One run-wide release gate check listed under `fail_on`: `missing_tickets` (a ticket the Jira filter returned that no commit in the range carries) or `ungrouped` (a commit no routing rule put in a group). Each finding is a **gate failure**. Not to be confused with a **validation gate**, which checks the config.
 
 ### Validation gate
 

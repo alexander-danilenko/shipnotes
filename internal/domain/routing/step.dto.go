@@ -11,6 +11,9 @@ type Step struct {
 	// AddedTags are the tags this rule newly added, in order, like AddedGroups.
 	// Never nil.
 	AddedTags []string
+	// AddedFailures are the gate failure reasons this rule newly recorded, in
+	// order, like AddedGroups. Never nil.
+	AddedFailures []string
 	// Stopped is true when this rule's break or skip ended evaluation.
 	Stopped bool
 }

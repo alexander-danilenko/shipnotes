@@ -38,6 +38,7 @@ func newModel(settings Settings) ReleaseNotes {
 		TicketsOrder:        []string{},
 		TicketFieldsOrder:   append([]string{}, settings.TicketFields...),
 		MissingTickets:      []string{},
+		GateFailures:        []GateFailure{},
 	}
 }
 
@@ -50,7 +51,9 @@ func indexRules(configured []routing.Rule) (map[string]Rule, []string) {
 	for index, rule := range configured {
 		actions := make([]RuleAction, 0, len(rule.Actions))
 		for _, action := range rule.Actions {
-			actions = append(actions, RuleAction{Kind: action.Kind.String(), Group: action.Group, Tag: action.Tag})
+			actions = append(actions, RuleAction{
+				Kind: action.Kind.String(), Group: action.Group, Tag: action.Tag, Reason: action.Reason,
+			})
 		}
 
 		rules[rule.ID] = Rule{
@@ -152,10 +155,11 @@ func (m *ReleaseNotes) recordSteps(steps []routing.Step, hash string, skipped bo
 
 	for _, step := range steps {
 		routedBy = append(routedBy, RoutingStep{
-			Rule:        step.RuleID,
-			AddedGroups: append([]string{}, step.AddedGroups...),
-			AddedTags:   append([]string{}, step.AddedTags...),
-			Stopped:     step.Stopped,
+			Rule:          step.RuleID,
+			AddedGroups:   append([]string{}, step.AddedGroups...),
+			AddedTags:     append([]string{}, step.AddedTags...),
+			AddedFailures: append([]string{}, step.AddedFailures...),
+			Stopped:       step.Stopped,
 		})
 
 		rule := m.Rules[step.RuleID]
@@ -255,4 +259,36 @@ func (m *ReleaseNotes) addMissingTickets(filterKeys []string, resolved map[strin
 
 	maps.Copy(m.Tickets, missing)
 	m.MissingTickets = orderTickets(missing)
+}
+
+// addGateFailures lists the gate failures, in order: each kept commit's fail
+// action reasons, oldest commit first; then, when failOn lists them, the
+// Ungrouped commits and the missing tickets. It runs after the commits and
+// missing tickets are in the model.
+func (m *ReleaseNotes) addGateFailures(kept []routedCommit, failOn []GateCheck) {
+	for _, k := range kept {
+		for _, reason := range k.failures {
+			m.GateFailures = append(m.GateFailures, GateFailure{
+				Check: GateRule, Reason: reason, Commit: k.commit.CanonicalHash,
+			})
+		}
+	}
+
+	if slices.Contains(failOn, GateUngrouped) {
+		for _, hash := range m.Ungrouped {
+			m.GateFailures = append(m.GateFailures, GateFailure{
+				Check: GateUngrouped, Reason: "commit is in no group", Commit: hash,
+			})
+		}
+	}
+
+	if slices.Contains(failOn, GateMissingTickets) {
+		for _, key := range m.MissingTickets {
+			m.GateFailures = append(m.GateFailures, GateFailure{
+				Check:  GateMissingTickets,
+				Reason: "ticket is in the Jira filter but no commit in the range carries it",
+				Ticket: key,
+			})
+		}
+	}
 }

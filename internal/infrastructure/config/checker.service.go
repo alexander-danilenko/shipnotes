@@ -33,6 +33,7 @@ func (c *checker) run() Config {
 	c.rules(config)
 	c.patterns(config)
 	c.preprocessors(config)
+	c.failOn(config)
 	c.markdownTemplate(config.Markdown.Template)
 	c.jiraFieldSources(config.Jira.Fields)
 
@@ -180,6 +181,8 @@ func (c *checker) markdownTemplate(text string) {
 func (c *checker) required(config Config) {
 	jira := config.Jira
 
+	c.missingTicketsCheck(config)
+
 	if !jira.Enabled {
 		c.jiraOff(config)
 
@@ -240,6 +243,37 @@ func (c *checker) preprocessors(config Config) {
 		if preprocessor != PreprocessorGithubLinks && preprocessor != PreprocessorJiraLinks {
 			c.add(fmt.Sprintf("preprocessors[%d]", i), fmt.Sprintf(
 				"unknown preprocessor %q (want %s or %s)", preprocessor, PreprocessorGithubLinks, PreprocessorJiraLinks))
+		}
+	}
+}
+
+// failOn checks that every fail_on value is a known check.
+func (c *checker) failOn(config Config) {
+	for i, check := range config.FailOn {
+		if check != FailOnMissingTickets && check != FailOnUngrouped {
+			c.add(fmt.Sprintf("fail_on[%d]", i), fmt.Sprintf(
+				"unknown fail_on check %q (want %s or %s)", check, FailOnMissingTickets, FailOnUngrouped))
+		}
+	}
+}
+
+// missingTicketsCheck reports fail_on: missing_tickets when it can never fire:
+// only the Jira filter names tickets that may be missing, so it needs Jira on
+// and jira.filter.jql set.
+func (c *checker) missingTicketsCheck(config Config) {
+	for i, check := range config.FailOn {
+		if check != FailOnMissingTickets {
+			continue
+		}
+
+		path := fmt.Sprintf("fail_on[%d]", i)
+
+		switch {
+		case !config.Jira.Enabled:
+			c.add(path, "missing_tickets needs Jira; set jira.enabled to true or remove it", "jira.enabled")
+		case config.Jira.Filter.JQL == "":
+			c.add(path, "missing_tickets needs jira.filter.jql, the query that names the release's tickets",
+				"jira.filter.jql")
 		}
 	}
 }

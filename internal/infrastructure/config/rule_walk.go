@@ -94,7 +94,8 @@ func (c *checker) ruleID(node *yaml.Node, path string, named map[string]string) 
 // rule checks one routing rule, a map of the `actions` key and condition keys,
 // and builds its conditions: every one must hold. The actions were decoded by
 // Action.UnmarshalYAML; this checks that there is at least one, that each
-// add_group names a group and that each tag matches tagPattern.
+// add_group names a group, that each tag matches tagPattern and that each fail
+// gives a reason.
 //
 //nolint:ireturn // reason: an empty rule is an empty routing.All, a broken one has no condition.
 func (c *checker) rule(node *yaml.Node, path string, actions []Action) routing.Condition {
@@ -116,6 +117,10 @@ func (c *checker) rule(node *yaml.Node, path string, actions []Action) routing.C
 
 		if action.Kind == ActionAddGroup && action.Group == "" {
 			c.add(actionPath, "add_group needs a group name")
+		}
+
+		if action.Kind == ActionFail && action.Reason == "" {
+			c.add(actionPath, "fail needs a reason")
 		}
 
 		if action.Kind == ActionTag && !tagPattern.MatchString(action.Tag) {

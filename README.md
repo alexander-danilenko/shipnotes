@@ -29,6 +29,7 @@
 - [TL;DR](#tldr)
 - [Install](#install)
 - [Usage](#usage)
+- [Exit codes](#exit-codes)
 - [Examples](#examples)
 - [Development](#development)
 
@@ -71,7 +72,7 @@ How the configuration works:
 
 1. **Range.** shipnotes reads `<ref>..HEAD`, oldest commit first. Without `<ref>`, the range starts at `git.last_ref`. If that is not set, it starts at the newest tag on `git.remote` that `HEAD` contains.
 2. **Config file.** `.shipnotes.yml` in the repository root holds all settings. An optional, uncommitted `.shipnotes.local.yml` merges over it. Without a config file, shipnotes uses its built-in defaults: it lists every commit with no groups, and tells you to run `shipnotes init`.
-3. **Groups and routing.** `groups` lists the sections in order. `routing` is an ordered list of rules. Each rule has conditions, combined with `and`, `or` and `not`, plus actions: `add_group: <name>`, `tag: <name>`, `skip` and `break`.
+3. **Groups and routing.** `groups` lists the sections in order. `routing` is an ordered list of rules. Each rule has conditions, combined with `and`, `or` and `not`, plus actions: `add_group: <name>`, `tag: <name>`, `fail: <reason>`, `skip` and `break`.
 4. **Preprocessors.** After routing, `github_markdown_links` and `jira_markdown_links` change pull-request numbers, commit hashes and ticket keys into links.
 5. **Output.** `--format=json` writes the release data. The Markdown output is a Go [`text/template`](https://pkg.go.dev/text/template) that reads the same JSON, so you control the layout, and `shipnotes render` turns saved JSON into Markdown again without git or Jira.
 6. **Overrides.** Precedence, lowest to highest: the built-in defaults, `.shipnotes.yml`, `.shipnotes.local.yml`, `SHIPNOTES_*` environment variable, `--dotted.key=` flag. shipnotes validates every layer. Each problem names its source: the file and line, the variable, or the flag.
@@ -124,6 +125,18 @@ shipnotes render <notes.json | -> [--template FILE] [-o FILE | -o -] [--repo-dir
 
 The notes go to the output file, or to stdout with `-o -`. Progress, warnings and errors always go to stderr, so a pipe gets only the notes.
 
+## Exit codes
+
+The exit codes are part of the stable contract:
+
+| Code | Meaning | Notes written? |
+|---|---|---|
+| `0` | Success. | Yes |
+| `1` | An error: a bad argument, an invalid config, a git or Jira failure. | No |
+| `2` | The release gate failed: a `fail` routing action matched, or a `fail_on` check found something. Each failure is printed on stderr and listed under `gate_failures` in the JSON output. | Yes |
+
+On exit code `2` the notes file is complete. A shell `&&` still stops there: `shipnotes && next-step` skips `next-step` when the gate fails, even though the notes are on disk.
+
 ## Examples
 
 ### Choose the range
@@ -145,7 +158,7 @@ shipnotes --format=json -o - | jq .groups_order
 
 ### Sort commits with routing rules
 
-shipnotes runs each commit through the rules from top to bottom. A rule matches when all its conditions hold. Then its actions run: `add_group` adds the commit to a group, `tag` adds a label shown beside the commit as `<kbd>name</kbd>`, `skip` leaves the commit out, and `break` stops the later rules. A commit can be in more than one group and carry several tags; each of its tickets lists the tags of all its commits in the JSON output.
+shipnotes runs each commit through the rules from top to bottom. A rule matches when all its conditions hold. Then its actions run: `add_group` adds the commit to a group, `tag` adds a label shown beside the commit as `<kbd>name</kbd>`, `fail` fails the release gate for the commit (see [Block a release in CI](#block-a-release-in-ci)), `skip` leaves the commit out, and `break` stops the later rules. A commit can be in more than one group and carry several tags; each of its tickets lists the tags of all its commits in the JSON output.
 
 ```yaml
 groups:
@@ -237,6 +250,30 @@ shipnotes loads the files in `env_files` (default `[.env]`) into the environment
 - **With a JQL that returns no tickets:** every ticket has `match_filter: false`, so `ticket_filter_match: false` matches every commit that has a ticket. shipnotes prints a warning.
 
 A commit with no tickets never matches `ticket_filter_match`, with or without a JQL.
+
+### Block a release in CI
+
+A `fail: <reason>` action fails the release gate for each commit its rule matches. The top-level `fail_on` list adds checks over the whole run: `missing_tickets` (a ticket the JQL returned that no commit carries; needs Jira and `jira.filter.jql`) and `ungrouped` (a commit in no group). shipnotes still writes the notes, prints each failure and exits with code `2`:
+
+```yaml
+fail_on: [missing_tickets]
+
+routing:
+  - ticket_filter_match: false
+    actions:
+      - fail: "ticket not in this release's filter"
+      - add_group: Outside Release
+      - break
+```
+
+```bash
+# In CI: block the merge when the gate fails, but keep the notes as an artifact.
+shipnotes -o SHIPNOTES.md; code=$?
+if [ "$code" -eq 2 ]; then echo "Release gate failed"; exit 1; fi
+if [ "$code" -ne 0 ]; then echo "shipnotes failed"; exit "$code"; fi
+```
+
+`fail` does not stop the rules, and a later `skip` does not hide a commit that failed: it stays in the notes. `--fail_on=[]` turns the run-wide checks off for one run.
 
 ### Make links clickable
 
