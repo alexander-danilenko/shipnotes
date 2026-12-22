@@ -79,6 +79,8 @@ fn environment() -> Result<Environment<'static>, minijinja::Error> {
     environment.set_syntax(SyntaxConfig::builder().keep_trailing_newline(true).build()?);
     environment.set_undefined_behavior(UndefinedBehavior::Strict);
     environment.set_auto_escape_callback(|_| AutoEscape::None);
+    // Off by default in a release build. An error about an undefined key then does not name the key.
+    environment.set_debug(true);
     Ok(environment)
 }
 

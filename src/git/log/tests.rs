@@ -84,6 +84,23 @@ async fn commits_after_the_start_are_listed_oldest_first() {
 }
 
 #[tokio::test]
+async fn an_author_without_an_email_is_listed() {
+    let repository = TestRepository::new();
+    let start = repository.commit("a.txt", "a", "feat: a");
+    repository.git(&[
+        "commit",
+        "--quiet",
+        "--allow-empty",
+        "--author=Jane Doe <>",
+        "-m",
+        "feat: b",
+    ]);
+    assert_eq!(repository.git(&["log", "-1", "--format=%an <%ae>"]), "Jane Doe <>");
+    let commits = repository.open().log(&start, None).await.unwrap();
+    assert_eq!(commits[0].authors, ["Jane Doe"]);
+}
+
+#[tokio::test]
 async fn a_range_without_commits_is_empty() {
     let (repository, _remote) = TestRepository::with_releases();
     assert_eq!(repository.open().log("HEAD", None).await.unwrap(), []);
