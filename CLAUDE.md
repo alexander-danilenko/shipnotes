@@ -80,7 +80,7 @@ A change that crosses an architectural boundary updates `ARCHITECTURE.md` in the
 - **Commit messages** are `type(scope): description`. Every subject is release copy: it appears in the release notes.
 - **Stage files by name.** Never use `git add -A` or `git add .`.
 - **No AI or tool attribution** in commits, PRs or issues.
-- **Work on v2 is committed directly to `v2-rust`,** with no PR per ticket. After `just check` passes, agents commit and push there without asking. Never force-push.
+- **Work on v2 is committed directly to `v2-rust`,** with no PR per ticket. Agents commit there without asking after `just check` passed once. They do not push: the owner decides when. Never force-push.
 - **`master` changes only through a PR with a merge commit.** Until v2 is complete it gets bug fixes only. Then the owner merges one final PR from `v2-rust`. Agents never merge into `master`. The one exception is a `/afg` run, which merges its own PRs under the rules of its row in §9.
 
 ## Releases
@@ -104,5 +104,5 @@ Work is tracked as GitHub issues on the project board linked to this repository.
 | `Backlog` | An idea or a short plan. |
 | `Ready to start` | A detailed plan with every decision made. |
 | `In progress` | Implementation has started. Move the ticket here when you start. |
-| `In review` | It waits for a human review. Do not watch the PR or its CI. |
+| `In review` | It waits for a human review or, for a v2 ticket, for the push. Do not watch the PR or its CI. |
 | `Done` | The work landed: on `v2-rust` for a v2 ticket, with green CI and a clean code review. Otherwise on `master`. |
