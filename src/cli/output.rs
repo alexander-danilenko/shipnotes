@@ -9,6 +9,17 @@ use super::{Error, on_own_thread};
 #[cfg(test)]
 mod tests;
 
+/// Writes `text` to `file`, which starts at `dir`, or to stdout. Returns the name of the place for a message.
+pub(super) async fn write(dir: &Path, file: Option<PathBuf>, text: String) -> Result<String, Error> {
+    let Some(file) = file else {
+        write_stdout(text).await?;
+        return Ok("stdout".to_owned());
+    };
+    let path = dir.join(file);
+    let real_path = on_own_thread(move || write_file(&path, &text)).await??;
+    Ok(real_path.display().to_string())
+}
+
 /// Writes `text` to stdout. A reader such as `less` can let this wait.
 pub(super) async fn write_stdout(text: String) -> Result<(), Error> {
     let write = move || {
@@ -30,7 +41,7 @@ fn accept_closed_pipe(result: io::Result<()>) -> io::Result<()> {
 /// Writes `text` to the file at `path`, creates its folders, and returns the path without links in its folders.
 ///
 /// It writes over the old text in place, so a link stays a link and a file keeps its permissions.
-pub(super) fn write_file(path: &Path, text: &str) -> Result<PathBuf, Error> {
+fn write_file(path: &Path, text: &str) -> Result<PathBuf, Error> {
     let (mut folders, mut file) = (DirBuilder::new(), OpenOptions::new());
     folders.recursive(true);
     file.write(true).create(true).truncate(true);

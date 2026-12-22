@@ -172,10 +172,12 @@ struct Running(Child);
 impl Running {
     /// Starts `command` without input, and captures its output.
     fn start(command: &mut Command) -> Fallible<Self> {
-        command
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+        Self::start_with(command, Stdio::null())
+    }
+
+    /// Starts `command` with `input`, and captures its output.
+    fn start_with(command: &mut Command, input: impl Into<Stdio>) -> Fallible<Self> {
+        command.stdin(input).stdout(Stdio::piped()).stderr(Stdio::piped());
         Ok(Self(command.spawn()?))
     }
 
@@ -543,7 +545,7 @@ fn github_links_point_at_the_commits_that_the_remote_has() -> Fallible {
 #[test]
 fn a_wrong_input_stops_the_run_with_its_reason() -> Fallible {
     let fixture = Fixture::new()?;
-    let cases: [(&[&str], &str); 13] = [
+    let cases: [(&[&str], &str); 12] = [
         (&["--jql=x"], "unexpected argument '--jql'"),
         (
             &["--jira.filter.jql", "x"],
@@ -558,10 +560,6 @@ fn a_wrong_input_stops_the_run_with_its_reason() -> Fallible {
             "could not use git.shipped_ref: write the name",
         ),
         (&["init", "conventional"], "`shipnotes init` is not available yet"),
-        (
-            &["render", "x.json", "-o", "-"],
-            "`shipnotes render` is not available yet",
-        ),
         (
             &[
                 "--jira.enabled=true",
@@ -613,8 +611,14 @@ fn a_folder_outside_a_repository_is_an_error_of_git() -> Fallible {
 #[test]
 fn version_and_help_go_to_stdout() -> Fallible {
     let fixture = Fixture::new()?;
-    for flag in ["-v", "--version"] {
-        let run = fixture.run(&[flag])?;
+    for arguments in [
+        &["-v"][..],
+        &["--version"],
+        &["render", "--version"],
+        &["render", "n.json", "-v"],
+        &["init", "--version"],
+    ] {
+        let run = fixture.run(arguments)?;
         assert_eq!((run.code, run.stderr.as_str()), (Some(0), ""));
         assert_eq!(run.stdout, format!("shipnotes {}\n", env!("CARGO_PKG_VERSION")));
     }
@@ -672,6 +676,150 @@ fn a_relative_output_starts_at_the_repository_and_gets_its_folders() -> Fallible
     fixture.assert_fails(&["-o", "docs"], "could not write ")?;
     // A file is in the place of the folder.
     fixture.assert_fails(&["-o", ".shipnotes.toml/notes.md"], "could not write ")
+}
+
+#[test]
+fn saved_json_renders_to_the_same_markdown_as_the_run() -> Fallible {
+    let fixture = Fixture::new()?;
+    let options = ["--github.repo=acme/widgets", r#"--fail_on=["ungrouped"]"#];
+    let markdown = fixture.run(&[&options[..], &["-o", "-"]].concat())?.stdout;
+    assert_eq!(fixture.run(&[&options[..], &["--format=json"]].concat())?.code, Some(0));
+
+    // Outside a repository of git, and without the program: the paths still start at the folder of the notes.
+    fs::remove_dir_all(fixture.repo.join(".git"))?;
+    let repo = fixture.repo.display().to_string();
+    let mut command = fixture.shipnotes(&["render", "SHIPNOTES.json", "--repo-dir", &repo]);
+    let run = Run::of(command.current_dir(fixture.root.path()).env("PATH", ""))?;
+
+    let expected = format!(
+        "🚀 Release Notes Generator\n\
+        ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\
+        \n\
+        ✨ Rendered release notes\n\
+        📄 Written to: {}\n",
+        fixture.repo.join("SHIPNOTES.md").display()
+    );
+    assert_eq!((run.code, run.stdout.as_str()), (Some(0), ""), "{}", run.stderr);
+    assert_eq!(run.stderr, expected);
+    assert_eq!(fixture.read("SHIPNOTES.md")?, markdown);
+
+    let input = fs::File::open(fixture.repo.join("SHIPNOTES.json"))?;
+    let run = Running::start_with(&mut fixture.shipnotes(&["render", "-", "-o", "-"]), input)?.finish()?;
+    assert_eq!((run.code, run.stdout), (Some(0), markdown), "{}", run.stderr);
+    Ok(())
+}
+
+#[test]
+fn a_failed_gate_in_saved_notes_does_not_change_the_exit_code() -> Fallible {
+    let fixture = Fixture::new()?;
+    let gate = ["--routing=[]", r#"--fail_on=["ungrouped"]"#, "--format=json"];
+    assert_eq!(fixture.run(&gate)?.code, Some(2));
+    assert_eq!(fixture.run(&["render", "SHIPNOTES.json"])?.code, Some(0));
+    Ok(())
+}
+
+#[test]
+fn render_takes_the_template_from_the_flag_then_the_config_then_the_default() -> Fallible {
+    let fixture = Fixture::new()?;
+    fixture.write("notes.json", r#"{ "generated_at": "2026-12-08T10:30:00+02:00" }"#)?;
+    let render = |arguments: &[&str]| fixture.run(&[&["render", "notes.json", "-o", "-"], arguments].concat());
+
+    fs::remove_file(fixture.repo.join(".shipnotes.toml"))?;
+    let run = render(&[])?;
+    assert_eq!(run.stdout, "## Changelog\n");
+    assert!(run.stderr.contains("No .shipnotes.toml found"), "{}", run.stderr);
+
+    fixture.write(".shipnotes.toml", "[markdown]\ntemplate = \"from the config\"\n")?;
+    assert_eq!(render(&[])?.stdout, "from the config");
+    assert_eq!(render(&["--markdown.template=from a flag"])?.stdout, "from a flag");
+
+    fixture.write("new.jinja", "{{ generated_at }}\n")?;
+    let run = render(&["--template", "new.jinja"])?;
+    assert_eq!(run.stdout, "2026-12-08T10:30:00+02:00\n");
+    let mut command = fixture.shipnotes(&["render", "notes.json", "-o", "-", "--template", "-"]);
+    let input = fs::File::open(fixture.repo.join("new.jinja"))?;
+    assert_eq!(Running::start_with(&mut command, input)?.finish()?.stdout, run.stdout);
+    Ok(())
+}
+
+#[test]
+fn an_error_of_render_names_the_input_that_is_wrong() -> Fallible {
+    let fixture = Fixture::new()?;
+    fixture.write("good.json", "{}")?;
+    fixture.write("extra.json", r#"{ "run": { "summary": "added with jq" } }"#)?;
+    fixture.write("future.json", r#"{ "$schema": "https://x/v3.0.0/s.json" }"#)?;
+    fixture.write("empty.jinja", "")?;
+    fixture.write("typo.jinja", "\n{{ comits }}")?;
+    fixture.write("go.jinja", "{{ .commits }}")?;
+    fixture.write("binary", "")?;
+    fs::write(fixture.repo.join("binary"), [0xff])?;
+    let path = |name: &str| fixture.repo.join(name).display().to_string();
+    let jira = [
+        "--jira.enabled=true",
+        "--jira.base_url=https://acme.atlassian.net",
+        "--jira.commit_subject_regex=/[A-Z]+-[0-9]+/",
+    ];
+    let cases = [
+        (&["gone.json"][..], format!("could not read {}: ", path("gone.json"))),
+        (&["binary"], format!("could not read {}: ", path("binary"))),
+        (
+            &["extra.json"],
+            format!(
+                "could not use {}: not a JSON document of shipnotes: run: unknown field `summary`",
+                path("extra.json")
+            ),
+        ),
+        (
+            &["future.json"],
+            format!("could not use {}: shipnotes 3 wrote it", path("future.json")),
+        ),
+        // Without input, stdin is empty.
+        (&["-"], "could not use stdin: not a JSON document".to_owned()),
+        (
+            &["good.json", "--template", "empty.jinja"],
+            format!("the template {} is empty", path("empty.jinja")),
+        ),
+        (
+            &["good.json", "--template", "gone.jinja"],
+            format!("could not read {}: ", path("gone.jinja")),
+        ),
+        (
+            &["good.json", "--template", "typo.jinja"],
+            format!("with the template {}: template line 2: ", path("typo.jinja")),
+        ),
+        (
+            &["good.json", "--template", "go.jinja"],
+            "This looks like a Go template".to_owned(),
+        ),
+        (
+            &["good.json", "--markdown.template={{ comits }}"],
+            "with markdown.template: template line 1: ".to_owned(),
+        ),
+        // Render never calls Jira, but it checks the config as a run does.
+        (&["good.json", jira[0], jira[1], jira[2]], "jira.token".to_owned()),
+    ];
+    for (arguments, message) in cases {
+        fixture.assert_fails(&[&["render"], arguments].concat(), &message)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn render_with_jira_on_calls_no_jira() -> Fallible {
+    let fixture = Fixture::new()?;
+    fixture.write("notes.json", "{}")?;
+    let run = fixture.run(&[
+        "render",
+        "notes.json",
+        "--jira.enabled=true",
+        // Nothing listens there.
+        "--jira.base_url=http://127.0.0.1:1",
+        "--jira.commit_subject_regex=/[A-Z]+-[0-9]+/",
+        "--jira.email=a@example.com",
+        "--jira.token=t",
+    ])?;
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
+    Ok(())
 }
 
 #[cfg(unix)]
@@ -804,6 +952,21 @@ mod unix {
         signal(&run, "-TERM")?;
         assert_eq!(run.finish()?.code, Some(1));
         drop(unread);
+        Ok(())
+    }
+
+    #[test]
+    fn a_signal_stops_a_render_that_waits_for_its_input() -> Fallible {
+        let fixture = Fixture::new()?;
+        let mut run = Running::start_with(&mut fixture.shipnotes(&["render", "-"]), Stdio::piped())?;
+        // The header comes before the wait.
+        let unread = read_first_byte(run.0.stderr.take().ok_or("no stderr")?)?;
+        thread::sleep(Duration::from_millis(50));
+        signal(&run, "-INT")?;
+        wait_until("the run ends", || Ok(run.0.try_wait()?.is_some()))?;
+        assert_eq!(run.0.wait()?.code(), Some(1));
+        drop(unread);
+        assert!(!fixture.repo.join("SHIPNOTES.md").exists());
         Ok(())
     }
 

@@ -83,7 +83,7 @@ fn a_config_flag_without_an_equals_sign_is_explained() {
 
 #[test]
 fn a_command_name_is_a_ref_only_after_the_terminator() {
-    let commands = ["init", "render"].map(|name| parse_all(&[name, "x", "--format=json", "-"]).unwrap().command);
+    let commands = ["init", "render"].map(|name| parse_all(&[name, "x"]).unwrap().command);
     assert!(matches!(
         commands,
         [Some(Command::Init { .. }), Some(Command::Render { .. })]
@@ -91,6 +91,46 @@ fn a_command_name_is_a_ref_only_after_the_terminator() {
 
     for name in ["init", "render"] {
         assert_eq!(parse_run(&["-o", "x", "--", name]).0.as_deref(), Some(name));
+    }
+}
+
+#[test]
+fn render_takes_the_notes_a_template_an_output_and_a_folder() {
+    for (arguments, expected) in [
+        (&["render", "n.json"][..], ("n.json", None, Some("SHIPNOTES.md"), None)),
+        (&["render", "-", "-o", "-"], ("-", None, None, None)),
+        (
+            &[
+                "render",
+                "--template",
+                "t",
+                "n",
+                "-o",
+                "x",
+                "-o",
+                "y",
+                "--repo-dir",
+                "/r",
+            ],
+            ("n", Some("t"), Some("y"), Some("/r")),
+        ),
+        (
+            &["render", "n", "--template=-", "-o=", "--repo-dir="],
+            ("n", Some("-"), Some("SHIPNOTES.md"), None),
+        ),
+        (
+            &["render", "n", "--template", ""],
+            ("n", None, Some("SHIPNOTES.md"), None),
+        ),
+    ] {
+        let Some(Command::Render(options)) = parse_all(arguments).unwrap().command else {
+            panic!("{arguments:?} is not the command render");
+        };
+        let (notes, template, output, repo_dir) = expected;
+        assert_eq!(options.notes, PathBuf::from(notes), "{arguments:?}");
+        assert_eq!(options.template(), template.map(PathBuf::from), "{arguments:?}");
+        assert_eq!(options.output(), output.map(PathBuf::from), "{arguments:?}");
+        assert_eq!(options.repo_dir(), repo_dir.map(PathBuf::from), "{arguments:?}");
     }
 }
 
@@ -112,6 +152,18 @@ fn wrong_arguments_are_refused() {
         (&["a", "b"], "unexpected argument 'b'"),
         (&["a", "render"], "unexpected argument 'render'"),
         (&["-o"], "a value is required"),
+        (&["--template", "x"], "unexpected argument '--template'"),
+        (&["render"], "required arguments were not provided"),
+        (&["render", "a.json", "b.json"], "unexpected argument 'b.json'"),
+        (
+            &["render", "a.json", "--format=markdown"],
+            "unexpected argument '--format'",
+        ),
+        (&["--format=json", "render", "a.json"], "unexpected argument 'a.json'"),
+        (
+            &["render", "-", "--template", "-"],
+            "only one of the notes and the template",
+        ),
     ] {
         let error = parse_all(arguments).unwrap_err();
         assert!(error.use_stderr());

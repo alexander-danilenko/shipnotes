@@ -1,4 +1,4 @@
-//! Settles what a run reads: the folder, the GitHub repository, the shipped ref and the range.
+//! Settles what a run reads: the folder, the config, the GitHub repository, the shipped ref and the range.
 //!
 //! A value that the config leaves open comes from git. Such a guess can be wrong, so the console names it.
 
@@ -8,9 +8,21 @@ use std::{env, path};
 use url::Url;
 
 use super::{Console, Error};
-use crate::config::{self, Config, Environment};
+use crate::config::{self, Config, Environment, Layers, Override};
 use crate::git::{self, Repository, parse_github_spec};
 use crate::notes::model::{RangeEnd, RangeStart, RangeStartSource, Run, ShippedRef, ShippedRefSource};
+
+/// Returns the environment variables of the process.
+pub(super) fn environment() -> Environment {
+    env::vars_os()
+        .map(|(name, value)| {
+            (
+                name.to_string_lossy().into_owned(),
+                value.to_string_lossy().into_owned(),
+            )
+        })
+        .collect()
+}
 
 /// Finds the folder of the repository: `flag`, then `SHIPNOTES_REPO_DIR`, then the one around the current folder.
 pub(super) fn repository_dir(flag: Option<PathBuf>, environment: &Environment) -> Result<PathBuf, Error> {
@@ -25,6 +37,23 @@ pub(super) fn repository_dir(flag: Option<PathBuf>, environment: &Environment) -
     // A worktree and a submodule have a `.git` file, not a folder.
     let root = current.ancestors().find(|dir| dir.join(".git").exists());
     Ok(root.map_or_else(|| current.clone(), Path::to_owned))
+}
+
+/// Loads the config of the repository in `dir`, and says what the user should know about it.
+pub(super) fn load_config(
+    dir: &Path,
+    environment: &Environment,
+    overrides: &[Override],
+    console: &mut Console<'_>,
+) -> Result<Config, Error> {
+    let layers = Layers::read(dir)?;
+    if !layers.has_main_file {
+        console.note("No .shipnotes.toml found, so the defaults apply. They have no groups and no routing rules.");
+    }
+    if let Some(warning) = &layers.committed_token_warning {
+        console.warn(warning);
+    }
+    Ok(layers.finalize(environment, overrides)?)
 }
 
 /// Finds the web page of the GitHub repository. Without one, the notes have no links. `is_required` makes

@@ -41,6 +41,10 @@ Examples:
   # Copy the notes, and write no file:
   shipnotes -o - | pbcopy
 
+  # Save the notes once, then try a template on them without git and Jira:
+  shipnotes --format=json
+  shipnotes render SHIPNOTES.json --template new.jinja -o -
+
   # Start at a branch that has the name of a command:
   shipnotes -- render"#;
 
@@ -52,6 +56,7 @@ Examples:
 #[command(
     name = "shipnotes",
     version,
+    propagate_version = true, // A global --version needs it.
     disable_version_flag = true, // The short form is -v here, and clap uses -V.
     disable_help_subcommand = true, // `help` can be a branch.
     args_conflicts_with_subcommands = true,
@@ -71,7 +76,7 @@ pub(super) struct Arguments {
     #[arg(skip)]
     pub(super) overrides: Vec<Override>,
     /// Show the version
-    #[arg(short = 'v', long, action = ArgAction::Version)]
+    #[arg(short = 'v', long, global = true, action = ArgAction::Version)]
     version: Option<bool>,
 }
 
@@ -79,17 +84,24 @@ pub(super) struct Arguments {
 #[derive(Debug, Subcommand)]
 pub(super) enum Command {
     /// Write a config template (not available yet)
+    #[command(display_name = "shipnotes")]
     Init {
         /// What the user wrote after the name.
         #[arg(hide = true, trailing_var_arg = true, allow_hyphen_values = true)]
         rest: Vec<OsString>,
     },
-    /// Render saved JSON notes to Markdown (not available yet)
-    Render {
-        /// What the user wrote after the name.
-        #[arg(hide = true, trailing_var_arg = true, allow_hyphen_values = true)]
-        rest: Vec<OsString>,
-    },
+    /// Render saved JSON notes to Markdown again
+    ///
+    /// Reads a document that --format=json wrote, and writes it as Markdown. It does
+    /// not call git or Jira, but it loads the config: with `jira.enabled`, the
+    /// Jira settings are still required.
+    #[command(
+        display_name = "shipnotes", // For --version. The default is `shipnotes-render`.
+        args_override_self = true,
+        verbatim_doc_comment,
+        override_usage = "shipnotes render <NOTES> [OPTIONS] [--<config.key>=<value>]..."
+    )]
+    Render(RenderOptions),
 }
 
 /// The options of a normal run. An empty value counts as not set, because a script can pass an empty variable.
@@ -116,6 +128,27 @@ pub(super) struct RunOptions {
     repo_dir: Option<OsString>,
 }
 
+/// The options of `shipnotes render`. An empty value counts as not set, as in a normal run.
+#[derive(Debug, Args)]
+pub(super) struct RenderOptions {
+    /// The JSON file. A relative path starts at the repository folder, and "-" is
+    /// stdin
+    #[arg(value_name = "NOTES", verbatim_doc_comment)]
+    pub(super) notes: PathBuf,
+    /// The file with the template. A relative path starts at the repository folder,
+    /// and "-" is stdin. Without it: `markdown.template` from the config
+    #[arg(long, value_name = "FILE", allow_hyphen_values = true, verbatim_doc_comment)]
+    template: Option<OsString>,
+    /// The output file. A relative path starts at the repository folder, and "-"
+    /// is stdout. Without it: SHIPNOTES.md
+    #[arg(short, long, value_name = "FILE", allow_hyphen_values = true, verbatim_doc_comment)]
+    output: Option<OsString>,
+    /// The folder with the config files. Without it: `SHIPNOTES_REPO_DIR`, then the
+    /// repository around the current folder
+    #[arg(long, value_name = "DIR", allow_hyphen_values = true, verbatim_doc_comment)]
+    repo_dir: Option<OsString>,
+}
+
 /// The output formats.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub(super) enum Format {
@@ -135,18 +168,40 @@ impl RunOptions {
 
     /// Returns the output file as written, or `None` for stdout.
     pub(super) fn output(&self) -> Option<PathBuf> {
-        let default = match self.format {
-            Format::Markdown => "SHIPNOTES.md",
-            Format::Json => "SHIPNOTES.json",
-        };
-        let path = set(self.output.as_ref()).unwrap_or_else(|| default.into());
-        (path.as_os_str() != "-").then_some(path)
+        output(self.output.as_ref(), self.format)
     }
 
     /// Returns the folder of the repository from the command line.
     pub(super) fn repo_dir(&self) -> Option<PathBuf> {
         set(self.repo_dir.as_ref())
     }
+}
+
+impl RenderOptions {
+    /// Returns the file with the template as written.
+    pub(super) fn template(&self) -> Option<PathBuf> {
+        set(self.template.as_ref())
+    }
+
+    /// Returns the output file as written, or `None` for stdout.
+    pub(super) fn output(&self) -> Option<PathBuf> {
+        output(self.output.as_ref(), Format::Markdown)
+    }
+
+    /// Returns the folder of the repository from the command line.
+    pub(super) fn repo_dir(&self) -> Option<PathBuf> {
+        set(self.repo_dir.as_ref())
+    }
+}
+
+/// Returns the output file in `value`, else the default one of `format`, or `None` for stdout.
+fn output(value: Option<&OsString>, format: Format) -> Option<PathBuf> {
+    let default = match format {
+        Format::Markdown => "SHIPNOTES.md",
+        Format::Json => "SHIPNOTES.json",
+    };
+    let path = set(value).unwrap_or_else(|| default.into());
+    (path.as_os_str() != "-").then_some(path)
 }
 
 /// Returns the path in `value`, or `None` when it is empty.
@@ -184,6 +239,13 @@ pub(super) fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Arg
     if let Some(extra) = parsed.run.extra.first() {
         let message = format!("unexpected argument '{extra}': there can be only one REF");
         return Err(Arguments::command().error(ErrorKind::TooManyValues, message));
+    }
+    if let Some(Command::Render(options)) = &parsed.command
+        && options.notes.as_os_str() == "-"
+        && options.template.as_ref().is_some_and(|template| template == "-")
+    {
+        let message = "only one of the notes and the template can come from stdin";
+        return Err(Arguments::command().error(ErrorKind::ArgumentConflict, message));
     }
     parsed.overrides = overrides;
     Ok(parsed)

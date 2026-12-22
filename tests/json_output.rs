@@ -23,6 +23,12 @@ fn every_case_renders_to_its_golden_file_byte_for_byte() -> Result<(), Box<dyn E
     for case in cases()? {
         let notes: ReleaseNotes = serde_json::from_value(case.notes)?;
         let output = render::json::render(&notes, SCHEMA_URL)?;
+        assert_eq!(
+            render::json::read(&output)?,
+            notes,
+            "{} changes when it is read",
+            case.name
+        );
         assert!(
             output == case.golden,
             "{} differs from its golden file:\n{output}",
@@ -44,19 +50,15 @@ fn every_golden_file_is_valid_against_the_generated_schema() -> Result<(), Box<d
 
 /// Each edit breaks one rule of the contract. The schema must refuse it, or it is weaker than the hand-written one.
 #[test]
-fn the_schema_and_the_model_refuse_a_broken_document() -> Result<(), Box<dyn Error>> {
+fn the_schema_and_the_reader_refuse_a_broken_document() -> Result<(), Box<dyn Error>> {
     let edits = [
-        ("/run", json!(null)),
-        ("/commits_order", json!(null)),
         ("/commits_order", json!([1])),
         ("/generated_at", json!(0)),
         ("/run/range_start/source", json!("elsewhere")),
-        ("/run/shipped_ref/source", json!("")),
         ("/tickets/PROJ-1/match_filter", json!("yes")),
         ("/tickets/PROJ-1/fields", json!({ "flagged": 1 })),
         ("/rules/routing[0]/index", json!(-1)),
         ("/rules/routing[0]/actions/0/kind", json!("explode")),
-        ("/groups/Features", json!({ "commits": [], "tickets": {} })),
         (
             "/projects/PROJ",
             json!({ "key": "", "title": "", "tickets": [], "extra": 1 }),
@@ -66,27 +68,42 @@ fn the_schema_and_the_model_refuse_a_broken_document() -> Result<(), Box<dyn Err
             json!([{ "check": "x", "reason": "", "commit": "", "ticket": "" }]),
         ),
     ];
-    let schema = render::json::schema().to_value();
-    let case = cases()?
-        .into_iter()
-        .find(|case| case.name == "ticket_fields")
-        .ok_or("the ticket_fields case is missing")?;
     for (pointer, value) in edits {
-        let mut document: Value = serde_json::from_str(&case.golden)?;
-        let mut notes = case.notes.clone();
-        for edited in [&mut document, &mut notes] {
-            *edited.pointer_mut(pointer).ok_or(pointer)? = value.clone();
-        }
+        let document = refused_by_the_schema(pointer, &value)?;
         assert!(
-            !problems(&schema, &schema, &document, "").is_empty(),
-            "the schema accepts {value} at {pointer}"
-        );
-        assert!(
-            serde_json::from_value::<ReleaseNotes>(notes).is_err(),
-            "the model accepts {value} at {pointer}"
+            render::json::read(&document).is_err(),
+            "the reader accepts {value} at {pointer}"
         );
     }
     Ok(())
+}
+
+/// The output always has every key, but a user can edit the input of `shipnotes render`.
+#[test]
+fn the_reader_accepts_an_empty_value_that_the_schema_refuses() -> Result<(), Box<dyn Error>> {
+    let edits = [
+        ("/run", json!(null)),
+        ("/commits_order", json!(null)),
+        ("/run/shipped_ref/source", json!("")),
+        ("/groups/Features", json!({ "commits": [], "tickets": {} })),
+    ];
+    for (pointer, value) in edits {
+        render::json::read(&refused_by_the_schema(pointer, &value)?)?;
+    }
+    Ok(())
+}
+
+/// Puts `value` at `pointer` in a golden file, and checks that the schema refuses the result.
+fn refused_by_the_schema(pointer: &str, value: &Value) -> Result<String, Box<dyn Error>> {
+    let schema = render::json::schema().to_value();
+    let case = cases()?.into_iter().find(|case| case.name == "ticket_fields");
+    let mut document: Value = serde_json::from_str(&case.ok_or("the ticket_fields case is missing")?.golden)?;
+    *document.pointer_mut(pointer).ok_or(pointer)? = value.clone();
+    assert!(
+        !problems(&schema, &schema, &document, "").is_empty(),
+        "the schema accepts {value} at {pointer}"
+    );
+    Ok(document.to_string())
 }
 
 /// Reads every fixture of `testdata/cases` with its golden file.

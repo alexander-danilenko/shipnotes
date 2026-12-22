@@ -9,6 +9,10 @@
 //! - Every map has an `*_order` list beside it, and items refer to each other by key.
 //! - Every link is a complete URL on the object it belongs to.
 //! - Every key is always present. An empty value is `""`, `[]` or `{}`, never `null`.
+//!
+//! `shipnotes render` accepts less: a missing key gives the empty value, because a user can edit the document with `jq`
+//! and an older version can have fewer keys. So each struct has a `serde` default, and each enum has the value
+//! `Unknown`. A normal run never writes that value, and the schema does not list it.
 
 use std::collections::BTreeMap;
 
@@ -16,8 +20,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// The release notes: every kept commit, its groups, tickets and projects, and a record of how the run decided.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
 pub struct ReleaseNotes {
     /// When the notes were built, as an RFC 3339 time with its offset. `""` when unknown.
     #[schemars(example = "2026-12-08T10:30:00+02:00")]
@@ -69,8 +73,8 @@ pub struct ReleaseNotes {
 }
 
 /// How the run chose its inputs, so that a wrong range or shipped ref is visible in the notes.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
 pub struct Run {
     /// The commit that the range starts after.
     pub range_start: RangeStart,
@@ -88,8 +92,8 @@ pub struct Run {
 }
 
 /// The commit that the range starts after (exclusive).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
 pub struct RangeStart {
     /// The range start as given: the argument, `git.last_ref`, or the name of the newest release tag.
     #[schemars(example = "v1.2.0")]
@@ -101,9 +105,14 @@ pub struct RangeStart {
 }
 
 /// Where the range start came from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum RangeStartSource {
+    /// A saved document does not say it.
+    #[default]
+    #[serde(rename = "")]
+    #[schemars(skip)]
+    Unknown,
     /// The `<ref>` argument on the command line.
     Argument,
     /// The `git.last_ref` config key.
@@ -113,8 +122,8 @@ pub enum RangeStartSource {
 }
 
 /// The last commit of the range: the current checkout.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
 pub struct RangeEnd {
     /// Always `HEAD`.
     #[schemars(example = &"HEAD")]
@@ -124,8 +133,8 @@ pub struct RangeEnd {
 }
 
 /// The branch or tag scanned for work that is already released.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
 pub struct ShippedRef {
     /// The scanned branch or tag. `""` when none resolved.
     #[schemars(example = "origin/main")]
@@ -135,9 +144,14 @@ pub struct ShippedRef {
 }
 
 /// Where the shipped ref came from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ShippedRefSource {
+    /// A saved document does not say it.
+    #[default]
+    #[serde(rename = "")]
+    #[schemars(skip)]
+    Unknown,
     /// The `git.shipped_ref` config key.
     Config,
     /// The default branch of the repository, found through the git remote.
@@ -147,8 +161,8 @@ pub enum ShippedRefSource {
 }
 
 /// A commit in the notes.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
 pub struct Commit {
     /// Full 40-character hash.
     pub hash: String,
@@ -187,8 +201,8 @@ pub struct Commit {
 }
 
 /// A commit that the `skip` action of a routing rule dropped from the notes. It is in no group and carries no tickets.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
 pub struct SkippedCommit {
     /// Full 40-character hash.
     pub hash: String,
@@ -211,8 +225,8 @@ pub struct SkippedCommit {
 }
 
 /// A pull request that the topic of a commit refers to.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
 pub struct PullRequest {
     /// Pull request number.
     #[schemars(example = 42)]
@@ -223,8 +237,8 @@ pub struct PullRequest {
 }
 
 /// What one matching routing rule did to a commit.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
 pub struct RoutingStep {
     /// The `id` of the matching rule, a key of `rules`.
     #[schemars(example = "routing[3]", example = &"skip_merges")]
@@ -242,8 +256,8 @@ pub struct RoutingStep {
 
 /// One reason why a commit counts as already shipped. It describes the other commit in full, because that commit can be
 /// outside the range.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
 pub struct ShippedEvidence {
     /// How git showed it.
     pub method: EvidenceMethod,
@@ -261,9 +275,14 @@ pub struct ShippedEvidence {
 }
 
 /// How git showed that the change of a commit has already gone out.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum EvidenceMethod {
+    /// A saved document does not say it.
+    #[default]
+    #[serde(rename = "")]
+    #[schemars(skip)]
+    Unknown,
     /// A commit on the shipped ref says that it cherry-picked this one.
     ShippedRefTrailer,
     /// A `cherry-pick -x` trailer links this commit and another one in the range, in either direction.
@@ -273,9 +292,14 @@ pub enum EvidenceMethod {
 }
 
 /// Where to find the commit that a piece of shipped evidence names.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum EvidenceLocation {
+    /// A saved document does not say it.
+    #[default]
+    #[serde(rename = "")]
+    #[schemars(skip)]
+    Unknown,
     /// It is a key of `commits`.
     Commits,
     /// It is a key of `skipped_commits`.
@@ -286,8 +310,8 @@ pub enum EvidenceLocation {
 
 /// A group of commits, with the tickets that those commits carry. A ticket whose commits are in several groups is in
 /// each of them, with only the commits of that group.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
 pub struct Group {
     /// Hashes of the commits of the group, oldest first.
     pub commits: Vec<String>,
@@ -298,8 +322,8 @@ pub struct Group {
 }
 
 /// A configured routing rule and the commits it matched.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
 pub struct Rule {
     /// The name of the rule when it has one, else `routing[<index>]`.
     #[schemars(example = &"skip_merges", example = "routing[2]")]
@@ -317,8 +341,8 @@ pub struct Rule {
 }
 
 /// One action of a routing rule.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
 pub struct RuleAction {
     /// What the action does.
     pub kind: RuleActionKind,
@@ -331,9 +355,14 @@ pub struct RuleAction {
 }
 
 /// What an action of a routing rule does.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum RuleActionKind {
+    /// A saved document does not say it.
+    #[default]
+    #[serde(rename = "")]
+    #[schemars(skip)]
+    Unknown,
     /// Adds the commit to a group.
     AddGroup,
     /// Drops the commit from the notes, and ends the evaluation of the rules for it.
@@ -347,8 +376,8 @@ pub enum RuleActionKind {
 }
 
 /// A Jira project that has tickets in the notes.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
 pub struct Project {
     /// Project key.
     #[schemars(example = &"PROJ")]
@@ -361,8 +390,8 @@ pub struct Project {
 
 /// A Jira ticket. The title, the status and the creation time are empty when Jira did not return it: the key has a
 /// typo, or the account cannot see the ticket.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
 pub struct Ticket {
     /// Ticket key.
     #[schemars(example = "PROJ-123")]
@@ -401,8 +430,8 @@ pub struct Ticket {
 }
 
 /// One reason why the release gate failed.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
 pub struct GateFailure {
     /// What found the failure.
     pub check: GateCheck,
@@ -415,9 +444,14 @@ pub struct GateFailure {
 }
 
 /// The check behind a gate failure.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum GateCheck {
+    /// A saved document does not say it.
+    #[default]
+    #[serde(rename = "")]
+    #[schemars(skip)]
+    Unknown,
     /// The `fail` action of a routing rule matched the commit.
     Rule,
     /// `fail_on` lists `missing_tickets`, and the Jira filter returned a ticket that no commit in the range carries.

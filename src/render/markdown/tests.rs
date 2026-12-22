@@ -62,6 +62,49 @@ fn the_built_in_template_renders_every_case_to_its_golden_file_byte_for_byte() {
 }
 
 #[test]
+fn a_document_of_shipnotes_1_0_renders_to_the_same_markdown() {
+    /// Deletes the keys that 1.0 did not write, because 1.1 added them.
+    fn make_older(value: &mut Json) {
+        match value {
+            Json::Object(values) => {
+                for key in [
+                    "run",
+                    "skipped_commits",
+                    "skipped_commits_order",
+                    "rules",
+                    "rules_order",
+                    "ticket_fields_order",
+                    "gate_failures",
+                    "tags",
+                    "routed_by",
+                    "already_shipped",
+                    "shipped_evidence",
+                    "fields",
+                ] {
+                    values.remove(key);
+                }
+                values.values_mut().for_each(make_older);
+            }
+            Json::Array(values) => values.iter_mut().for_each(make_older),
+            _ => {}
+        }
+    }
+    let template = built_in_template();
+    for (name, mut expected) in cases() {
+        let mut document: Json = serde_json::from_str(&testdata(&format!("golden/{name}.json.golden"))).unwrap();
+        make_older(&mut document);
+
+        let notes = json::read(&document.to_string()).unwrap();
+
+        for commit in expected.commits.values_mut() {
+            commit.tags.clear();
+        }
+        let render = |notes| render(&template, notes, SCHEMA_URL).unwrap();
+        assert_eq!(render(&notes), render(&expected), "{name}");
+    }
+}
+
+#[test]
 fn the_built_in_template_writes_only_the_heading_when_there_are_no_commits() {
     let mut notes = case("no_groups");
     notes.ungrouped.clear();

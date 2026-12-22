@@ -1,4 +1,4 @@
-//! The `--format=json` output and its JSON Schema.
+//! The `--format=json` output, its JSON Schema, and the reader that `shipnotes render` uses.
 
 use schemars::generate::SchemaSettings;
 use schemars::transform::RecursiveTransform;
@@ -8,6 +8,10 @@ use serde_json::Value;
 
 use crate::notes::model::ReleaseNotes;
 
+mod reader;
+
+pub use reader::{ReadError, read};
+
 /// The release notes that shipnotes writes with `--format=json`. A Markdown template (`markdown.template`) reads
 /// exactly this data, and `shipnotes render` takes it as input and rejects a key that this schema does not list. Each
 /// kind of item is a map keyed by hash, name or key, with an `*_order` list beside it, and items refer to each other
@@ -16,7 +20,7 @@ use crate::notes::model::ReleaseNotes;
 #[schemars(title = "shipnotes JSON output", deny_unknown_fields)]
 struct Document<'a> {
     /// The URL of this schema, pinned to the shipnotes version that wrote the file. It is optional for
-    /// `shipnotes render`. When it is present, its major version must match the shipnotes that reads the file.
+    /// `shipnotes render`. When it names a version, that must be 1.x or 2.x.
     #[serde(rename = "$schema")]
     schema: &'a str,
     /// The keys of the model, beside `$schema` in the same object.
@@ -60,7 +64,9 @@ pub fn schema() -> Schema {
 
 /// Puts each description on one line, so that the schema does not show where the source wraps. Also drops the `format`
 /// of integers: `schemars` writes Rust names there, such as `uint64`, and a strict validator refuses unknown formats.
+/// The defaults go too: they are for [`read`], and the output always has every key.
 fn clean_up(schema: &mut Schema) {
+    schema.remove("default");
     if let Some(Value::String(description)) = schema.get_mut("description") {
         *description = description.replace('\n', " ");
     }

@@ -16,13 +16,15 @@ mod console;
 mod generate;
 mod inputs;
 mod output;
+mod render;
 mod tickets;
 
 pub use console::{Console, wants_color};
 
 use args::Command;
 
-use crate::{config, git, jira, render};
+use crate::render::{json, markdown};
+use crate::{config, git, jira};
 
 /// How a command ended when nothing went wrong.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,7 +76,34 @@ pub enum Error {
     Links(#[from] regex::Error),
     /// The template failed on the notes.
     #[error("could not write the notes with markdown.template")]
-    Template(#[from] render::markdown::Error),
+    Template(#[from] markdown::Error),
+    /// The template of `--template` failed on the notes.
+    #[error("could not write the notes with the template {file}")]
+    TemplateFile {
+        /// The file, or `stdin`.
+        file: String,
+        /// What is wrong.
+        source: markdown::Error,
+    },
+    /// The template of `--template` has no text.
+    #[error("the template {0} is empty")]
+    EmptyTemplate(String),
+    /// An input of `shipnotes render` could not be read.
+    #[error("could not read {input}")]
+    ReadInput {
+        /// The file, or `stdin`.
+        input: String,
+        /// What the operating system says.
+        source: io::Error,
+    },
+    /// The input of `shipnotes render` is not usable.
+    #[error("could not use {input}")]
+    SavedNotes {
+        /// The file, or `stdin`.
+        input: String,
+        /// What is wrong.
+        source: json::ReadError,
+    },
     /// The notes could not become JSON.
     #[error("could not write the notes as JSON")]
     Json(#[from] serde_json::Error),
@@ -125,7 +154,7 @@ pub async fn run(arguments: impl IntoIterator<Item = OsString>, console: &mut Co
         match arguments.command {
             None => generate::run(arguments.run, &arguments.overrides, console).await,
             Some(Command::Init { .. }) => Err(Error::NotAvailable("`shipnotes init`")),
-            Some(Command::Render { .. }) => Err(Error::NotAvailable("`shipnotes render`")),
+            Some(Command::Render(options)) => render::run(options, &arguments.overrides, console).await,
         }
     };
     tokio::select! {

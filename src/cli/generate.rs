@@ -1,12 +1,10 @@
 //! Generates the release notes: the command without a name.
 
 use std::collections::BTreeSet;
-use std::env;
-use std::path::Path;
 
 use super::args::{Format, RunOptions};
 use super::{Console, Error, Outcome, clock, inputs, on_own_thread, output, tickets};
-use crate::config::{Config, Environment, FailCheck, Layers, Override, Preprocessor};
+use crate::config::{Config, FailCheck, Override, Preprocessor};
 use crate::git::{GithubIndex, Repository};
 use crate::notes::model::{GateCheck, GateFailure, ReleaseNotes};
 use crate::notes::{self, GithubCandidates, Linker, Settings};
@@ -21,17 +19,10 @@ pub(super) async fn run(
     overrides: &[Override],
     console: &mut Console<'_>,
 ) -> Result<Outcome, Error> {
-    let environment = env::vars_os()
-        .map(|(name, value)| {
-            (
-                name.to_string_lossy().into_owned(),
-                value.to_string_lossy().into_owned(),
-            )
-        })
-        .collect();
+    let environment = inputs::environment();
     let dir = inputs::repository_dir(options.repo_dir(), &environment)?;
     console.header();
-    let config = load_config(&dir, &environment, overrides, console)?;
+    let config = inputs::load_config(&dir, &environment, overrides, console)?;
     refuse_missing_features(&config)?;
 
     let repository = Repository::new(&dir);
@@ -63,34 +54,10 @@ pub(super) async fn run(
         Ok::<_, Error>((notes, text))
     };
     let (notes, text) = on_own_thread(render).await??;
-    let written_to = if let Some(file) = output_file {
-        let path = dir.join(file);
-        let real_path = on_own_thread(move || output::write_file(&path, &text)).await??;
-        real_path.display().to_string()
-    } else {
-        output::write_stdout(text).await?;
-        "stdout".to_owned()
-    };
+    let written_to = output::write(&dir, output_file, text).await?;
     console.success(&format!("\n✨ Generated release notes for {} commits", commits.len()));
     console.note(&format!("📄 Written to: {written_to}"));
     Ok(report_gate(&notes, console))
-}
-
-/// Loads the config of the repository in `dir`, and says what the user should know about it.
-fn load_config(
-    dir: &Path,
-    environment: &Environment,
-    overrides: &[Override],
-    console: &mut Console<'_>,
-) -> Result<Config, Error> {
-    let layers = Layers::read(dir)?;
-    if !layers.has_main_file {
-        console.note("No .shipnotes.toml found, so the defaults apply: the notes are one list without groups.");
-    }
-    if let Some(warning) = &layers.committed_token_warning {
-        console.warn(warning);
-    }
-    Ok(layers.finalize(environment, overrides)?)
 }
 
 /// Stops the run when the config turns on something that this version cannot do. Notes without it would be wrong.
@@ -149,7 +116,7 @@ fn gate_check(check: FailCheck) -> GateCheck {
 
 /// Returns the URL of the JSON Schema for the output of `version`. A development version has no tag, so its URL has the
 /// main branch.
-fn schema_url(version: &str) -> String {
+pub(super) fn schema_url(version: &str) -> String {
     let git_ref = if version.ends_with("-dev") {
         "master".to_owned()
     } else {

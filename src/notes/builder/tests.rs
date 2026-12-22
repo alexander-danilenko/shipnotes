@@ -953,6 +953,7 @@ proptest! {
                 EvidenceLocation::Commits => (true, false),
                 EvidenceLocation::SkippedCommits => (false, true),
                 EvidenceLocation::ShippedRef => (false, false),
+                EvidenceLocation::Unknown => return Err(TestCaseError::fail("evidence without a location")),
             };
             prop_assert_eq!(notes.commits.contains_key(&evidence.hash), in_commits);
             prop_assert_eq!(notes.skipped_commits.contains_key(&evidence.hash), in_skipped);
@@ -977,6 +978,7 @@ proptest! {
             match failure.check {
                 GateCheck::Rule | GateCheck::Ungrouped => prop_assert!(notes.commits.contains_key(&failure.commit)),
                 GateCheck::MissingTickets => prop_assert!(notes.missing_tickets.contains(&failure.ticket)),
+                GateCheck::Unknown => return Err(TestCaseError::fail("a failure without a check")),
             }
         }
     }
