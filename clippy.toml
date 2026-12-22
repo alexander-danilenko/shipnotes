@@ -1,0 +1,6 @@
+# A failed assertion is how a test reports a problem, so tests may panic. These keys cover `#[test]` functions and
+# `#[cfg(test)]` modules, not helper functions in `tests/*.rs`: let those return a `Result`.
+allow-expect-in-tests = true
+allow-indexing-slicing-in-tests = true
+allow-panic-in-tests = true
+allow-unwrap-in-tests = true

@@ -305,6 +305,23 @@ Step by step:
 | **`fail` is a side effect, and a failed commit is never dropped by `skip`** | Like `add_group`, `fail` neither stops the rule nor later rules, and actions run in order, so `[skip, fail: x]` never fails while failures recorded before a `skip` are kept; `Classify` has no special case. A commit with a gate failure stays in `commits` and `commits_order` even when skipped (it then lists no group, so it shows under Ungrouped), so every `gate_failures[].commit` resolves and the commit that blocks the release is never hidden. The same reason on one commit is recorded once. `routed_by[].added_failures` and `rules[].actions[].reason` keep the provenance in step with groups and tags. Rejected: `fail` stopping like `skip` (a failure could hide groups), a dangling hash into `skipped_commits`, inline commit copies in each failure. |
 | **Exit code `2` means "gate failed, notes written"; the notes are always written first** | `0` success, `1` every error (unchanged), `2` the gate failed. Like `diff`, a distinct code lets CI tell a blocked release from a broken tool, and `2` was free. Writing before checking means exit `2` always leaves a complete notes file. `gate_failures` is always in the JSON (`[]` when the gate passes), ordered rule failures, then Ungrouped commits, then missing tickets, each `{check, reason, commit, ticket}` with `""` when not applicable, so `jq` or a template can read it. `fail_on: [missing_tickets]` that cannot fire (Jira off, or no `jira.filter.jql`) is a gate-3 config error. The gate is computed in the domain (`routing.Result.Failures`, `notes.Builder` reading `notes.Settings.FailOn`), and the cli only prints it and picks the exit code. Rejected: exit `1` for gate failures, moving errors to a new code, console-only failures, computing the gate in the cli. The built-in Markdown template does not show the failures. |
 | **`-o -` writes the notes to stdout through a `stdoutput` Writer adapter; every message goes to stderr** | Piping the notes (`shipnotes -o - \| pbcopy`, `shipnotes --format=json -o - \| jq`) needs stdout to carry nothing else. `-o -` follows the Unix convention (`curl`, `tar`, `sort`); a separate `--stdout` flag was rejected as a second flag for what `-o` already names, and detecting a pipe was rejected as too clever, breaking scripts that expect a file. The banner, progress, warnings, errors and the final status line always go to stderr, so there is one code path; sending them to stderr only with `-o -` (two paths for the same text) or silencing them with `-o -` (warnings lost) were rejected. `--help` and `--version` stay on stdout, as the output asked for. The notes go through the application `Writer` port: `stdoutput` copies them byte for byte to the `io.Writer` `cli.Run` receives and reports `stdout` as the location, and `app.module.go` picks it for `-o -`. Having `fileoutput` treat `-` specially was rejected because its name would lie, and printing the notes in the controller because it bypasses the port. The default stays a file; `-o` is a flag, not a config key, so the config schema is unchanged. |
+| **v2: rewrite in Rust, on one long-lived `v2-rust` branch (#59)** | Claude Code owns the code, so strict automatic checks must catch what the compiler cannot. It is an experiment with an exit: Go stays the released version until Rust passes every parity check, and a failed experiment is one deleted branch. Work is committed directly to `v2-rust` and reaches `master` through one final PR. Rejected: one PR per ticket into `master`, which would mix two unfinished versions there. |
+| **v2: the contract stays, except four parts (#59)** | Config key names and nesting, CLI flags, `SHIPNOTES_*` variables, the JSON output and the exit codes do not change. The config file format, the template language, the regex engine and the wording of console messages do. |
+| **v2: the config is TOML only (#59)** | `.shipnotes.toml` and `.shipnotes.local.toml`. Rejected: YAML (`serde_yaml` is deprecated), JSON and JSONC (no multi-line strings for templates). |
+| **v2: an old config or template stops with an error (#59)** | A repository with only `.shipnotes.yml`, or with a Go template, gets an error and never wrong notes. Rejected: a converter and a migration guide. |
+| **v2: templates use `minijinja` (#59)** | It replaces Go's `text/template`. An undefined key is an error, so a typo in a template cannot give silent gaps in the notes. |
+| **v2: one crate with modules by feature (#59)** | A thin `main.rs`, a `lib.rs` and feature modules, with traits only at the real I/O boundaries (git, Jira). A test checks the layering. Rejected: a Cargo workspace, which adds manifests and version handling to enforce what one test can. |
+| **v2: no role suffixes, no one-type-per-file rule, no README per folder (#59)** | `//!` docs on every module and `///` docs on every item, private ones included, carry that information, and lints check that they exist. |
+| **v2: the Rust regex defaults (#59)** | `\w`, `\d` and `\b` know Unicode. In Go they match ASCII only, so a pattern can match more text than in v1. |
+| **v2: call the `git` command (#59)** | It respects the user's SSH and credential setup. Rejected: `git2` and `gix`. |
+| **v2: JSON Schemas are generated from the Rust types with `schemars` (#59)** | A test fails when a committed schema is out of date, so the two cannot drift. Rejected: hand-written schemas, as v1 has. |
+| **v2: a fixed list of dependencies (#59)** | Runtime: `tokio`, `reqwest` (rustls), `clap`, `serde`, `serde_json`, `toml`, `minijinja`, `regex`, `indexmap`, `url`, `schemars`, `thiserror`, and `anyhow` only in `main`. Tests: `insta`, `wiremock`, `assert_cmd`, `tempfile`, `proptest`. Any other one needs a row here. Rejected: `dotenvy` (no release since 2023), so the small `.env` parser is ported. |
+| **v2: a line coverage floor of 92% that can only go up (#59)** | 92% is the total of the Go code. The number is in one place, `coverage_floor` in the `justfile`. |
+| **v2: edition 2024, pinned to one stable compiler (#59)** | `rust-toolchain.toml` gives people, Claude Code and CI the same compiler and lints, so an update is a deliberate commit. There is no promise for older compilers. |
+| **v2: the version comes from `Cargo.toml` (#59)** | The release fails if the `v*` tag is different. Rejected: the tag as the one source, as in v1, because Cargo needs a version in the manifest. |
+| **v2: `just check` is the one check command (#64)** | People, Claude Code and CI run the same recipes, so a green local run means a green CI run. Each recipe stands alone, so CI can run them as parallel jobs. The coverage run is the test run, so the tests do not run twice. Rejected: commands written out in the CI workflow, which drift from the local ones. |
+| **v2: lints are picked by group, plus named `restriction` and `nursery` lints (#64)** | `Cargo.toml` turns on Clippy's `pedantic` and `cargo` groups, and names each lint against panics, direct printing, dropped errors, missing docs and silenced lints without a reason. Rejected: all of `restriction` (its lints contradict each other) and all of `nursery` (too many false positives). |
+| **v2: the layering test reads path tokens, and treats an unlisted module as domain (#64)** | `tests/layering.rs` expands `use` groups and `super` without a parser. It names the modules that may do I/O, so a new or renamed module is checked by default. Rejected: `syn`, a new dependency for one test, and a list of domain modules, which a rename would empty in silence. |
 
 ## 10. Quality requirements
 
@@ -337,5 +354,57 @@ This file is **not** auto-generated; it is maintained by whoever (human or AI) c
 | Add or remove a dependency (`go.mod`) | §1 (goal 2), §2 Constraints, §9 Decisions |
 | A significant design decision or trade-off (an ADR), wherever it was made | §9 Architecture decisions |
 | The output contract (template / golden files) | §1 (goal 3), §10, §11 |
+| The Rust version: a module, the layering rule, a check in the `justfile`, a dependency in `Cargo.toml` | §13, and §9 for a decision |
 
 If a change makes a statement here false, fix the statement — a drifted architecture doc is worse than none. Keep edits surgical: change the affected rows/sections, not the whole document.
+
+## 13. The Rust version (v2, in progress)
+
+This section describes the Rust rewrite on the `v2-rust` branch. Sections 1 to 8, 10 and 11 describe the released Go version, which is the reference for behavior until the Go code is deleted. The decisions are the "v2" rows in §9.
+
+### Structure
+
+One crate, `shipnotes`, beside the Go code: `src/main.rs` is a thin command, `src/lib.rs` lists the modules, and `tests/` holds the integration tests. The crate has no feature code yet. The modules below arrive with their tickets.
+
+| Module | Holds | Layer |
+|--------|-------|-------|
+| `commit` | A commit, its shipped evidence and the trailer rules | domain |
+| `issue` | A loaded Jira ticket | domain |
+| `routing` | Regex literals, conditions, rules and the classification of a commit | domain |
+| `notes` | The release notes model, its builder, the links and the release gate | domain |
+| `config` | Config layers, overrides, `.env` files, validation and the typed config | outer |
+| `git` | The adapter for the `git` command | outer |
+| `jira` | The Jira REST client | outer |
+| `render` | JSON and Markdown output | outer |
+| `cli` | Arguments, wiring and the commands | outer |
+
+### Layering
+
+```mermaid
+flowchart LR
+    Main["main.rs"] --> Cli["cli"]
+    Cli --> Adapters["config, git, jira, render"]
+    Cli --> Domain["commit, issue, routing, notes"]
+    Adapters --> Domain
+```
+
+A domain module uses no outer module, no `tokio` or `reqwest`, and no `std::env`, `std::fs`, `std::net` or `std::process`. `tests/layering.rs` checks this, also for the tests inside a domain module. A module is domain unless `OUTER_MODULES` in that test names it.
+
+### Checks
+
+`just check` runs every check, and `just --list` shows them. The first lines of the `justfile` name the tools to install.
+
+| Recipe | Fails when |
+|--------|------------|
+| `fmt` | A file is not formatted. |
+| `long-lines` | A line, such as a comment, is over 120 characters. |
+| `clippy` | A lint from `Cargo.toml` reports something, in code or in tests. |
+| `coverage` | A test fails, or the tests cover too few lines. |
+| `doc-test` | An example in the docs fails. |
+| `doc` | A link in the docs is broken. |
+| `deny` | A dependency has a known vulnerability, or a license or source that `deny.toml` does not allow. |
+| `machete` | A dependency is not used. |
+
+`just check-fast` runs only the first three. `just mutants <base>` plants bugs in the lines changed since `<base>`, and fails when the tests do not notice one. It is slow, so it is not part of `just check`.
+
+Put the unit tests of a module in a `tests.rs` file beside it. `cargo-llvm-cov` leaves that file out of the coverage, but it counts a test written inside the module as covered code, which makes the total look better than it is.

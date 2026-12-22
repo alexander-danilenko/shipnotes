@@ -1,0 +1,59 @@
+# Checks for the Rust version. `just check` is the one command for people, Claude Code and CI.
+#
+# Tools: rustup, just, cargo-nextest, cargo-llvm-cov, cargo-deny, cargo-machete and, for `just mutants`, cargo-mutants.
+
+# The lowest accepted share of covered lines, in percent. It can only go up.
+coverage_floor := "92"
+
+# rustup's cargo obeys rust-toolchain.toml. A cargo from Homebrew or a Linux package does not, so rustup goes first.
+export PATH := env("CARGO_HOME", home_directory() / ".cargo") / "bin:" + env("PATH")
+
+# List the recipes.
+default:
+    @just --list
+
+# Run every check.
+check: check-fast coverage doc-test doc deny machete
+
+# Run the checks that need no test run.
+check-fast: fmt long-lines clippy
+
+# Fail when a file is not formatted. `cargo fmt` fixes it.
+fmt:
+    cargo fmt --check
+
+# Fail on a line over 120 characters that rustfmt leaves alone, such as a comment.
+long-lines:
+    @# git grep exits with 1 when nothing matches, and with more than 1 when it cannot search.
+    @LC_ALL=C.UTF-8 git grep --untracked --line-number --extended-regexp '.{121}' -- '*.rs'; \
+        test $? -eq 1 || { echo 'error: lines over 120 characters, or the search failed' >&2; exit 1; }
+
+# Fail on any lint, in the code and in the tests.
+clippy:
+    cargo clippy --locked --all-targets -- -D warnings
+
+# Run every test except the doc tests, and fail when too few lines are covered.
+coverage:
+    cargo llvm-cov nextest --locked --fail-under-lines {{ coverage_floor }}
+
+# Run the examples in the docs.
+doc-test:
+    cargo test --locked --doc
+
+# Build the docs, private items included, and fail on a broken link.
+doc:
+    RUSTDOCFLAGS='-D warnings' cargo doc --locked --no-deps --document-private-items
+
+# Fail on a dependency with a known vulnerability, or a license or source that is not allowed.
+deny:
+    cargo deny --locked check
+
+# Fail on an unused dependency.
+machete:
+    cargo machete
+
+# Fail when a bug planted in a line changed since `base` passes the tests.
+mutants base="origin/v2-rust":
+    mkdir -p target
+    git diff --merge-base {{ quote(base) }} -- '*.rs' > target/mutants.diff
+    cargo mutants --in-diff target/mutants.diff --test-tool nextest

@@ -1,0 +1,58 @@
+[package]
+name = "shipnotes"
+version = "2.0.0-dev"
+edition = "2024"
+description = "Release notes from git history, as Markdown or JSON, with optional Jira ticket status"
+license = "MIT"
+repository = "https://github.com/alexander-danilenko/shipnotes"
+readme = "README.md"
+keywords = ["changelog", "cli", "git", "jira", "release-notes"]
+categories = ["command-line-utilities", "development-tools"]
+publish = false
+
+# Lints are warnings while you edit and errors in `just clippy`, which passes `-D warnings`. To silence one lint in
+# one place, write `#[expect(lint, reason = "...")]`: `allow_attributes` rejects `#[allow]`.
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+unreachable_pub = "warn"
+unused_lifetimes = "warn"
+unused_qualifications = "warn"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+cargo = { level = "warn", priority = -1 }
+# Two versions of a transitive dependency are not ours to fix.
+multiple_crate_versions = "allow"
+
+# Runtime code returns errors, it never panics.
+exit = "warn"
+expect_used = "warn"
+get_unwrap = "warn"
+indexing_slicing = "warn"
+panic = "warn"
+string_slice = "warn"
+todo = "warn"
+unimplemented = "warn"
+unreachable = "warn"
+unwrap_used = "warn"
+
+# Output goes through a writer that returns its errors, and no error is dropped in silence.
+dbg_macro = "warn"
+let_underscore_must_use = "warn"
+print_stderr = "warn"
+print_stdout = "warn"
+
+# Every item has docs, and every silenced lint has a reason.
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+missing_docs_in_private_items = "warn"
+
+# Picks from `nursery`. The whole group has too many false positives.
+branches_sharing_code = "warn"
+derive_partial_eq_without_eq = "warn"
+needless_collect = "warn"
+or_fun_call = "warn"
+redundant_clone = "warn"
+use_self = "warn"

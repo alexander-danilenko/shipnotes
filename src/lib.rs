@@ -1,0 +1,4 @@
+//! Release notes from git history, as Markdown or JSON.
+//!
+//! This is the Rust version of shipnotes, in progress beside the released Go version. `ARCHITECTURE.md` lists the
+//! modules this crate gets and the layering rule that `tests/layering.rs` checks.

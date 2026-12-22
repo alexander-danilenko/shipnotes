@@ -1,0 +1,16 @@
+# cargo-deny: known vulnerabilities, licenses and sources of every dependency. Run it with `just deny`.
+[advisories]
+yanked = "deny"
+
+[licenses]
+# Permissive licenses only. A new entry is a decision, so add one only when a dependency needs it.
+allow = ["Apache-2.0", "MIT"]
+unused-allowed-license = "allow"
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

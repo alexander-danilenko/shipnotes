@@ -13,6 +13,10 @@ dist/
 # Built binary (produced by `go build -o shipnotes .`).
 /shipnotes
 
+# Rust build output, and the reports of `just mutants`.
+/target
+/mutants.out*
+
 # Editor / OS noise.
 .idea/
 .vscode/

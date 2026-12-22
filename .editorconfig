@@ -18,6 +18,14 @@ indent_style = tab
 indent_size = 4
 max_line_length = 120
 
+# rustfmt decides the Rust style (rustfmt.toml).
+[*.rs]
+indent_size = 4
+max_line_length = 120
+
+[{*.toml,justfile}]
+indent_size = 4
+
 [*.{yml,yaml,json}]
 indent_style = space
 indent_size = 2
