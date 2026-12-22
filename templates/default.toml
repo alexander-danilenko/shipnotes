@@ -232,14 +232,78 @@ commit_subject_regex = '/^[a-z]+-[0-9]+/i'
 
 # The Markdown output, which is the default format.
 [markdown]
-# The minijinja template (https://docs.rs/minijinja) of the notes. It reads the
-# data that --format=json writes, and nothing else. A template in another layer
-# replaces this one whole. An empty template is an error. Write it between
-# three single quotes, so that TOML keeps each backslash.
+# The minijinja template (https://docs.rs/minijinja) of the notes. A template
+# in another layer replaces this one whole. An empty template is an error. Write
+# it between three single quotes, so that TOML keeps each backslash.
+#
+# Data
+# The template reads exactly what --format=json writes, and nothing else. Run
+# `shipnotes --format=json` to see it. Each kind of item is a table with an
+# *_order list beside it: go through the list, and find each item in the table.
+#   {% for commit_hash in commits_order %}
+#     {% set commit = commits[commit_hash] %}
+#     {{ commit.topic }} {{ commit.url }}
+#   {% endfor %}
+# Each group has its own tickets: go through group.tickets_order, and find the
+# commits of a ticket in group.tickets[ticket_key].
+# A key that the data does not have is an error with the line in the template,
+# so a typo cannot leave a gap in the notes.
+# The one key that a template cannot read is $schema, the URL of the JSON schema:
+# minijinja does not allow a $ in a name.
+#
+# Blank lines
+# A tag alone on a line leaves an empty line in the output. {%- removes the
+# spaces and line breaks before the tag, and -%} removes those after it. The
+# same works for {{- -}} and {#- -#}. The last line break of the template stays.
+#
+# Limits
+# Values are written as they are, without HTML escaping. Only the filters, tests
+# and functions that minijinja has built in are there, without the optional ones
+# of its docs, such as tojson, loop.previtem and {% break %}. A template is one
+# text: it cannot include, import or extend another one, or read a file.
+#
+# A template of shipnotes 1 is a Go template and does not work here.
 template = '''
+{#-
+  The built-in template of the release notes. When there are no groups, the
+  commits are one list without headings.
+-#}
+
+{%- macro commit_line(commit) -%}
+- {% if commit.url %}[`{{ commit.short_hash }}`]({{ commit.url }}){% else %}`{{ commit.short_hash }}`{% endif %} {{ commit.topic }}
+  {%- if commit.authors %} by `{{ commit.authors | join(", ") }}`{% endif %}
+  {%- for tag in commit.tags %} <kbd>{{ tag }}</kbd>{% endfor %}
+{%- endmacro -%}
+
 ## Changelog
-{% for commit_hash in commits_order %}
-{%- set commit = commits[commit_hash] %}
-- `{{ commit.short_hash }}` {{ commit.topic }}
+
+{%- for group_name in groups_order %}
+  {%- set group = groups[group_name] %}
+
+### {{ group_name }}
+{% for commit_hash in group.commits %}
+  {%- set commit = commits[commit_hash] %}
+{{ commit_line(commit) }}
 {%- endfor %}
+{%- endfor %}
+
+{%- if ungrouped %}
+  {%- if groups_order %}
+
+### Ungrouped
+  {%- endif %}
+{% for commit_hash in ungrouped %}
+  {%- set commit = commits[commit_hash] %}
+{{ commit_line(commit) }}
+{%- endfor %}
+{%- endif %}
+
+{%- if missing_tickets %}
+
+## Missing tickets
+{% for ticket_key in missing_tickets %}
+  {%- set ticket = tickets[ticket_key] %}
+- [{{ ticket.key }}]({{ ticket.url }}) - {{ ticket.title }}
+{%- endfor %}
+{%- endif %}
 '''

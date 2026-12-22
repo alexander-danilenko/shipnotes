@@ -343,6 +343,9 @@ Step by step:
 | **v2: the notes builder is a pure function, and the caller loads the tickets (#72)** | `TicketPatterns::keys_of_all` gives the ticket keys of the range. The caller loads the tickets, and `notes::build` then gets commits, settings and tickets as plain values. The domain needs no trait and no async, the tests need no fake client, and the caller can load tickets and run the filter query at the same time. The price is that the ticket patterns run twice over each commit. Rejected: ports for Jira and GitHub inside the builder, as in v1. |
 | **v2: the link preprocessors change the finished notes (#72)** | They rewrite `topic` and `body` of the kept commits after `notes::build` and before the renderer. The rules have then seen the raw text, a skipped commit causes no lookup on GitHub, and each ticket already has its URL. Rejected: a second builder step or a callback between the routing and the model. |
 | **v2: a small parser reads the creation time of a ticket (#72)** | The notes order tickets by a time that has its own UTC offset, and the standard library cannot read one. `issue::Timestamp` reads the two forms that exist here, RFC 3339 and the one of Jira. Rejected: `chrono`, `time` or `jiff`, a new dependency for one comparison. |
+| **v2: `minijinja` runs with few features and the whitespace rules of its docs (#73)** | The features are `builtins`, `debug` (an error then names the undefined key), `macros` and `serde`. A template is one text: without a loader and without `multi_template`, it cannot include another one or read a file. No filter or function is added. `trim_blocks` and `lstrip_blocks` stay off, so the `minijinja` docs are true for our templates, and `{%-` in the text shows where a blank line goes away. `keep_trailing_newline` is on, because the notes are a text file, as in v1. A template cannot read the `$schema` key, which v1 allowed, because `$` is not valid in a `minijinja` name. Rejected: a second name for `$schema` (the template would then read a key that the JSON does not have, and the notes have no use for the URL), and `trim_blocks` with `lstrip_blocks` (shorter templates, but a rule that the text does not show). |
+| **v2: every gate checks the syntax of the template, and the render checks the rest (#73)** | A wrong template then stops the run before git and Jira. The problem names the source of the value and the line inside the template. v1 gave the line in the file, but a TOML string with escapes or joined lines has no fixed relation between the two. The message can quote a name from the template, because it must be useful there. `minijinja` looks up filters and keys only when it reaches them, so an unknown filter, which v1 found in the check, now fails the render. Rejected: the unstable syntax tree of `minijinja`, and a trial render of invented notes (it misses the branches it does not enter, and it can refuse a valid template). |
+| **v2: a Go template is found by what fails, not by a pattern alone (#73)** | `{{ run .range_end }}` is valid `minijinja` and looks like Go, so a pattern never refuses a template. The pattern skips `{# #}`, `{% %}` and `{% raw %}`, where a user can keep the old template. It only adds the explanation when `minijinja` fails, or when the template reads a variable `end`: `{{ if .ungrouped }}x{{ end }}` is valid `minijinja`, and its `{{ end }}` is what a block in Go cannot do without. |
 
 ## 10. Quality requirements
 
@@ -409,6 +412,8 @@ flowchart LR
     Adapters --> Domain
 ```
 
+The outer modules are independent, except that `config` uses the template check of `render::markdown`.
+
 A domain module uses no outer module, no `tokio` or `reqwest`, and no `std::env`, `std::fs`, `std::net` or `std::process`. `tests/layering.rs` checks this, also for the tests inside a domain module. A module is domain unless `OUTER_MODULES` in that test names it.
 
 ### JSON output
@@ -425,6 +430,10 @@ A domain module uses no outer module, no `tokio` or `reqwest`, and no `std::env`
 4. Run the link preprocessors on the finished notes, then the renderer.
 
 The caller warns when the filter query matched nothing, because the domain prints no messages. The gate failures are in the model, and the caller turns them into the exit code.
+
+### Markdown output
+
+`render::markdown::render` runs the template of `markdown.template` on the value that `render::json` writes, so the two cannot differ. `render::markdown::check` finds syntax errors and Go templates, and `config` calls it at each gate. The built-in template is in `templates/default.toml`, and the comment above it explains the language to users. The tests in `src/render/markdown/tests.rs` compare its output with the golden files that the Go version wrote. The errors name the line in the template, and the caller adds where the template is from.
 
 ### Reading git
 

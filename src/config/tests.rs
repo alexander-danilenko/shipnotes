@@ -81,7 +81,7 @@ fn the_default_alone_is_valid_and_has_no_opinion() {
     assert_eq!(config.jira.commit_subject_regex.unwrap().as_str(), "^[a-z]+-[0-9]+");
     assert_eq!(config.git, Git::default());
     assert_eq!(config.github, Github::default());
-    assert!(config.markdown.template.starts_with("## Changelog\n"));
+    assert!(config.markdown.template.contains("\n## Changelog\n"));
 }
 
 /// The default config with each example turned on: a line that starts with `#` and no space.
@@ -549,4 +549,48 @@ fn the_source_of_a_jira_field_is_its_line_or_its_override() {
         .collect();
     assert!(sources[0].ends_with(".shipnotes.toml line 3"));
     assert_eq!(sources[1], "flag --jira.fields+=");
+}
+
+#[test]
+fn each_gate_checks_the_template_and_names_its_source_and_the_line_in_it() {
+    let main = "\n[markdown]\ntemplate = '''\n# Notes\n{% for commit_hash in commits_order %}\n'''";
+    let expected = "markdown.template: template line 2: syntax error: unexpected end of input, expected end of block";
+    let cases = [
+        (
+            load(&[(".shipnotes.toml", main)], &[], &[]),
+            "(.shipnotes.toml over the built-in default):\n  .shipnotes.toml line 3",
+        ),
+        (
+            load(&[(".shipnotes.local.toml", main)], &[], &[]),
+            "(with .shipnotes.local.toml):\n  .shipnotes.local.toml line 3",
+        ),
+        (
+            load(
+                &[],
+                &[(
+                    "SHIPNOTES_MARKDOWN_TEMPLATE",
+                    "\n{% for commit_hash in commits_order %}",
+                )],
+                &[],
+            ),
+            "(with the environment variables and the flags):\n  variable SHIPNOTES_MARKDOWN_TEMPLATE",
+        ),
+    ];
+    for (result, place) in cases {
+        assert_eq!(
+            result.unwrap_err(),
+            format!("the config is not valid {place}: {expected}")
+        );
+    }
+}
+
+#[test]
+fn a_go_template_is_a_problem_of_the_config() {
+    let error = load_main("markdown.template = '{{ .commits }}'").unwrap_err();
+
+    assert!(
+        error.contains("line 1: markdown.template: template line 1: "),
+        "{error}"
+    );
+    assert!(error.contains("shipnotes 2 uses minijinja"), "{error}");
 }

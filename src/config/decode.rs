@@ -15,6 +15,7 @@ use super::environment::reference;
 use super::model::{Config, FailCheck, Filter, Git, Github, Group, Jira, JiraField, Markdown, Preprocessor, Project};
 use super::tree::{Node, Problem, Value, join};
 use super::{Error, Gate, Secret};
+use crate::render::markdown::check as check_template;
 use crate::routing::parse_regex;
 
 mod routing;
@@ -127,13 +128,16 @@ impl Decoder {
                 repo: decoder.text(github, "repo"),
             }),
             markdown: self.section(root, "markdown", |decoder, markdown| {
+                let item = markdown.locate("template", None);
                 if markdown.is_unset("template") {
                     let message = "must not be empty. Remove the key to use the built-in template";
-                    decoder.report(&markdown.locate("template", None), message);
+                    decoder.report(&item, message);
                 }
-                Markdown {
-                    template: decoder.text(markdown, "template").unwrap_or_default(),
+                let template = decoder.text(markdown, "template").unwrap_or_default();
+                if let Err(error) = check_template(&template) {
+                    decoder.report(&item, error.to_string());
                 }
+                Markdown { template }
             }),
             jira,
         }

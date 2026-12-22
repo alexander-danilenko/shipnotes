@@ -24,6 +24,14 @@ struct Document<'a> {
     notes: &'a ReleaseNotes,
 }
 
+/// Returns what `--format=json` writes, ready to serialize. The Markdown template reads the same value.
+pub(super) fn document<'a>(notes: &'a ReleaseNotes, schema_url: &'a str) -> impl Serialize + 'a {
+    Document {
+        schema: schema_url,
+        notes,
+    }
+}
+
 /// Writes the notes as JSON with a final newline, after a `$schema` key that holds `schema_url`.
 ///
 /// The bytes are those of the Go version, which used `encoding/json` without HTML escaping: two-space indent, keys in
@@ -33,12 +41,8 @@ struct Document<'a> {
 ///
 /// Fails only when `serde_json` cannot write the model.
 pub fn render(notes: &ReleaseNotes, schema_url: &str) -> serde_json::Result<String> {
-    let document = Document {
-        schema: schema_url,
-        notes,
-    };
     // Go always escapes these two, because JavaScript once took them for line ends. They can only be inside a string.
-    let json = serde_json::to_string_pretty(&document)?
+    let json = serde_json::to_string_pretty(&document(notes, schema_url))?
         .replace('\u{2028}', r"\u2028")
         .replace('\u{2029}', r"\u2029");
     Ok(json + "\n")

@@ -67,6 +67,7 @@ redundant_clone = "warn"
 use_self = "warn"
 
 [dependencies]
+minijinja = { version = "3.1.0", default-features = false, features = ["builtins", "debug", "macros", "serde"] }
 regex = "1.13.2"
 schemars = "1.2.3"
 serde = { version = "1.0.230", features = ["derive"] }
