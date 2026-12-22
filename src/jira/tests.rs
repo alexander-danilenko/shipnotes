@@ -5,7 +5,9 @@ use std::thread;
 
 use reqwest::StatusCode;
 use serde_json::{Value, json};
-use wiremock::matchers::{any, basic_auth, header, method, path, query_param, query_param_is_missing};
+use wiremock::matchers::{
+    any, basic_auth, header, method, path, query_param, query_param_contains, query_param_is_missing,
+};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::*;
@@ -22,7 +24,7 @@ fn client_with(base_url: &str, timeout: Duration, variables: &[(&str, &str)]) ->
         email: EMAIL,
         token: &Secret::new(TOKEN),
     };
-    Client::with(connection, timeout, environment(variables))
+    Client::with(connection, timeout, Duration::from_millis(1), environment(variables))
 }
 
 /// Reads `variables` as if they were the environment.
@@ -82,7 +84,7 @@ pub(super) async fn sent(server: &MockServer, name: &str) -> Vec<String> {
 
 /// Returns the message for a request that fails, after a check that it and the debug text hide the credentials.
 async fn failure(client: &Client) -> String {
-    let error = client.load(&keys(&["PROJ-1"]), &[]).await.unwrap_err();
+    let error = client.load(&keys(&["PROJ-1"]), &[], None).await.unwrap_err();
     for text in [error.to_string(), format!("{error:?}"), format!("{client:?}")] {
         assert!(!text.contains(TOKEN) && !text.contains(ENCODED), "leaked in: {text}");
     }
@@ -92,7 +94,10 @@ async fn failure(client: &Client) -> String {
 #[tokio::test]
 async fn no_keys_need_no_request() {
     let server = jira(json_answer(json!({"issues": []}))).await;
-    assert_eq!(client(&server.uri()).load(&keys(&[]), &[]).await.unwrap().issues, []);
+    assert_eq!(
+        client(&server.uri()).load(&keys(&[]), &[], None).await.unwrap().issues,
+        []
+    );
     assert_eq!(server.received_requests().await.unwrap().len(), 0);
 }
 
@@ -111,7 +116,7 @@ async fn a_request_has_the_credentials_and_asks_only_for_the_fields_of_an_issue(
         .mount(&server)
         .await;
     let issues = client(&server.uri())
-        .load(&keys(&["PROJ-1", "AB-2"]), &[])
+        .load(&keys(&["PROJ-1", "AB-2"]), &[], None)
         .await
         .unwrap()
         .issues;
@@ -138,7 +143,11 @@ async fn an_issue_has_what_jira_sent_and_blanks_for_the_rest() {
         key: key.to_owned(),
         ..Issue::default()
     };
-    let issues = client(&server.uri()).load(&keys(&["FE-1"]), &[]).await.unwrap().issues;
+    let issues = client(&server.uri())
+        .load(&keys(&["FE-1"]), &[], None)
+        .await
+        .unwrap()
+        .issues;
     let expected = Issue {
         title: "Login".to_owned(),
         status: "Done".to_owned(),
@@ -157,7 +166,7 @@ async fn a_null_list_of_issues_is_an_empty_result() {
     let server = jira(json_answer(json!({"issues": null}))).await;
     assert_eq!(
         client(&server.uri())
-            .load(&keys(&["PROJ-1"]), &[])
+            .load(&keys(&["PROJ-1"]), &[], None)
             .await
             .unwrap()
             .issues,
@@ -169,7 +178,7 @@ async fn a_null_list_of_issues_is_an_empty_result() {
 async fn a_moved_ticket_has_its_new_key_and_an_unknown_one_is_left_out() {
     let server = jira(json_answer(json!({"issues": [{"key": "NEW-7"}]}))).await;
     let issues = client(&server.uri())
-        .load(&keys(&["OLD-1", "UTF-8"]), &[])
+        .load(&keys(&["OLD-1", "UTF-8"]), &[], None)
         .await
         .unwrap()
         .issues;
@@ -181,7 +190,7 @@ async fn a_moved_ticket_has_its_new_key_and_an_unknown_one_is_left_out() {
 async fn all_pages_are_read() {
     let server = paged_jira().await;
     let issues = client(&server.uri())
-        .load(&keys(&["PROJ-1"]), &[])
+        .load(&keys(&["PROJ-1"]), &[], None)
         .await
         .unwrap()
         .issues;
@@ -208,9 +217,10 @@ async fn an_empty_page_or_an_empty_token_ends_the_pages() {
 async fn fifty_one_keys_take_two_requests() {
     let server = jira(json_answer(json!({"issues": [{"key": "X-1"}]}))).await;
     let many: BTreeSet<String> = (10..61).map(|number| format!("X-{number}")).collect();
-    let issues = client(&server.uri()).load(&many, &[]).await.unwrap().issues;
+    let issues = client(&server.uri()).load(&many, &[], None).await.unwrap().issues;
     assert_eq!(issues.len(), 2);
-    let queries = sent(&server, "jql").await;
+    let mut queries = sent(&server, "jql").await;
+    queries.sort(); // They run at the same time.
     assert_eq!(queries.len(), 2);
     assert!(queries[0].ends_with(r#""X-59")"#), "{queries:?}");
     assert_eq!(queries[1], r#"key IN ("X-60")"#);
@@ -229,6 +239,7 @@ async fn the_query_of_the_user_is_sent_as_written_and_asks_only_for_keys() {
     assert_eq!(found, keys(&["PROJ-1", "PROJ-2", "PROJ-3"]));
     assert_eq!(sent(&server, "jql").await, [jql, jql]);
     assert_eq!(sent(&server, "fields").await, ["key", "key"]);
+    assert_eq!(sent(&server, "maxResults").await, ["5000", "5000"]);
 }
 
 #[tokio::test]
@@ -331,7 +342,10 @@ async fn a_wrong_value_in_a_ticket_is_named_with_its_field() {
         json!({"issues": [{"key": "A-1", "fields": {"summary": 5}}]}),
     ))
     .await;
-    let error = client(&server.uri()).load(&keys(&["A-1"]), &[]).await.unwrap_err();
+    let error = client(&server.uri())
+        .load(&keys(&["A-1"]), &[], None)
+        .await
+        .unwrap_err();
     let message = error.to_string();
     // The position is where the fields of the ticket end in the whole answer.
     let expected = "the field summary: invalid type: integer `5`, expected a string at line 1 column 34";
@@ -529,7 +543,7 @@ async fn a_site_in_no_proxy_is_asked_without_the_proxy() {
     let through_proxy = client_with(&site, TIMEOUT, &[("HTTP_PROXY", &proxy)]).unwrap();
     failure(&through_proxy).await;
     let direct = client_with(&site, TIMEOUT, &[("HTTP_PROXY", &proxy), ("NO_PROXY", "0.0.0.0")]).unwrap();
-    assert_eq!(direct.load(&keys(&["PROJ-1"]), &[]).await.unwrap().issues, []);
+    assert_eq!(direct.load(&keys(&["PROJ-1"]), &[], None).await.unwrap().issues, []);
 }
 
 #[test]
@@ -555,5 +569,99 @@ fn a_client_needs_no_other_setup() {
             token: &token,
         };
         assert!(Client::new(connection).is_ok());
+    }
+}
+
+/// Starts to load, and checks that `server` gets exactly the `expected` queries, in any order, before any late answer.
+async fn assert_first_queries(server: &MockServer, asked: &[&str], fields: &[JiraField], expected: &[&str]) {
+    let (client, asked) = (client(&server.uri()), keys(asked));
+    let watch = async {
+        while server.received_requests().await.unwrap().len() < expected.len() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        // Time for a request that must not come yet.
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    };
+    let load = tokio::time::timeout(LATE, async {
+        tokio::select! {
+            loaded = client.load(&asked, fields, Some("the filter")) => panic!("it did not wait: {loaded:?}"),
+            () = watch => {}
+        }
+    });
+    load.await.unwrap();
+    let requests = server.received_requests().await.unwrap();
+    let mut found: Vec<String> = requests
+        .iter()
+        .map(|request| {
+            let query = request.url.query_pairs().find(|(name, _)| name == "jql");
+            query.map_or_else(|| request.url.path().to_owned(), |(_, jql)| jql.into_owned())
+        })
+        .collect();
+    found.sort();
+    assert_eq!(found, expected);
+}
+
+/// The delay of an answer that a test does not wait for.
+const LATE: Duration = Duration::from_secs(20);
+
+#[tokio::test]
+async fn at_most_five_requests_for_tickets_run_beside_the_filter_query() {
+    let server = jira(json_answer(json!({"issues": []})).set_delay(LATE)).await;
+    let many: Vec<String> = (1000..1400).map(|number| format!("A-{number}")).collect();
+    let many: Vec<&str> = many.iter().map(String::as_str).collect();
+    let mut expected: Vec<String> = many.chunks(50).take(5).map(keys_query).collect();
+    expected.push("the filter".to_owned());
+    let expected: Vec<&str> = expected.iter().map(String::as_str).collect();
+    assert_first_queries(&server, &many, &[], &expected).await;
+}
+
+#[tokio::test]
+async fn the_tickets_of_the_filter_do_not_wait_for_those_of_the_commits() {
+    let server = MockServer::start().await;
+    Mock::given(query_param("jql", "the filter"))
+        .respond_with(json_answer(json!({"issues": [{"key": "A-1"}, {"key": "B-1"}]})))
+        .mount(&server)
+        .await;
+    let late = json_answer(json!({"issues": []})).set_delay(LATE);
+    Mock::given(any()).respond_with(late).mount(&server).await;
+    let expected = [r#"key IN ("A-1")"#, r#"key IN ("B-1")"#, "the filter"];
+    assert_first_queries(&server, &["A-1"], &[], &expected).await;
+}
+
+#[tokio::test]
+async fn the_filter_query_does_not_wait_for_the_list_of_fields() {
+    let server = jira(json_answer(json!([])).set_delay(LATE)).await;
+    let entry = JiraField {
+        alias: "flagged".to_owned(),
+        field: "Flagged".to_owned(),
+        source: crate::config::Source::Variable("FIELDS".to_owned()),
+    };
+    let expected = ["/rest/api/3/field", "the filter"];
+    assert_first_queries(&server, &["A-1"], &[entry], &expected).await;
+}
+
+#[tokio::test]
+async fn the_result_does_not_depend_on_which_answer_comes_first() {
+    let first: BTreeSet<String> = (1000..1051).map(|number| format!("A-{number}")).collect();
+    for late in ["A-1000", "A-1050", "the filter"] {
+        let server = MockServer::start().await;
+        for (word, key) in [
+            ("A-1000", "A-1000"),
+            ("A-1050", "A-1050"),
+            ("B-1", "B-1"),
+            ("the filter", "B-1"),
+        ] {
+            let delay = Duration::from_millis(if word == late { 150 } else { 0 });
+            Mock::given(query_param_contains("jql", word))
+                .respond_with(json_answer(json!({"issues": [{"key": key}]})).set_delay(delay))
+                .expect(1)
+                .mount(&server)
+                .await;
+        }
+        let client = client(&server.uri());
+        let loaded = client.load(&first, &[], Some("the filter")).await.unwrap();
+        let found: Vec<_> = loaded.issues.iter().map(|issue| issue.key.as_str()).collect();
+        assert_eq!(found, ["A-1000", "A-1050", "B-1"], "late: {late}");
+        assert_eq!(loaded.filter_keys, Some(keys(&["B-1"])));
     }
 }

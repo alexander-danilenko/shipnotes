@@ -545,7 +545,7 @@ fn github_links_point_at_the_commits_that_the_remote_has() -> Fallible {
 #[test]
 fn a_wrong_input_stops_the_run_with_its_reason() -> Fallible {
     let fixture = Fixture::new()?;
-    let cases: [(&[&str], &str); 12] = [
+    let cases: [(&[&str], &str); 11] = [
         (&["--jql=x"], "unexpected argument '--jql'"),
         (
             &["--jira.filter.jql", "x"],
@@ -560,17 +560,6 @@ fn a_wrong_input_stops_the_run_with_its_reason() -> Fallible {
             "could not use git.shipped_ref: write the name",
         ),
         (&["init", "conventional"], "`shipnotes init` is not available yet"),
-        (
-            &[
-                "--jira.enabled=true",
-                "--jira.base_url=https://acme.atlassian.net",
-                "--jira.email=a@example.com",
-                "--jira.token=t",
-                "--jira.commit_subject_regex=/x/",
-                "--jira.fields=[{\"points\":\"customfield_1\"}]",
-            ],
-            "(jira.fields) is not available yet",
-        ),
         (
             &[r#"--routing=[{"ticket_title":"/x/","actions":["skip"]}]"#],
             "routing[0].ticket_title: needs Jira. Set jira.enabled to true",

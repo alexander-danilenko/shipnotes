@@ -1,10 +1,12 @@
-//! Loads the Jira tickets of a run, and warns when Jira returned less than the run asked for.
+//! Loads the Jira tickets of a run, and warns when Jira limits the requests or returns less than the
+//! run asked for.
 
 use std::collections::BTreeSet;
+use std::pin::pin;
 
 use super::{Console, Error};
 use crate::commit::Commit;
-use crate::jira::Client;
+use crate::jira::{Client, Failed, Loaded};
 use crate::notes::{self, ProjectName, TicketPatterns};
 use crate::{config, issue::Issue};
 
@@ -27,25 +29,39 @@ pub(super) async fn load(
         subject: subject.clone(),
         body: config.commit_body_regex.clone(),
     };
-    let mut asked = patterns.keys_of_all(commits);
+    let asked = patterns.keys_of_all(commits);
     let query = config.filter_query();
     if !asked.is_empty() || query.is_some() {
         console.note(&format!("Loading tickets from {}", client.site()));
     }
 
-    let search = async {
-        match query {
-            Some(query) => client.search_keys(query).await.map(Some),
-            None => Ok(None),
+    let mut load = pin!(client.load(&asked, &config.fields, query));
+    let loaded = tokio::select! {
+        loaded = &mut load => loaded,
+        Some(wait) = client.paused() => {
+            console.warn(&format!(
+                "Jira limits the requests, so this run waits {} s and then tries again. It can wait more than once.",
+                wait.as_millis().div_ceil(1000)
+            ));
+            load.await
         }
     };
-    // `generate` refuses `jira.fields` until this call can load them.
-    let (loaded, filter_keys) = tokio::try_join!(client.load(&asked, &[]), search)?;
-    let mut issues = loaded.issues;
-    let not_carried: BTreeSet<String> = filter_keys.iter().flatten().cloned().collect();
-    let not_carried = &not_carried - &asked;
-    issues.extend(client.load(&not_carried, &[]).await?.issues);
-    asked.extend(not_carried);
+    let field_problems = match &loaded {
+        Ok(Loaded { field_problems, .. }) | Err(Failed { field_problems, .. }) => field_problems,
+    };
+    if !field_problems.is_empty() {
+        console.warn(&format!(
+            "Some fields in jira.fields are skipped, or are blank on some tickets:\n   - {}",
+            field_problems.join("\n   - ")
+        ));
+    }
+    let Loaded {
+        issues,
+        filter_keys,
+        aliases,
+        ..
+    } = loaded.map_err(|failed| failed.error)?;
+    let requested: BTreeSet<String> = asked.iter().chain(filter_keys.iter().flatten()).cloned().collect();
 
     if filter_keys.as_ref().is_some_and(BTreeSet::is_empty) {
         console.warn(
@@ -53,7 +69,7 @@ pub(super) async fn load(
             match_filter = false.",
         );
     }
-    report_missing(&asked, &issues, console);
+    report_missing(&requested, &issues, console);
     Ok(Some(notes::Jira {
         patterns,
         projects: config
@@ -64,7 +80,7 @@ pub(super) async fn load(
                 name: project.name.clone(),
             })
             .collect(),
-        fields: Vec::new(),
+        fields: aliases,
         site: client.site().clone(),
         issues,
         filter_keys,

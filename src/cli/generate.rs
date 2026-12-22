@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use super::args::{Format, RunOptions};
 use super::{Console, Error, Outcome, clock, inputs, on_own_thread, output, tickets};
-use crate::config::{Config, FailCheck, Override, Preprocessor};
+use crate::config::{FailCheck, Override, Preprocessor};
 use crate::git::{GithubIndex, Repository};
 use crate::notes::model::{GateCheck, GateFailure, ReleaseNotes};
 use crate::notes::{self, GithubCandidates, Linker, Settings};
@@ -23,7 +23,6 @@ pub(super) async fn run(
     let dir = inputs::repository_dir(options.repo_dir(), &environment)?;
     console.header();
     let config = inputs::load_config(&dir, &environment, overrides, console)?;
-    refuse_missing_features(&config)?;
 
     let repository = Repository::new(&dir);
     let needs_github = config.preprocessors.contains(&Preprocessor::GithubMarkdownLinks);
@@ -58,14 +57,6 @@ pub(super) async fn run(
     console.success(&format!("\n✨ Generated release notes for {} commits", commits.len()));
     console.note(&format!("📄 Written to: {written_to}"));
     Ok(report_gate(&notes, console))
-}
-
-/// Stops the run when the config turns on something that this version cannot do. Notes without it would be wrong.
-fn refuse_missing_features(config: &Config) -> Result<(), Error> {
-    if config.jira.enabled && !config.jira.fields.is_empty() {
-        return Err(Error::NotAvailable("loading more fields of a ticket (jira.fields)"));
-    }
-    Ok(())
 }
 
 /// Runs the preprocessors on the finished notes. The config turns them on, but their order is fixed.

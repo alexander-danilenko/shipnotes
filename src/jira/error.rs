@@ -4,12 +4,23 @@ use std::error::Error as StdError;
 use std::iter;
 
 use reqwest::StatusCode;
+use tokio::task::JoinError;
 use url::Url;
 
 use super::response;
 
 /// How much of an answer that is not from Jira a message shows, in characters.
 const EXCERPT_LENGTH: usize = 200;
+
+/// Why [`Client::load`](super::Client::load) failed, and what it found out before that.
+#[derive(Debug, thiserror::Error)]
+#[error("{error}")]
+pub struct Failed {
+    /// Why Jira gave no tickets.
+    pub error: Error,
+    /// The same as [`Loaded::field_problems`](super::Loaded::field_problems), as far as they are known.
+    pub field_problems: Vec<String>,
+}
 
 /// Why Jira gave no tickets. No message holds the API token.
 #[derive(Debug, thiserror::Error)]
@@ -62,6 +73,14 @@ Troubleshooting steps:
         /// What Jira says about it.
         details: String,
     },
+    /// Jira limits the requests, and waiting did not help or would take too long.
+    #[error("{why}.\n\n{refusal}")]
+    Limited {
+        /// Why the client gave up.
+        why: String,
+        /// The last answer.
+        refusal: Box<Self>,
+    },
     /// The answer is not what the Jira API sends.
     #[error(
         "{url} did not answer as the Jira API does ({reason}).\n\n{details}\n\nCheck that jira.base_url is the address \
@@ -93,6 +112,9 @@ Troubleshooting steps:
         /// The URL of the request, without its query.
         url: String,
     },
+    /// A request panicked.
+    #[error("a request to Jira crashed: this is a bug in shipnotes")]
+    Crashed(#[from] JoinError),
 }
 
 impl Error {

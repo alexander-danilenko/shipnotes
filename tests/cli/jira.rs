@@ -1,7 +1,9 @@
 //! Runs with Jira on, against a local server.
 
+use std::io::{BufRead as _, BufReader};
+
 use tokio::runtime::{Builder, Runtime};
-use wiremock::matchers::{any, basic_auth, query_param};
+use wiremock::matchers::{any, basic_auth, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::*;
@@ -268,6 +270,102 @@ fn a_refused_request_stops_the_run_with_the_reason_of_jira() -> Fallible {
     assert!(run.stderr.contains("status 401"), "{}", run.stderr);
     assert!(run.stderr.contains("Client must be authenticated"), "{}", run.stderr);
     assert!(!fixture.repo.join("SHIPNOTES.md").exists());
+    Ok(())
+}
+
+#[test]
+fn a_configured_field_is_in_every_ticket_and_its_problems_come_in_one_warning() -> Fallible {
+    let jira = Jira::start()?;
+    let list = json!([{ "id": "customfield_1", "name": "Points" }]);
+    let list = Mock::given(path("/rest/api/3/field")).respond_with(ResponseTemplate::new(200).set_body_json(list));
+    jira.mount(list.expect(1));
+    jira.answer(QUERY, &["FE-2"]);
+    for (key, points) in [("FE-1", json!(3.0)), ("FE-2", json!({ "id": "7" }))] {
+        let issue = json!({ "key": key, "fields": { "summary": "Title", "customfield_1": points } });
+        let answer = ResponseTemplate::new(200).set_body_json(json!({ "issues": [issue] }));
+        let asked = Mock::given(query_param("jql", format!("key IN (\"{key}\")")))
+            .and(query_param("fields", "summary,status,created,project,customfield_1"));
+        jira.mount(asked.respond_with(answer));
+    }
+    let fields = r#"--jira.fields=[{"points":"Points"},{"team":"Team"},{"Bad":"Points"}]"#;
+    let fixture = fixture(&["FE-1: a"])?;
+
+    let run = jira.run(&fixture, &[fields, &filter(), "--format=json", "-o", "-"])?;
+
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
+    let notes: Value = serde_json::from_str(&run.stdout)?;
+    assert_eq!(notes["ticket_fields_order"], json!(["points", "team"]));
+    assert_eq!(notes["tickets"]["FE-1"]["fields"], json!({ "points": "3", "team": "" }));
+    assert_eq!(notes["tickets"]["FE-2"]["fields"], json!({ "points": "", "team": "" }));
+    let warning = "⚠️  Some fields in jira.fields are skipped, or are blank on some tickets:\n   - Bad (flag \
+        --jira.fields=): this entry is skipped, because a template cannot read the alias.";
+    assert_eq!(run.stderr.matches(warning).count(), 1, "{}", run.stderr);
+    for problem in ["points", "team"] {
+        let line = format!("\n   - {problem} (flag --jira.fields=): ");
+        assert_eq!(run.stderr.matches(&line).count(), 1, "{}", run.stderr);
+    }
+
+    // Without tickets there is no request, but the config is still wrong.
+    let run = jira.run(&self::fixture(&[])?, &[fields])?;
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
+    assert!(run.stderr.contains(warning), "{}", run.stderr);
+    jira.runtime.block_on(jira.server.verify());
+    Ok(())
+}
+
+#[test]
+fn a_run_that_jira_stops_still_warns_about_the_configured_fields() -> Fallible {
+    let jira = Jira::start()?;
+    let list = Mock::given(path("/rest/api/3/field"));
+    jira.mount(list.respond_with(ResponseTemplate::new(200).set_body_json(json!([]))));
+    jira.mount(Mock::given(path("/rest/api/3/search/jql")).respond_with(ResponseTemplate::new(400)));
+
+    let fields = r#"--jira.fields=[{"team":"Team"},{"Bad":"Points"}]"#;
+    let run = jira.run(&fixture(&["FE-1: a"])?, &[fields])?;
+
+    assert_eq!(run.code, Some(1), "{}", run.stderr);
+    assert!(run.stderr.contains("status 400"), "{}", run.stderr);
+    for alias in ["Bad", "team"] {
+        let line = format!("\n   - {alias} (flag --jira.fields=): ");
+        assert_eq!(run.stderr.matches(&line).count(), 1, "{}", run.stderr);
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn ctrl_c_stops_a_run_that_waits_for_a_rate_limit_and_said_so() -> Fallible {
+    let jira = Jira::start()?;
+    let refusal = ResponseTemplate::new(429).insert_header("retry-after", "55");
+    jira.mount(Mock::given(any()).respond_with(refusal));
+    let fixture = fixture(&["FE-1: a"])?;
+    let mut run = Running::start(&mut jira.shipnotes(&fixture, &[]))?;
+    let mut messages = BufReader::new(run.0.stderr.take().ok_or("stderr is not captured")?);
+    let reader = thread::spawn(move || {
+        let mut text = String::new();
+        while !text.contains("Jira limits the requests") && messages.read_line(&mut text)? > 0 {}
+        Ok((text, messages))
+    });
+    let start = Instant::now();
+    wait_until("the run waits", || Ok(reader.is_finished()))?;
+    let (text, messages) = joined(reader)?;
+    assert!(
+        text.ends_with("so this run waits 55 s and then tries again. It can wait more than once.\n"),
+        "{text}"
+    );
+
+    unix::signal(&run, "-INT")?;
+
+    assert_eq!(run.finish()?.code, Some(1));
+    assert_eq!(
+        joined(read_to_end(messages))?,
+        "💥 stopped by a signal before the run was complete\n"
+    );
+    assert!(
+        start.elapsed() < Duration::from_secs(40),
+        "it waited for the end of the pause"
+    );
+    assert_eq!(jira.queries()?.len(), 1);
     Ok(())
 }
 

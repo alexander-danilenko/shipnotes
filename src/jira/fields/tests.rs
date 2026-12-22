@@ -168,7 +168,10 @@ async fn every_usable_alias_is_on_the_ticket_and_every_other_field_has_one_probl
         entry("fix-version", "fixVersions"),
         entry("flagged", "labels"),
     ];
-    let loaded = client(&server.uri()).load(&keys(&["PROJ-1"]), &entries).await.unwrap();
+    let loaded = client(&server.uri())
+        .load(&keys(&["PROJ-1"]), &entries, None)
+        .await
+        .unwrap();
     assert_eq!(
         loaded.aliases,
         ["flagged", "flag_id", "flaged", "department", "criteria"]
@@ -206,7 +209,10 @@ async fn a_field_that_every_issue_needs_is_asked_for_once_and_can_have_an_alias(
     let search = ticket(&json!({"summary": "Login", "status": {"name": "Done"}}));
     let server = jira(field_list(), search).await;
     let entries = [entry("title", "summary"), entry("state", "Status")];
-    let loaded = client(&server.uri()).load(&keys(&["PROJ-1"]), &entries).await.unwrap();
+    let loaded = client(&server.uri())
+        .load(&keys(&["PROJ-1"]), &entries, None)
+        .await
+        .unwrap();
     assert_eq!(pairs(&loaded.issues[0].fields), [("state", "Done"), ("title", "Login")]);
     assert_eq!((&*loaded.issues[0].title, &*loaded.issues[0].status), ("Login", "Done"));
     assert_eq!(sent(&server, "fields").await, ["summary,status,created,project"]);
@@ -223,7 +229,10 @@ async fn a_problem_on_many_tickets_is_told_once_and_the_other_tickets_keep_their
     ]});
     let server = jira(field_list(), json_answer(list)).await;
     let entries = [entry("flagged", "Flagged")];
-    let loaded = client(&server.uri()).load(&keys(&["A-1"]), &entries).await.unwrap();
+    let loaded = client(&server.uri())
+        .load(&keys(&["A-1"]), &entries, None)
+        .await
+        .unwrap();
     let values: Vec<_> = loaded
         .issues
         .iter()
@@ -239,7 +248,10 @@ async fn a_value_that_is_hard_to_parse_does_not_stop_the_run() {
         r#"{"issues": [{"key": "PROJ-1", "fields": {"customfield_10002": 1e400, "customfield_10300": "\ud83d"}}]}"#;
     let server = jira(field_list(), ResponseTemplate::new(200).set_body_string(body)).await;
     let entries = [entry("size", "Flagged"), entry("text", "Criteria")];
-    let loaded = client(&server.uri()).load(&keys(&["PROJ-1"]), &entries).await.unwrap();
+    let loaded = client(&server.uri())
+        .load(&keys(&["PROJ-1"]), &entries, None)
+        .await
+        .unwrap();
     assert_eq!(pairs(&loaded.issues[0].fields), [("size", "1e400"), ("text", "")]);
     assert_eq!(loaded.field_problems.len(), 1);
 }
@@ -250,7 +262,10 @@ async fn a_value_that_is_nested_too_deeply_is_blank_and_does_not_crash_the_run()
     let body = format!(r#"{{"issues": [{{"key": "PROJ-1", "fields": {{"customfield_10002": {value}}}}}]}}"#);
     let server = jira(field_list(), ResponseTemplate::new(200).set_body_string(body)).await;
     let entries = [entry("flagged", "Flagged")];
-    let loaded = client(&server.uri()).load(&keys(&["PROJ-1"]), &entries).await.unwrap();
+    let loaded = client(&server.uri())
+        .load(&keys(&["PROJ-1"]), &entries, None)
+        .await
+        .unwrap();
     assert_eq!(pairs(&loaded.issues[0].fields), [("flagged", "")]);
     assert_eq!(
         loaded.field_problems,
@@ -267,7 +282,10 @@ async fn a_listed_field_without_an_id_does_not_hide_the_others() {
     ]);
     let server = jira(json_answer(list), ticket(&json!({"customfield_10002": "Yes"}))).await;
     let entries = [entry("flagged", "Flagged"), entry("odd", "Odd")];
-    let loaded = client(&server.uri()).load(&keys(&["PROJ-1"]), &entries).await.unwrap();
+    let loaded = client(&server.uri())
+        .load(&keys(&["PROJ-1"]), &entries, None)
+        .await
+        .unwrap();
     assert_eq!(pairs(&loaded.issues[0].fields), [("flagged", "Yes"), ("odd", "")]);
     assert_eq!(
         loaded.field_problems,
@@ -287,7 +305,7 @@ async fn the_list_of_fields_is_read_once_for_many_requests() {
     let server = jira(field_list(), json_answer(json!({"issues": []}))).await;
     let many = (0..51).map(|number| format!("X-{number}")).collect();
     client(&server.uri())
-        .load(&many, &[entry("flagged", "Flagged")])
+        .load(&many, &[entry("flagged", "Flagged")], None)
         .await
         .unwrap();
     assert_eq!(sent(&server, "jql").await.len(), 2);
@@ -298,7 +316,10 @@ async fn the_list_of_fields_is_read_once_for_many_requests() {
 async fn the_list_of_fields_is_not_read_without_a_usable_field() {
     let server = jira(field_list(), ticket(&json!({}))).await;
     for entries in [vec![], vec![entry("Bad", "Flagged")]] {
-        let loaded = client(&server.uri()).load(&keys(&["PROJ-1"]), &entries).await.unwrap();
+        let loaded = client(&server.uri())
+            .load(&keys(&["PROJ-1"]), &entries, None)
+            .await
+            .unwrap();
         assert_eq!(pairs(&loaded.issues[0].fields), []);
     }
     assert_eq!(list_requests(&server).await, 0);
@@ -308,7 +329,7 @@ async fn the_list_of_fields_is_not_read_without_a_usable_field() {
 async fn without_tickets_the_aliases_are_checked_and_nothing_is_sent() {
     let server = jira(field_list(), ticket(&json!({}))).await;
     let entries = [entry("flagged", "Flagged"), entry("Bad", "Flagged")];
-    let loaded = client(&server.uri()).load(&keys(&[]), &entries).await.unwrap();
+    let loaded = client(&server.uri()).load(&keys(&[]), &entries, None).await.unwrap();
     assert_eq!(loaded.aliases, ["flagged"]);
     assert_eq!(loaded.field_problems.len(), 1);
     assert_eq!(server.received_requests().await.unwrap().len(), 0);
@@ -326,7 +347,10 @@ async fn a_failed_list_of_fields_makes_every_field_blank_and_does_not_stop_the_r
     ] {
         let server = jira(list, ticket(&json!({"summary": "Login"}))).await;
         let entries = [entry("flagged", "Flagged"), entry("team", "customfield_10100")];
-        let loaded = client(&server.uri()).load(&keys(&["PROJ-1"]), &entries).await.unwrap();
+        let loaded = client(&server.uri())
+            .load(&keys(&["PROJ-1"]), &entries, None)
+            .await
+            .unwrap();
         assert_eq!(loaded.issues[0].title, "Login");
         assert_eq!(pairs(&loaded.issues[0].fields), [("flagged", ""), ("team", "")]);
         assert_eq!(loaded.field_problems.len(), 2);
@@ -344,7 +368,7 @@ async fn a_failed_search_still_stops_the_run() {
     let server = jira(ResponseTemplate::new(401), ResponseTemplate::new(401)).await;
     let entries = [entry("flagged", "Flagged")];
     let error = client(&server.uri())
-        .load(&keys(&["PROJ-1"]), &entries)
+        .load(&keys(&["PROJ-1"]), &entries, None)
         .await
         .unwrap_err();
     assert!(error.to_string().contains("Issue keys requested: PROJ-1"), "{error}");
@@ -367,7 +391,7 @@ async fn the_values_from_jira_reach_the_notes() {
     });
     let entries = [entry("points", "Criteria"), entry("flagged", "Flagged")];
     let loaded = client(&server.uri())
-        .load(&patterns.keys_of_all(&commits), &entries)
+        .load(&patterns.keys_of_all(&commits), &entries, None)
         .await
         .unwrap();
     let settings = Settings {
