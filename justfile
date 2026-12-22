@@ -13,7 +13,7 @@ default:
     @just --list
 
 # Run every check. CI runs each recipe named here as its own job.
-check: check-fast coverage doc-test doc deny machete
+check: check-fast coverage doc-test doc deny machete hooks
 
 # Run the checks that need no test run.
 check-fast: fmt long-lines clippy
@@ -54,6 +54,10 @@ deny:
 # Fail on an unused dependency.
 machete:
     cargo machete
+
+# Test the Claude Code hooks. This needs jq.
+hooks:
+    .claude/hooks/test.sh
 
 # Fail when a bug planted in a line changed since `base` passes the tests. Run `git add` on new files first.
 mutants base="origin/v2-rust":
