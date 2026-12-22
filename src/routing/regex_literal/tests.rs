@@ -41,32 +41,24 @@ fn a_literal_without_two_slashes_shows_the_notation() {
     for literal in ["", "/", "^fix", "/^fix", "^fix/i", " /^fix/"] {
         assert_eq!(
             message(literal),
-            format!("regex {literal:?} must be written as /pattern/flags, for example /^fix/i")
+            "must be written as /pattern/flags, for example /^fix/i"
         );
     }
 }
 
 #[test]
 fn an_empty_pattern_is_rejected() {
-    assert_eq!(
-        message("//i"),
-        r#"regex "//i" has an empty pattern, which matches everything"#
-    );
+    assert_eq!(message("//i"), "has an empty pattern, which matches everything");
 }
 
 #[test]
 fn an_unknown_flag_is_named() {
-    assert_eq!(
-        message("/a/ixg"),
-        r#"regex "/a/ixg" has unknown flag 'x'; allowed flags are i, m and s"#
-    );
+    assert_eq!(message("/a/ixg"), "has unknown flag 'x'; allowed flags are i, m and s");
 }
 
 #[test]
 fn an_invalid_pattern_shows_the_reason() {
-    let message = message("/(fix/");
-    assert!(message.starts_with(r#"regex "/(fix/" is invalid: "#), "{message}");
-    assert!(message.contains("unclosed group"), "{message}");
+    assert_eq!(message("/(fix/"), "is not a valid regex: unclosed group");
 }
 
 #[test]
@@ -74,10 +66,8 @@ fn lookaround_is_rejected_with_the_way_to_write_it() {
     for literal in ["/a(?=b)/", "/a(?!b)/", "/(?<=a)b/", "/(?<!a)b/"] {
         assert_eq!(
             message(literal),
-            format!(
-                "regex {literal:?} uses lookahead or lookbehind, which is not supported; \
-                in a routing rule, put the pattern to exclude under `not`"
-            )
+            "uses lookahead or lookbehind, which is not supported; \
+            in a routing rule, put the pattern to exclude under `not`"
         );
     }
 }
@@ -90,7 +80,7 @@ fn another_error_in_a_pattern_that_only_looks_like_lookaround_shows_its_own_reas
         (r"/\Q(?=\E/", "unrecognized escape sequence"),
     ] {
         let message = message(literal);
-        assert!(message.contains("is invalid"), "{message}");
+        assert!(message.starts_with("is not a valid regex: "), "{message}");
         assert!(message.contains(reason), "{message}");
     }
 }
@@ -150,7 +140,7 @@ fn syntax_that_only_v1_accepts_is_an_error() {
         "/[[]/",
         r"/\p{^Greek}/",
     ] {
-        assert!(message(literal).contains("is invalid"), "{literal}");
+        assert!(message(literal).starts_with("is not a valid regex: "), "{literal}");
     }
 }
 
@@ -187,10 +177,11 @@ fn a_pattern_that_needs_too_much_memory_is_an_error() {
 
 proptest! {
     #[test]
-    fn any_text_gives_a_regex_or_an_error_that_quotes_it(literal in any::<String>()) {
-        if let Err(error) = parse_regex(&literal) {
-            let start = format!("regex {literal:?} ");
-            prop_assert!(error.to_string().starts_with(&start));
+    fn any_text_gives_a_regex_or_an_error_that_does_not_show_it(
+        start in "/?[(\\[\\\\]?.*", end in ".*/?[ims]?",
+    ) {
+        if let Err(error) = parse_regex(&format!("{start}s3cret{end}")) {
+            prop_assert!(!error.to_string().contains("s3cret"));
         }
     }
 
@@ -213,7 +204,7 @@ proptest! {
     #[test]
     fn a_flag_outside_i_m_and_s_is_named(before in "[ims]{0,3}", flag in "[^ims/]", after in "[^/]{0,3}") {
         let error = parse_regex(&format!("/a/{before}{flag}{after}")).unwrap_err();
-        let named = matches!(error, RegexLiteralError::UnknownFlag { flag: found, .. } if flag == found.to_string());
+        let named = matches!(error, RegexLiteralError::UnknownFlag(found) if flag == found.to_string());
         prop_assert!(named);
     }
 }

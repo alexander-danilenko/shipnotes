@@ -4,6 +4,7 @@
 //! modules this crate gets and the layering rule that `tests/layering.rs` checks.
 
 pub mod commit;
+pub mod config;
 pub mod git;
 pub mod notes;
 pub mod render;
