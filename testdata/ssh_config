@@ -1,0 +1,3 @@
+# The SSH settings for the tests of src/git/remote.rs: github-work is an alias, as in `git@github-work:acme/widgets.git`.
+Host github-work
+  HostName github.com
