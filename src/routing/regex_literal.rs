@@ -67,11 +67,8 @@ pub fn parse_regex(literal: &str) -> Result<Regex, RegexLiteralError> {
         .dot_matches_new_line(flags.contains('s'))
         .build()
         .map_err(|reason| {
-            // The engine's own message does not say what to do instead.
-            if ["(?=", "(?!", "(?<=", "(?<!"]
-                .iter()
-                .any(|start| pattern.contains(start))
-            {
+            // The engine's own message does not say what to do instead. Its text is the only sign of lookaround.
+            if reason.to_string().contains("\nerror: look-around") {
                 RegexLiteralError::Lookaround(literal.to_owned())
             } else {
                 RegexLiteralError::Invalid {

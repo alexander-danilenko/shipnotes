@@ -83,6 +83,19 @@ fn lookaround_is_rejected_with_the_way_to_write_it() {
 }
 
 #[test]
+fn another_error_in_a_pattern_that_only_looks_like_lookaround_shows_its_own_reason() {
+    for (literal, reason) in [
+        (r"/\(?=(/", "unclosed group"),
+        ("/[(?=]+(fix/", "unclosed group"),
+        (r"/\Q(?=\E/", "unrecognized escape sequence"),
+    ] {
+        let message = message(literal);
+        assert!(message.contains("is invalid"), "{message}");
+        assert!(message.contains(reason), "{message}");
+    }
+}
+
+#[test]
 fn a_valid_pattern_that_only_looks_like_lookaround_is_accepted() {
     assert!(matches("/[(?=]/", "="));
 }
@@ -110,6 +123,15 @@ fn syntax_that_means_something_else_than_in_v1() {
         // In Go, a set operator in a class is plain characters.
         ("/^[a-z&&[^b]]$/", "c", true),
         ("/^[a-z--b]$/", "b", false),
+        ("/^[a-z~~b]$/", "b", false),
+        // In Go, a bracket in a class is a plain character. Here it starts a nested class.
+        ("/^[[A-Z]+]/", "[ABC] x", false),
+        ("/^[[a]]$/", "a", true),
+        // In Go, the braces after a word boundary are plain characters.
+        (r"/\b{start}/", "a", true),
+        (r"/\b{end}/", "a", true),
+        (r"/\b{start-half}/", "a", true),
+        (r"/\b{end-half}/", "a", true),
         // In Go, an escaped angle bracket is the character itself.
         (r"/\<tag\>/", "tag", true),
     ] {
