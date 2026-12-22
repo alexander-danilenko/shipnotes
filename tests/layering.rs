@@ -9,9 +9,12 @@ use std::{fs, io};
 const OUTER_MODULES: [&str; 5] = ["cli", "config", "git", "jira", "render"];
 
 /// Paths outside this crate that do I/O or need an async runtime.
-const IO_PATHS: [&[&str]; 6] = [
+const IO_PATHS: [&[&str]; 9] = [
     &["std", "env"],
     &["std", "fs"],
+    &["std", "io", "stderr"],
+    &["std", "io", "stdin"],
+    &["std", "io", "stdout"],
     &["std", "net"],
     &["std", "process"],
     &["reqwest"],
@@ -47,6 +50,8 @@ fn every_way_to_write_a_forbidden_path_is_found() {
             "std::process",
         ),
         ("fn home() { std::env::var(\"HOME\"); }", "std::env"),
+        ("fn ask() { std::io::stdin(); }", "std::io::stdin"),
+        ("use std::io::{Error, stdout};", "std::io::stdout"),
         ("#[tokio::test]", "tokio"),
         ("fn get(client: &reqwest::Client) {}", "reqwest"),
         ("use crate::git::Log;", "crate::git"),
