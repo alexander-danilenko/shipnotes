@@ -125,7 +125,7 @@ fn problems(root: &Value, schema: &Value, value: &Value, at: &str) -> Vec<String
     };
     for (keyword, rule) in rules {
         let holds = match keyword.as_str() {
-            "$schema" | "$defs" | "title" | "description" | "examples" | "format" => true,
+            "$schema" | "$defs" | "title" | "description" | "examples" => true,
             "$ref" => {
                 let target = rule
                     .as_str()

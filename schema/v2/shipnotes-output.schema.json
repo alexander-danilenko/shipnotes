@@ -432,7 +432,6 @@
         "number": {
           "description": "Pull request number.",
           "type": "integer",
-          "format": "uint64",
           "examples": [
             42
           ],
@@ -597,7 +596,6 @@
         "index": {
           "description": "The place of the rule in the `routing` list of the config. The first rule has 0.",
           "type": "integer",
-          "format": "uint",
           "minimum": 0
         },
         "name": {

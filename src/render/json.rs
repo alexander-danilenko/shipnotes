@@ -49,14 +49,18 @@ pub fn render(notes: &ReleaseNotes, schema_url: &str) -> serde_json::Result<Stri
 pub fn schema() -> Schema {
     SchemaSettings::draft2020_12()
         .for_serialize()
-        .with_transform(RecursiveTransform(join_description_lines))
+        .with_transform(RecursiveTransform(clean_up))
         .into_generator()
         .into_root_schema_for::<Document<'_>>()
 }
 
-/// Turns a wrapped doc comment into one line, so that the schema does not show where the source wraps.
-fn join_description_lines(schema: &mut Schema) {
+/// Puts each description on one line, so that the schema does not show where the source wraps. Also drops the `format`
+/// of integers: `schemars` writes Rust names there, such as `uint64`, and a strict validator refuses unknown formats.
+fn clean_up(schema: &mut Schema) {
     if let Some(Value::String(description)) = schema.get_mut("description") {
         *description = description.replace('\n', " ");
+    }
+    if schema.get("type").is_some_and(|kind| kind == "integer") {
+        schema.remove("format");
     }
 }
