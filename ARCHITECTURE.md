@@ -355,6 +355,8 @@ Step by step:
 | **v2: the operating system reads the output path as written (#74)** | v1 removed each `..` and the folder before it as text. That names another file than the shell does when the folder is a link. So `-o new/../notes.md` creates `new` here. The message still shows the real path, without `..` and links in the folders, except on Windows, where Rust gives it a `\\?\` prefix that many programs cannot read. Rejected: a copy of Go's path cleaning. |
 | **v2: a reader that closes stdout early is no error (#74)** | `shipnotes -o - \| head` ends with the normal exit code, so a failed gate still gives 2. v1 died from `SIGPIPE`. Any other error on stdout is exit code 1. A message that cannot go to stderr is dropped, because the notes matter more. |
 | **v2: a configured feature that is not there yet stops the run (#74)** | Jira, the preprocessors, `init` and `render` give an error that says so, until their tickets land. Notes that ignore a part of the config would be wrong in silence. |
+| **v2: one call loads the tickets with their configured fields (#77)** | `Client::load` gets all ticket keys and `jira.fields`, and returns the tickets, the usable aliases and the field problems. So the caller cannot read the list of Jira fields twice, or read it when there is nothing to load, and each problem comes once. A failed request for that list is only a field problem. Rejected: a separate step that finds the fields first, because the caller must then know when to call it and must join the problems of both steps. |
+| **v2: the values of ticket fields are read from their raw JSON (#77)** | The `raw_value` feature of `serde_json` keeps each value as Jira sent it. A long number keeps its digits as in v1, and a value that cannot be parsed makes one field blank, not the whole answer an error. A text with half of a surrogate pair is blank with a warning, where v1 showed U+FFFD. So is a value with more than 128 levels, because reading it could use up the stack. Rejected: `serde_json::Value` (it rounds a long number, and refuses `1e400` together with the whole answer), and the `arbitrary_precision` feature (it changes numbers in the whole crate). |
 
 ## 10. Quality requirements
 
@@ -469,11 +471,12 @@ The caller warns when the filter query matched nothing, because the domain print
 
 ### Reading Jira
 
-`jira::Client` is the one way to the Jira REST API. `Client::load` returns the tickets with the given keys, and `Client::search_keys` returns the keys that a query matches. Their results go into the `Jira` value of `notes::build` as they are.
+`jira::Client` is the one way to the Jira REST API. `Client::load` returns the tickets with the given keys, with the configured fields as text, and `Client::search_keys` returns the keys that a query matches. Their results go into the `Jira` value of `notes::build` as they are: `Loaded::aliases` is its `fields`.
 
 - **A missing ticket is not an error.** Jira leaves out a ticket that the account cannot see, so wrong access can look like an empty result. The caller must warn when it asked for keys and got no ticket.
 - **One bad key can fail the run.** When Jira answers a batch with status 400, the error shows its reason and the first keys, as in v1.
 - **A moved ticket comes back under its new key,** so the old key in a commit stays without a title, as in v1.
+- **A configured field never stops the run.** `src/jira/fields.rs` finds each entry of `jira.fields` by its ID, then by its exact name, and makes one text of each value. A field that cannot be loaded is blank. The caller must print `Loaded::field_problems` as one warning with one line for each, also when there are no tickets to load.
 - **Messages are safe to print.** They hold no token, no password of `jira.base_url` and no web page. `src/jira/error.rs` has all the texts.
 - **The tests use a local server** (`wiremock`) and no real network.
 

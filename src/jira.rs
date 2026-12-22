@@ -9,13 +9,15 @@ use reqwest::{NoProxy, Proxy, redirect};
 use serde::de::DeserializeOwned;
 use url::{Host, Url};
 
-use crate::config::{Connection, Secret};
+use crate::config::{Connection, JiraField, Secret};
 use crate::issue::Issue;
 
 mod error;
+mod fields;
 mod response;
 
 pub use error::Error;
+use fields::Fields;
 
 /// How long one request can take, with its answer.
 const TIMEOUT: Duration = Duration::from_secs(30);
@@ -25,8 +27,22 @@ const PAGE_SIZE: usize = 50;
 const MAX_HOPS: usize = 10;
 /// The endpoint that runs a JQL query.
 const SEARCH_PATH: &str = "/rest/api/3/search/jql";
+/// The endpoint that lists every field of the site.
+const FIELD_LIST_PATH: &str = "/rest/api/3/field";
 /// The Jira fields that an [`Issue`] is made of.
 const ISSUE_FIELDS: &str = "summary,status,created,project";
+
+/// What [`Client::load`] found.
+#[derive(Debug)]
+pub struct Loaded {
+    /// The tickets, as far as Jira returned them. Each one has a text for every alias in `aliases`.
+    pub issues: Vec<Issue>,
+    /// The usable aliases of the configured fields, in the order of the config.
+    pub aliases: Vec<String>,
+    /// Why configured fields are blank or skipped, for a warning. Each problem is one line, with the alias and the
+    /// place in the config.
+    pub field_problems: Vec<String>,
+}
 
 /// A connection to one Jira site. Every method needs a `tokio` runtime with I/O and time.
 #[derive(Debug, Clone)]
@@ -85,24 +101,40 @@ impl Client {
         })
     }
 
-    /// Loads the tickets with these keys, as far as Jira returns them.
+    /// Loads the tickets with these keys, as far as Jira returns them, with the configured `fields`.
     ///
     /// Jira leaves out a ticket that the account cannot see. It returns a moved ticket under its new key. So a wrong
     /// account can look like an empty result.
     ///
+    /// Without keys it sends nothing, but it still checks the aliases. So call it once for a run, with all keys.
+    ///
     /// # Errors
     ///
-    /// Fails when one request fails. Jira can reject a whole request because of one key.
-    pub async fn load(&self, keys: &BTreeSet<String>) -> Result<Vec<Issue>, Error> {
+    /// Fails when a request for tickets fails. Jira can reject a whole request because of one key. A problem with a
+    /// configured field is never an error. The error leaves out the problems with fields that were found before it.
+    pub async fn load(&self, keys: &BTreeSet<String>, fields: &[JiraField]) -> Result<Loaded, Error> {
+        let mut fields = Fields::new(fields);
+        if !keys.is_empty() && !fields.is_empty() {
+            fields.resolve(self.get(FIELD_LIST_PATH, &[], "All Jira fields requested").await);
+        }
+        let asked_fields = fields.search_list(ISSUE_FIELDS);
         let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
         let mut issues = Vec::with_capacity(keys.len());
         for batch in keys.chunks(PAGE_SIZE) {
             let found = self
-                .search(&keys_query(batch), ISSUE_FIELDS, &describe_keys(batch))
+                .search(&keys_query(batch), &asked_fields, &describe_keys(batch))
                 .await?;
-            issues.extend(found.into_iter().map(Issue::from));
+            issues.extend(found.into_iter().map(|issue| {
+                let values = fields.read(&issue);
+                issue.into_domain(values)
+            }));
         }
-        Ok(issues)
+        let (aliases, field_problems) = fields.into_parts();
+        Ok(Loaded {
+            issues,
+            aliases,
+            field_problems,
+        })
     }
 
     /// Returns the keys of all tickets that the query of the user matches. A blank query matches nothing.

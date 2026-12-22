@@ -33,11 +33,11 @@ fn environment(variables: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
     }
 }
 
-fn client(base_url: &str) -> Client {
+pub(super) fn client(base_url: &str) -> Client {
     client_with(base_url, TIMEOUT, &[]).unwrap()
 }
 
-fn keys(keys: &[&str]) -> BTreeSet<String> {
+pub(super) fn keys(keys: &[&str]) -> BTreeSet<String> {
     keys.iter().map(|key| (*key).to_owned()).collect()
 }
 
@@ -48,7 +48,7 @@ async fn jira(answer: ResponseTemplate) -> MockServer {
     server
 }
 
-fn json_answer(body: Value) -> ResponseTemplate {
+pub(super) fn json_answer(body: Value) -> ResponseTemplate {
     ResponseTemplate::new(200).set_body_json(body)
 }
 
@@ -71,7 +71,7 @@ async fn paged_jira() -> MockServer {
 }
 
 /// Returns the values of a query parameter, one for each request that `server` got.
-async fn sent(server: &MockServer, name: &str) -> Vec<String> {
+pub(super) async fn sent(server: &MockServer, name: &str) -> Vec<String> {
     let requests = server.received_requests().await.unwrap();
     requests
         .iter()
@@ -82,7 +82,7 @@ async fn sent(server: &MockServer, name: &str) -> Vec<String> {
 
 /// Returns the message for a request that fails, after a check that it and the debug text hide the credentials.
 async fn failure(client: &Client) -> String {
-    let error = client.load(&keys(&["PROJ-1"])).await.unwrap_err();
+    let error = client.load(&keys(&["PROJ-1"]), &[]).await.unwrap_err();
     for text in [error.to_string(), format!("{error:?}"), format!("{client:?}")] {
         assert!(!text.contains(TOKEN) && !text.contains(ENCODED), "leaked in: {text}");
     }
@@ -92,7 +92,7 @@ async fn failure(client: &Client) -> String {
 #[tokio::test]
 async fn no_keys_need_no_request() {
     let server = jira(json_answer(json!({"issues": []}))).await;
-    assert_eq!(client(&server.uri()).load(&keys(&[])).await.unwrap(), []);
+    assert_eq!(client(&server.uri()).load(&keys(&[]), &[]).await.unwrap().issues, []);
     assert_eq!(server.received_requests().await.unwrap().len(), 0);
 }
 
@@ -110,7 +110,11 @@ async fn a_request_has_the_credentials_and_asks_only_for_the_fields_of_an_issue(
         .respond_with(json_answer(json!({"issues": [{"key": "PROJ-1"}]})))
         .mount(&server)
         .await;
-    let issues = client(&server.uri()).load(&keys(&["PROJ-1", "AB-2"])).await.unwrap();
+    let issues = client(&server.uri())
+        .load(&keys(&["PROJ-1", "AB-2"]), &[])
+        .await
+        .unwrap()
+        .issues;
     assert_eq!(issues.len(), 1);
 }
 
@@ -134,7 +138,7 @@ async fn an_issue_has_what_jira_sent_and_blanks_for_the_rest() {
         key: key.to_owned(),
         ..Issue::default()
     };
-    let issues = client(&server.uri()).load(&keys(&["FE-1"])).await.unwrap();
+    let issues = client(&server.uri()).load(&keys(&["FE-1"]), &[]).await.unwrap().issues;
     let expected = Issue {
         title: "Login".to_owned(),
         status: "Done".to_owned(),
@@ -151,13 +155,24 @@ async fn an_issue_has_what_jira_sent_and_blanks_for_the_rest() {
 #[tokio::test]
 async fn a_null_list_of_issues_is_an_empty_result() {
     let server = jira(json_answer(json!({"issues": null}))).await;
-    assert_eq!(client(&server.uri()).load(&keys(&["PROJ-1"])).await.unwrap(), []);
+    assert_eq!(
+        client(&server.uri())
+            .load(&keys(&["PROJ-1"]), &[])
+            .await
+            .unwrap()
+            .issues,
+        []
+    );
 }
 
 #[tokio::test]
 async fn a_moved_ticket_has_its_new_key_and_an_unknown_one_is_left_out() {
     let server = jira(json_answer(json!({"issues": [{"key": "NEW-7"}]}))).await;
-    let issues = client(&server.uri()).load(&keys(&["OLD-1", "UTF-8"])).await.unwrap();
+    let issues = client(&server.uri())
+        .load(&keys(&["OLD-1", "UTF-8"]), &[])
+        .await
+        .unwrap()
+        .issues;
     let found: Vec<_> = issues.iter().map(|issue| issue.key.as_str()).collect();
     assert_eq!(found, ["NEW-7"]);
 }
@@ -165,7 +180,11 @@ async fn a_moved_ticket_has_its_new_key_and_an_unknown_one_is_left_out() {
 #[tokio::test]
 async fn all_pages_are_read() {
     let server = paged_jira().await;
-    let issues = client(&server.uri()).load(&keys(&["PROJ-1"])).await.unwrap();
+    let issues = client(&server.uri())
+        .load(&keys(&["PROJ-1"]), &[])
+        .await
+        .unwrap()
+        .issues;
     let found: Vec<_> = issues.iter().map(|issue| issue.key.as_str()).collect();
     assert_eq!(found, ["PROJ-1", "PROJ-2", "PROJ-3"]);
 }
@@ -189,7 +208,7 @@ async fn an_empty_page_or_an_empty_token_ends_the_pages() {
 async fn fifty_one_keys_take_two_requests() {
     let server = jira(json_answer(json!({"issues": [{"key": "X-1"}]}))).await;
     let many: BTreeSet<String> = (10..61).map(|number| format!("X-{number}")).collect();
-    let issues = client(&server.uri()).load(&many).await.unwrap();
+    let issues = client(&server.uri()).load(&many, &[]).await.unwrap().issues;
     assert_eq!(issues.len(), 2);
     let queries = sent(&server, "jql").await;
     assert_eq!(queries.len(), 2);
@@ -304,6 +323,19 @@ fn a_long_list_of_keys_is_cut() {
         describe_keys(&["A-1", "A-2", "A-3", "A-4", "A-5", "A-6", "A-7"]),
         "Issue keys requested: A-1, A-2, A-3, A-4, A-5 (and 2 more)"
     );
+}
+
+#[tokio::test]
+async fn a_wrong_value_in_a_ticket_is_named_with_its_field() {
+    let server = jira(json_answer(
+        json!({"issues": [{"key": "A-1", "fields": {"summary": 5}}]}),
+    ))
+    .await;
+    let error = client(&server.uri()).load(&keys(&["A-1"]), &[]).await.unwrap_err();
+    let message = error.to_string();
+    // The position is where the fields of the ticket end in the whole answer.
+    let expected = "the field summary: invalid type: integer `5`, expected a string at line 1 column 34";
+    assert!(message.contains(expected), "{message}");
 }
 
 #[test]
@@ -497,7 +529,7 @@ async fn a_site_in_no_proxy_is_asked_without_the_proxy() {
     let through_proxy = client_with(&site, TIMEOUT, &[("HTTP_PROXY", &proxy)]).unwrap();
     failure(&through_proxy).await;
     let direct = client_with(&site, TIMEOUT, &[("HTTP_PROXY", &proxy), ("NO_PROXY", "0.0.0.0")]).unwrap();
-    assert_eq!(direct.load(&keys(&["PROJ-1"])).await.unwrap(), []);
+    assert_eq!(direct.load(&keys(&["PROJ-1"]), &[]).await.unwrap().issues, []);
 }
 
 #[test]
