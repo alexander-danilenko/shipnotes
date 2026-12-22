@@ -400,10 +400,12 @@ fn a_ticket_condition_needs_no_query_but_missing_tickets_does() {
 
     let (gate, problems) = problems_in_main(&format!("fail_on = ['missing_tickets']\n{JIRA}"));
     assert_eq!(gate, Gate::Overrides);
-    assert_eq!(
-        problems,
-        ["line 1: fail_on[0]: needs jira.filter.jql, the query that names the tickets of the release"]
-    );
+    let expected = ["line 1: fail_on[0]: needs jira.filter.jql, the query that names the tickets of the release"];
+    assert_eq!(problems, expected);
+
+    // A blank query is no query.
+    let (_, problems) = problems_in_main(&format!("fail_on = ['missing_tickets']\n{JIRA}filter.jql = ' '"));
+    assert_eq!(problems, expected);
 }
 
 #[test]

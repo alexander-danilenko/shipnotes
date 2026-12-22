@@ -162,7 +162,8 @@ impl Decoder {
                 Some(JiraField { alias, field, source })
             }),
             filter: self.section(table, "filter", |decoder, filter| Filter {
-                jql: decoder.text(filter, "jql"),
+                // A blank query is no query.
+                jql: decoder.text(filter, "jql").filter(|jql| !jql.trim().is_empty()),
             }),
         };
         if self.is_last && jira.enabled {

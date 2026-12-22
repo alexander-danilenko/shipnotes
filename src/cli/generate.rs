@@ -4,7 +4,7 @@ use std::env;
 use std::path::Path;
 
 use super::args::{Format, RunOptions};
-use super::{Console, Error, Outcome, clock, inputs, on_own_thread, output};
+use super::{Console, Error, Outcome, clock, inputs, on_own_thread, output, tickets};
 use crate::config::{Config, Environment, FailCheck, Layers, Override};
 use crate::git::Repository;
 use crate::notes::model::{GateCheck, GateFailure, ReleaseNotes};
@@ -14,7 +14,7 @@ use crate::render;
 #[cfg(test)]
 mod tests;
 
-/// Reads the config and git, writes the notes, and then reports the release gate.
+/// Reads the config, git and Jira, writes the notes, and then reports the release gate.
 pub(super) async fn run(
     options: RunOptions,
     overrides: &[Override],
@@ -37,7 +37,7 @@ pub(super) async fn run(
     let settings = Settings {
         generated_at: clock::now(),
         repository_url: inputs::repository_url(&repository, &config.github, console).await?,
-        run: inputs::run_record(&repository, &config.git, options.reference(), console).await?,
+        run: inputs::run_record(&repository, &config, options.reference(), console).await?,
         groups: config.groups.into_iter().map(|group| group.name).collect(),
         rules: config.routing,
         fail_on: config.fail_on.into_iter().map(gate_check).collect(),
@@ -46,8 +46,8 @@ pub(super) async fn run(
     let commits = repository
         .log(&run.range_start.hash, Some(&run.shipped_ref.r#ref))
         .await?;
-    // The tickets load here: `TicketPatterns::keys_of_all` finds their keys, and `build` takes what Jira returned.
-    let notes = notes::build(&commits, &settings, None);
+    let jira = tickets::load(&config.jira, &commits, console).await?;
+    let notes = notes::build(&commits, &settings, jira.as_ref());
 
     let output_file = options.output();
     // A template can loop for a long time.
@@ -92,8 +92,8 @@ fn load_config(
 
 /// Stops the run when the config turns on something that this version cannot do. Notes without it would be wrong.
 fn refuse_missing_features(config: &Config) -> Result<(), Error> {
-    if config.jira.enabled {
-        return Err(Error::NotAvailable("Jira (jira.enabled)"));
+    if config.jira.enabled && !config.jira.fields.is_empty() {
+        return Err(Error::NotAvailable("loading more fields of a ticket (jira.fields)"));
     }
     if !config.preprocessors.is_empty() {
         return Err(Error::NotAvailable("rewriting links (preprocessors)"));

@@ -27,7 +27,7 @@ fn main() -> ExitCode {
 /// Starts the async runtime and hands over to the library.
 fn run(console: &mut Console<'_>) -> anyhow::Result<Outcome> {
     let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_io()
+        .enable_all()
         .build()
         .context("could not start the async runtime")?;
     let result = runtime.block_on(cli::run(env::args_os().skip(1), console));

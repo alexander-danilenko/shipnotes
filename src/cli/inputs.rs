@@ -8,7 +8,7 @@ use std::{env, path};
 use url::Url;
 
 use super::{Console, Error};
-use crate::config::{self, Environment};
+use crate::config::{self, Config, Environment};
 use crate::git::{self, Repository, parse_github_spec};
 use crate::notes::model::{RangeEnd, RangeStart, RangeStartSource, Run, ShippedRef, ShippedRefSource};
 
@@ -63,10 +63,11 @@ fn is_on_github(page: &str) -> bool {
 /// the command line.
 pub(super) async fn run_record(
     repository: &Repository,
-    git: &config::Git,
+    config: &Config,
     reference: Option<&str>,
     console: &mut Console<'_>,
 ) -> Result<Run, Error> {
+    let git = &config.git;
     let shipped_ref = shipped_ref(repository, git.shipped_ref.as_deref(), console).await?;
     let range_start = range_start(repository, git, reference, console).await?;
     let head = "HEAD".to_owned();
@@ -83,7 +84,7 @@ pub(super) async fn run_record(
             .clone()
             .filter(|remote| git::is_ref_name(remote))
             .unwrap_or_default(),
-        jira_filter_jql: String::new(),
+        jira_filter_jql: config.jira.filter_query().unwrap_or_default().to_owned(),
     })
 }
 

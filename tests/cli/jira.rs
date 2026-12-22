@@ -1,0 +1,257 @@
+//! Runs with Jira on, against a local server.
+
+use tokio::runtime::{Builder, Runtime};
+use wiremock::matchers::{any, basic_auth, query_param};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+use super::*;
+
+const EMAIL: &str = "ci@example.com";
+const TOKEN: &str = "s3cret-token";
+/// The credentials as the `Authorization` header holds them.
+const ENCODED: &str = "Y2lAZXhhbXBsZS5jb206czNjcmV0LXRva2Vu";
+const QUERY: &str = "fixVersion = 2";
+
+const CONFIG: &str = r#"
+groups = [{ name = "Release" }, { name = "Outside" }]
+routing = [
+  { ticket_filter_match = true, actions = [{ add_group = "Release" }] },
+  { ticket_filter_match = false, actions = [{ add_group = "Outside" }] },
+]
+[jira]
+enabled = true
+commit_subject_regex = '/^FE-[0-9]+/'
+"#;
+
+/// A local Jira.
+struct Jira {
+    /// Runs the calls to the server, which has its own thread.
+    runtime: Runtime,
+    /// The server. It answers 404 to a request that it does not know.
+    server: MockServer,
+}
+
+impl Jira {
+    /// Starts a server that knows no request yet.
+    fn start() -> Fallible<Self> {
+        let runtime = Builder::new_current_thread().enable_all().build()?;
+        let server = runtime.block_on(MockServer::start());
+        Ok(Self { runtime, server })
+    }
+
+    /// Answers a query of this account with the tickets `keys`.
+    fn answer(&self, jql: &str, keys: &[&str]) {
+        let issues: Vec<Value> = keys
+            .iter()
+            .map(|key| {
+                json!({ "key": key, "fields": {
+                    "summary": format!("Title of {key}"),
+                    "status": { "name": "Done" },
+                }})
+            })
+            .collect();
+        let answer = ResponseTemplate::new(200).set_body_json(json!({ "issues": issues }));
+        let mock = Mock::given(basic_auth(EMAIL, TOKEN)).and(query_param("jql", jql));
+        self.mount(mock.respond_with(answer));
+    }
+
+    /// Adds an answer.
+    fn mount(&self, mock: Mock) {
+        self.runtime.block_on(mock.mount(&self.server));
+    }
+
+    /// Returns the queries that the server got, in alphabetical order. A request without a query gives its path.
+    fn queries(&self) -> Fallible<Vec<String>> {
+        let requests = self.runtime.block_on(self.server.received_requests());
+        let mut queries: Vec<String> = requests
+            .ok_or("the server records no requests")?
+            .iter()
+            .map(|request| {
+                let mut pairs = request.url.query_pairs().into_owned();
+                let query = pairs.find_map(|(name, value)| (name == "jql").then_some(value));
+                query.unwrap_or_else(|| request.url.path().to_owned())
+            })
+            .collect();
+        queries.sort();
+        Ok(queries)
+    }
+
+    /// Prepares a run that uses this server. Only the environment has the token.
+    fn shipnotes(&self, fixture: &Fixture, arguments: &[&str]) -> Command {
+        let mut command = fixture.shipnotes(arguments);
+        command.envs([
+            ("SHIPNOTES_JIRA_BASE_URL", self.server.uri().as_str()),
+            ("SHIPNOTES_JIRA_EMAIL", EMAIL),
+            ("SHIPNOTES_JIRA_TOKEN", TOKEN),
+        ]);
+        command
+    }
+
+    /// Runs the binary with this server, and checks that the token is in no output and in no file.
+    fn run(&self, fixture: &Fixture, arguments: &[&str]) -> Fallible<Run> {
+        let run = Run::of(&mut self.shipnotes(fixture, arguments))?;
+        let mut texts = vec![run.stdout.clone(), run.stderr.clone()];
+        for entry in fs::read_dir(&fixture.repo)? {
+            let path = entry?.path();
+            if path.is_file() {
+                texts.push(fs::read_to_string(path)?);
+            }
+        }
+        for text in texts {
+            assert!(!text.contains(TOKEN) && !text.contains(ENCODED), "leaked in: {text}");
+        }
+        Ok(run)
+    }
+}
+
+/// Makes a repository with [`CONFIG`] and one more commit for each of `subjects`.
+fn fixture(subjects: &[&str]) -> Fallible<Fixture> {
+    let fixture = Fixture::new()?;
+    fixture.write(".shipnotes.toml", CONFIG)?;
+    for subject in subjects {
+        fixture.commit(subject)?;
+    }
+    Ok(fixture)
+}
+
+/// The flag that sets the filter query to [`QUERY`].
+fn filter() -> String {
+    format!("--jira.filter.jql={QUERY}")
+}
+
+#[test]
+fn the_filter_marks_the_tickets_of_the_release_and_finds_the_missing_ones() -> Fallible {
+    let jira = Jira::start()?;
+    jira.answer(r#"key IN ("FE-1","FE-2")"#, &["FE-1", "FE-2"]);
+    jira.answer(QUERY, &["FE-1", "FE-3"]);
+    jira.answer(r#"key IN ("FE-3")"#, &["FE-3"]);
+    let fixture = fixture(&["FE-1: in", "FE-2: out"])?;
+
+    let arguments = [&filter(), "--fail_on=[\"missing_tickets\"]", "--format=json"];
+    let run = jira.run(&fixture, &arguments)?;
+
+    assert_eq!(run.code, Some(2), "{}", run.stderr);
+    assert!(run.stderr.contains(": FE-3 Title of FE-3\n"), "{}", run.stderr);
+    assert!(
+        !run.stderr.contains("Jira returned") && !run.stderr.contains("did not"),
+        "{}",
+        run.stderr
+    );
+    let notes: Value = serde_json::from_str(&fixture.read("SHIPNOTES.json")?)?;
+    let ticket = |key: &str| {
+        let ticket = &notes["tickets"][key];
+        json!([ticket["title"], ticket["match_filter"], ticket["missing_in_range"]])
+    };
+    assert_eq!(ticket("FE-1"), json!(["Title of FE-1", true, false]));
+    assert_eq!(ticket("FE-2"), json!(["Title of FE-2", false, false]));
+    assert_eq!(ticket("FE-3"), json!(["Title of FE-3", true, true]));
+    assert_eq!(notes["missing_tickets"], json!(["FE-3"]));
+    assert_eq!(notes["groups"]["Release"]["tickets_order"], json!(["FE-1"]));
+    assert_eq!(notes["groups"]["Outside"]["tickets_order"], json!(["FE-2"]));
+    assert_eq!(notes["run"]["jira_filter_jql"], QUERY);
+    assert_eq!(
+        jira.queries()?,
+        [QUERY, r#"key IN ("FE-1","FE-2")"#, r#"key IN ("FE-3")"#]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_run_with_nothing_to_ask_sends_no_request() -> Fallible {
+    let jira = Jira::start()?;
+    // A blank query is no query.
+    let run = jira.run(&fixture(&[])?, &["--jira.filter.jql= "])?;
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
+    assert!(!run.stderr.contains("tickets"), "{}", run.stderr);
+
+    // With Jira off, the query is not in the notes either.
+    let arguments = [
+        &filter(),
+        "--jira.enabled=false",
+        "--routing=[]",
+        "--format=json",
+        "-o",
+        "-",
+    ];
+    let run = jira.run(&fixture(&["FE-1: a"])?, &arguments)?;
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
+    let notes: Value = serde_json::from_str(&run.stdout)?;
+    assert_eq!(notes["run"]["jira_filter_jql"], "");
+    assert_eq!(notes["tickets"], json!({}));
+
+    assert_eq!(jira.queries()?, [""; 0]);
+    Ok(())
+}
+
+#[test]
+fn a_query_that_matches_nothing_puts_every_ticket_outside_with_a_warning() -> Fallible {
+    let jira = Jira::start()?;
+    jira.answer(r#"key IN ("FE-1")"#, &["FE-1"]);
+    jira.answer(QUERY, &[]);
+
+    let run = jira.run(&fixture(&["FE-1: a"])?, &[&filter(), "-o", "-"])?;
+
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
+    assert!(
+        run.stderr.contains("⚠️  jira.filter.jql matched no tickets"),
+        "{}",
+        run.stderr
+    );
+    assert!(run.stdout.contains("### Outside"), "{}", run.stdout);
+    Ok(())
+}
+
+#[test]
+fn no_ticket_at_all_gets_a_warning_about_the_credentials() -> Fallible {
+    let jira = Jira::start()?;
+    jira.answer(r#"key IN ("FE-1","FE-2")"#, &[]);
+
+    let run = jira.run(&fixture(&["FE-1: a", "FE-2: b"])?, &[])?;
+
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
+    let warning = "⚠️  Jira returned no tickets. Check that jira.email and jira.token belong together, and that this \
+        account can see the tickets: FE-1, FE-2\n";
+    assert!(run.stderr.contains(warning), "{}", run.stderr);
+    Ok(())
+}
+
+#[test]
+fn a_refused_request_stops_the_run_with_the_reason_of_jira() -> Fallible {
+    let jira = Jira::start()?;
+    let refusal = json!({ "errorMessages": ["Client must be authenticated"] });
+    jira.mount(Mock::given(any()).respond_with(ResponseTemplate::new(401).set_body_json(refusal)));
+    let fixture = fixture(&["FE-1: a"])?;
+
+    let run = jira.run(&fixture, &[])?;
+
+    assert_eq!(run.code, Some(1));
+    assert!(run.stderr.contains("status 401"), "{}", run.stderr);
+    assert!(run.stderr.contains("Client must be authenticated"), "{}", run.stderr);
+    assert!(!fixture.repo.join("SHIPNOTES.md").exists());
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn ctrl_c_stops_a_run_that_waits_for_both_first_requests() -> Fallible {
+    let jira = Jira::start()?;
+    let late = ResponseTemplate::new(200).set_delay(LIMIT);
+    jira.mount(Mock::given(any()).respond_with(late));
+    let fixture = fixture(&["FE-1: a"])?;
+
+    let run = Running::start(&mut jira.shipnotes(&fixture, &[&filter()]))?;
+    // The query does not wait for the tickets of the commits.
+    wait_until("both requests wait", || Ok(jira.queries()?.len() == 2))?;
+    let start = Instant::now();
+    unix::signal(&run, "-INT")?;
+
+    let run = run.finish()?;
+    assert_eq!(run.code, Some(1), "{}", run.stderr);
+    assert!(run.stderr.contains("💥 stopped by a signal"), "{}", run.stderr);
+    assert!(
+        start.elapsed() < Duration::from_secs(20),
+        "it waited for the time limit of a request"
+    );
+    assert!(!fixture.repo.join("SHIPNOTES.md").exists());
+    Ok(())
+}

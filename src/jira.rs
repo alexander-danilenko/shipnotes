@@ -67,6 +67,12 @@ impl Client {
         Self::with(connection, TIMEOUT, |name| env::var(name).ok())
     }
 
+    /// Returns the address of the site. It holds no password.
+    #[must_use]
+    pub fn site(&self) -> &Url {
+        &self.site
+    }
+
     /// Prepares a client with its own `timeout`. `variable` reads the environment.
     fn with(
         connection: Connection<'_>,

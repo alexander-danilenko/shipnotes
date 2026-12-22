@@ -126,6 +126,12 @@ impl Jira {
             token: self.token.as_ref()?,
         })
     }
+
+    /// Returns the query that names the tickets of the release. There is none when it is not set or Jira is off.
+    #[must_use]
+    pub fn filter_query(&self) -> Option<&str> {
+        self.filter.jql.as_deref().filter(|_| self.enabled)
+    }
 }
 
 /// How to reach Jira.

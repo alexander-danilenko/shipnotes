@@ -11,6 +11,9 @@ use std::{env, fs, io};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
+#[path = "cli/jira.rs"]
+mod jira;
+
 /// What a test and its helpers return.
 type Fallible<T = ()> = Result<T, Box<dyn Error>>;
 
@@ -428,7 +431,7 @@ fn a_repository_that_is_not_on_github_gets_a_warning() -> Fallible {
 #[test]
 fn a_wrong_input_stops_the_run_with_its_reason() -> Fallible {
     let fixture = Fixture::new()?;
-    let cases: [(&[&str], &str); 11] = [
+    let cases: [(&[&str], &str); 12] = [
         (&["--jql=x"], "unexpected argument '--jql'"),
         (
             &["--jira.filter.jql", "x"],
@@ -453,8 +456,14 @@ fn a_wrong_input_stops_the_run_with_its_reason() -> Fallible {
                 "--jira.base_url=https://acme.atlassian.net",
                 "--jira.email=a@example.com",
                 "--jira.token=t",
+                "--jira.commit_subject_regex=/x/",
+                "--jira.fields=[{\"points\":\"customfield_1\"}]",
             ],
-            "Jira (jira.enabled) is not available yet",
+            "(jira.fields) is not available yet",
+        ),
+        (
+            &[r#"--routing=[{"ticket_title":"/x/","actions":["skip"]}]"#],
+            "routing[0].ticket_title: needs Jira. Set jira.enabled to true",
         ),
         (
             &["--preprocessors=[\"github_markdown_links\"]"],
@@ -573,7 +582,7 @@ mod unix {
     }
 
     /// Sends a signal to a run.
-    fn signal(run: &Running, signal: &str) -> Fallible {
+    pub(super) fn signal(run: &Running, signal: &str) -> Fallible {
         assert!(send(signal, &run.0.id().to_string())?, "{signal}");
         Ok(())
     }

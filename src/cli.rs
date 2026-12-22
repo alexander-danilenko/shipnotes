@@ -16,12 +16,13 @@ mod console;
 mod generate;
 mod inputs;
 mod output;
+mod tickets;
 
 pub use console::{Console, wants_color};
 
 use args::Command;
 
-use crate::{config, git, render};
+use crate::{config, git, jira, render};
 
 /// How a command ended when nothing went wrong.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,6 +60,9 @@ pub enum Error {
     /// Git gave no answer.
     #[error(transparent)]
     Git(#[from] git::Error),
+    /// Jira gave no tickets.
+    #[error(transparent)]
+    Jira(#[from] jira::Error),
     /// The start of the range names no commit.
     #[error("could not find the commit {0:?} in this repository: check the name, or fetch it first")]
     UnknownCommit(String),
@@ -97,8 +101,8 @@ pub enum Error {
 ///
 /// # Errors
 ///
-/// Fails when the arguments or the config are wrong, when git fails, when the notes cannot be written, and when a
-/// signal stops the run.
+/// Fails when the arguments or the config are wrong, when git or Jira fails, when the notes cannot be written, and when
+/// a signal stops the run.
 pub async fn run(arguments: impl IntoIterator<Item = OsString>, console: &mut Console<'_>) -> Result<Outcome, Error> {
     let arguments = match args::parse(arguments) {
         Ok(arguments) => arguments,
