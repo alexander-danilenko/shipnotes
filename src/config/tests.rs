@@ -319,10 +319,13 @@ fn a_main_file_is_noticed() {
 
 #[test]
 fn a_yaml_config_without_its_toml_file_is_an_error() {
+    // No template is for the local file, so its message does not name `shipnotes init`.
+    let main = ".shipnotes.toml, or start from a template with `shipnotes init <template>`";
     for (yaml, wanted) in [
-        (".shipnotes.yml", ".shipnotes.toml"),
-        (".shipnotes.yaml", ".shipnotes.toml"),
+        (".shipnotes.yml", main),
+        (".shipnotes.yaml", main),
         (".shipnotes.local.yml", ".shipnotes.local.toml"),
+        (".shipnotes.local.yaml", ".shipnotes.local.toml"),
     ] {
         let error = load(&[(yaml, "groups: []")], &[], &[]).unwrap_err();
 
@@ -330,7 +333,7 @@ fn a_yaml_config_without_its_toml_file_is_an_error() {
             error,
             format!(
                 "{yaml} is a config of shipnotes 1, which this version cannot read. Write it again as TOML in \
-                {wanted}, or start from a template with `shipnotes init <template>`"
+                {wanted}"
             )
         );
     }

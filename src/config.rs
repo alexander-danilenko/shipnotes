@@ -77,9 +77,9 @@ pub enum Error {
     },
     /// There is a YAML config of shipnotes 1 and no TOML config beside it.
     #[error(
-        "{} is a config of shipnotes 1, which this version cannot read. Write it again as TOML in {wanted}, \
-        or start from a template with `shipnotes init <template>`",
-        found.display()
+        "{} is a config of shipnotes 1, which this version cannot read. Write it again as TOML in {wanted}{}",
+        found.display(),
+        init_advice(wanted)
     )]
     OldFormat {
         /// The YAML file.
@@ -103,6 +103,15 @@ pub enum Error {
         /// Every problem found there, in the order of the layers and lines.
         problems: Vec<Problem>,
     },
+}
+
+/// Returns the end of the message about an old config. `shipnotes init` writes only the main file.
+fn init_advice(wanted: &str) -> &'static str {
+    if wanted == ".shipnotes.toml" {
+        ", or start from a template with `shipnotes init <template>`"
+    } else {
+        ""
+    }
 }
 
 impl Error {
