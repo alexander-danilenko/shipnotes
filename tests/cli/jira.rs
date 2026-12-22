@@ -409,6 +409,7 @@ fn the_ticket_keys_become_links_in_the_notes_but_not_for_the_rules() -> Fallible
 
     let run = jira.run(&fixture, &["-o", "-"])?;
     assert!(run.stdout.contains(" FE-1: in, but not FE-2"), "{}", run.stdout);
+    assert!(run.stderr.contains("Loading tickets from "), "{}", run.stderr);
     assert!(
         !run.stderr.contains("jira.filter.jql"),
         "there is no query: {}",

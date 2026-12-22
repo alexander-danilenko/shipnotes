@@ -49,6 +49,13 @@ fn a_pause_is_as_long_as_jira_asks_and_doubles_when_jira_does_not_say() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn the_longest_pause_is_a_minute() {
+    let pause = Pause::new(Duration::from_secs(1));
+    pause.start(Some("60"), 0).unwrap();
+    pause.start(Some("61"), 0).unwrap_err();
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_short_pause_does_not_end_a_longer_one() {
     let pause = Pause::new(Duration::from_secs(1));
     let start = Instant::now();

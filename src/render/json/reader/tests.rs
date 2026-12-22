@@ -26,7 +26,7 @@ fn a_document_of_1_x_2_x_or_a_branch_is_accepted_and_so_is_one_without_a_schema(
         "https://x/shipnotes/v2.0.0-rc.1/schema/s.json",
         "https://x/shipnotes/master/schema/s.json",
         "https://x/shipnotes/v3-rust/schema/s.json",
-        "https://x/shipnotes/v3.x.y/schema/s.json",
+        "https://x/shipnotes/v3.x.1/schema/s.json",
         "",
         version,
     ] {

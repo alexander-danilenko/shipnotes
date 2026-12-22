@@ -176,9 +176,8 @@ fn readable(raw: &RawValue, depth: usize) -> Result<String, String> {
             Ok(texts.join(", "))
         }
         Some(b'{') => readable_object(&parse(raw)?, depth),
-        Some(b't' | b'f') => Ok(json.to_owned()),
         Some(b'n') => Ok(String::new()),
-        _ => Ok(readable_number(json)),
+        _ => Ok(readable_number(json)), // Or `true` or `false`, which stay as they are.
     }
 }
 
