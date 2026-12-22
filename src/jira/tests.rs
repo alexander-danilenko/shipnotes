@@ -285,6 +285,18 @@ async fn every_error_status_has_its_own_help() {
 }
 
 #[tokio::test]
+async fn wrong_credentials_name_the_variables_to_check() {
+    let message = failure(&client(&jira(ResponseTemplate::new(401)).await.uri())).await;
+    for expected in [
+        "Invalid JIRA credentials",
+        "SHIPNOTES_JIRA_EMAIL",
+        "SHIPNOTES_JIRA_TOKEN",
+    ] {
+        assert!(message.contains(expected), "{message}");
+    }
+}
+
+#[tokio::test]
 async fn an_error_status_shows_the_request_and_the_words_of_jira() {
     let body = json!({
         "errorMessages": ["An issue with key 'PROJ-1' does not exist for field 'key'."],

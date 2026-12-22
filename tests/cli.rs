@@ -34,6 +34,19 @@ routing = [
 ]
 "#;
 
+/// Starts the binary `$0` with the arguments of the script, and keeps the process id.
+///
+/// The limit is 60 seconds of processor time, so a binary that loops stops also when a signal ended the test before it
+/// could kill the binary. Perl then unblocks every signal: a process gets the blocked signals of its parent, so when
+/// the program that started the tests blocks SIGINT, the binary would never see the signal that a test sends. This goes
+/// around a known difference from version 1, which unblocked the signals itself (ARCHITECTURE.md, section 9).
+const START: &str = r#"
+ulimit -t 60 && exec /usr/bin/perl -MPOSIX -e '
+    sigprocmask(SIG_SETMASK, POSIX::SigSet->new) && exec { $ARGV[0] } @ARGV;
+    die "could not start $ARGV[0]: $!\n";
+' "$0" "$@"
+"#;
+
 /// Turns the GitHub links on for one run.
 const GITHUB_LINKS: &str = r#"--preprocessors=["github_markdown_links"]"#;
 
@@ -89,15 +102,13 @@ impl Fixture {
         command
     }
 
-    /// Prepares the binary in the repository.
-    ///
-    /// On Unix, the system ends it after 60 seconds of processor time. So a binary that loops stops also when a signal
-    /// ended the test before it could kill the binary. `exec` keeps the process id.
+    /// Prepares the binary in the repository. On Unix, [`START`] starts it.
     fn shipnotes(&self, arguments: &[&str]) -> Command {
         let binary = env!("CARGO_BIN_EXE_shipnotes");
         let mut command = if cfg!(unix) {
             let mut shell = self.command("/bin/sh");
-            shell.args(["-c", r#"ulimit -t 60 && exec "$0" "$@""#, binary]);
+            // Perl would complain about an unknown locale on the stderr of the binary.
+            shell.args(["-c", START, binary]).env("PERL_BADLANG", "0");
             shell
         } else {
             self.command(binary)
@@ -440,6 +451,9 @@ fn the_template_of_the_config_shapes_the_markdown() -> Fallible {
     let run = fixture.run(&["-o", "-", &template("{{ commits_order | length }} commits")])?;
     assert_eq!(run.stdout, "3 commits");
 
+    // The JSON output does not use the template, so a wrong one does not stop it.
+    assert_eq!(topics(&fixture.json(&[&template("{{ no_such_key }}")])?).len(), 3);
+
     // The cause is there once.
     let run = fixture.run(&[&template("{{ no_such_key }}")])?;
     assert_eq!(run.code, Some(1));
@@ -512,6 +526,8 @@ fn github_links_point_at_the_pull_requests_that_exist() -> Fallible {
     let key = stand_in("../remote.git")?;
     let arguments = ["--github.repo=acme/widgets", GITHUB_LINKS];
 
+    let plain = fixture.json(&arguments[..1])?;
+    assert_eq!(topics(&plain).last(), Some(&"feat: d (#1) (#2)"), "the links are off");
     let notes = fixture.json(&arguments)?;
     let expected = "feat: d [(#1)](https://github.com/acme/widgets/pull/1) (#2)";
     assert_eq!(topics(&notes), ["feat: a", "fix: b", "chore: c", expected]);
@@ -579,6 +595,18 @@ fn a_wrong_input_stops_the_run_with_its_reason() -> Fallible {
     ];
     for (arguments, message) in cases {
         fixture.assert_fails(arguments, message)?;
+    }
+
+    // A notice before the error stays, and there is no release to start after.
+    fixture.git(&["remote", "remove", "origin"])?;
+    for (arguments, error) in [
+        (&["--git.shipped_ref=-x"][..], "💥 could not use git.shipped_ref: "),
+        (&[], "💥 no release tag on the remote is reachable from HEAD"),
+    ] {
+        let run = fixture.run(arguments)?;
+        assert_eq!(run.code, Some(1), "{}", run.stderr);
+        assert!(run.stderr.contains("⚠️  No GitHub repository"), "{}", run.stderr);
+        assert!(run.stderr.contains(error), "{}", run.stderr);
     }
 
     // The message of a missing program has the cause.
@@ -649,6 +677,33 @@ fn the_repository_is_the_flag_then_the_variable_then_the_one_around_the_current_
         written_to(&["--repo-dir", "a"], &fixture.repo, &nested_text)?,
         in_dir(&fixture.repo.join("a"))
     );
+    Ok(())
+}
+
+#[test]
+fn a_folder_without_a_repository_around_it_is_used_as_it_is() -> Fallible {
+    let fixture = Fixture::new()?;
+    let outside = fixture.root.path().join("outside");
+    fs::create_dir(&outside)?;
+    let run = Run::of(fixture.shipnotes(&["init", "conventional"]).current_dir(&outside))?;
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
+    assert!(outside.join(".shipnotes.toml").exists());
+    Ok(())
+}
+
+#[test]
+fn an_absolute_path_does_not_start_at_the_repository() -> Fallible {
+    let fixture = Fixture::new()?;
+    let path = |name: &str| fixture.root.path().join(name).display().to_string();
+    let (notes, template, output) = (path("notes.json"), path("count.jinja"), path("new/notes.md"));
+    fs::write(&template, "{{ commits_order | length }} commits")?;
+
+    let run = fixture.run(&["--format=json", "-o", &notes])?;
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
+    let run = fixture.run(&["render", &notes, "--template", &template, "-o", &output])?;
+
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
+    assert_eq!(fs::read_to_string(output)?, "3 commits");
     Ok(())
 }
 

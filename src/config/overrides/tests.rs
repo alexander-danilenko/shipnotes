@@ -140,10 +140,15 @@ fn the_type_of_the_key_decides_how_to_read_the_text() {
         "--jira.filter.jql=[1]",
         r#"--preprocessors+=["github_markdown_links"]"#,
         r#"--fail_on=["ungrouped"]"#,
+        r#"--jira.projects=[{"FE":"Frontend"}]"#,
     ];
 
-    let config = load(&[], &[], &flags).unwrap();
+    let main = "jira.projects = [{ AB = 'Alpha' }, { CD = 'Delta' }]";
+    let config = load(&[(".shipnotes.toml", main)], &[], &flags).unwrap();
 
+    let projects = config.jira.projects.iter();
+    let projects: Vec<_> = projects.map(|it| (it.key.as_str(), it.name.as_str())).collect();
+    assert_eq!(projects, [("FE", "Frontend")]);
     assert_eq!(config.git.last_ref.as_deref(), Some("1234567"));
     assert_eq!(config.github.repo.as_deref(), Some("null"));
     assert_eq!(config.git.remote.as_deref(), Some("true"));

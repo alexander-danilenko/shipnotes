@@ -217,6 +217,7 @@ fn a_run_with_nothing_to_ask_sends_no_request() -> Fallible {
     ];
     let run = jira.run(&fixture(&["FE-1: a"])?, &arguments)?;
     assert_eq!(run.code, Some(0), "{}", run.stderr);
+    assert!(!run.stderr.contains("jira.filter.jql"), "{}", run.stderr);
     let notes: Value = serde_json::from_str(&run.stdout)?;
     assert_eq!(notes["run"]["jira_filter_jql"], "");
     assert_eq!(notes["tickets"], json!({}));
@@ -405,5 +406,13 @@ fn the_ticket_keys_become_links_in_the_notes_but_not_for_the_rules() -> Fallible
     let link = format!("[FE-1]({}/browse/FE-1): in, but not FE-2", jira.server.uri());
     assert!(run.stdout.contains(&link), "{}{}", run.stdout, run.stderr);
     assert!(run.stdout.contains("### Release"), "{}", run.stdout);
+
+    let run = jira.run(&fixture, &["-o", "-"])?;
+    assert!(run.stdout.contains(" FE-1: in, but not FE-2"), "{}", run.stdout);
+    assert!(
+        !run.stderr.contains("jira.filter.jql"),
+        "there is no query: {}",
+        run.stderr
+    );
     Ok(())
 }

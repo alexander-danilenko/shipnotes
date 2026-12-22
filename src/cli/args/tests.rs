@@ -194,6 +194,7 @@ fn init_refuses_everything_else() {
         (&["init", "example", "example"], "unexpected argument 'example'"),
         (&["init", "example", "-o", "x"], "unexpected argument '-o'"),
         (&["init", "example", "--format=json"], "unexpected argument '--format'"),
+        (&["init", "example", "--template=x"], "unexpected argument '--template'"),
         (&["init", "example", "--git.remote=x"], "init takes no config flags"),
         (&["--fail_on=[]", "init", "example"], "init takes no config flags"),
     ] {

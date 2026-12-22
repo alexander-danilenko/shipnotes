@@ -356,6 +356,22 @@ fn a_config_file_that_cannot_be_read_is_an_error() {
     assert!(error.starts_with("could not read .shipnotes.toml: "), "{error}");
 }
 
+/// Without the error, the run would use the defaults alone.
+#[cfg(unix)]
+#[test]
+fn a_folder_that_cannot_be_read_is_an_error() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = folder(&[(".shipnotes.toml", "")]);
+    let set_mode = |mode| fs::set_permissions(dir.path(), fs::Permissions::from_mode(mode)).unwrap();
+    set_mode(0o000);
+    let result = load_from(&dir, &[], &[]);
+    set_mode(0o700);
+
+    let error = result.unwrap_err();
+    assert!(error.starts_with("could not read .shipnotes.toml: "), "{error}");
+}
+
 #[test]
 fn each_gate_names_the_layer_that_has_the_problem() {
     let local = "[jira]\nenabled = 'maybe'";
@@ -628,6 +644,16 @@ fn each_gate_checks_the_template_and_names_its_source_and_the_line_in_it() {
             format!("the config is not valid {place}: {expected}")
         );
     }
+}
+
+#[test]
+fn an_empty_template_in_a_flag_is_a_problem() {
+    let error = load(&[], &[], &["--markdown.template="]).unwrap_err();
+
+    assert!(
+        error.contains("\n  flag --markdown.template=: markdown.template: must not be empty"),
+        "{error}"
+    );
 }
 
 #[test]

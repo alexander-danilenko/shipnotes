@@ -132,6 +132,10 @@ fn a_rule_or_an_action_of_the_wrong_shape_is_a_problem() {
             &format!("routing[0].actions[0]: {actions}"),
         ),
         (
+            "routing = [{ actions = ['add_group'] }]",
+            &format!("routing[0].actions[0]: {actions}"),
+        ),
+        (
             "routing = [{ actions = [{ skip = 'x' }] }]",
             &format!("routing[0].actions[0]: {actions}"),
         ),
