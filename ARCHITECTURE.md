@@ -312,7 +312,8 @@ Step by step:
 | **v2: templates use `minijinja` (#59)** | It replaces Go's `text/template`. An undefined key is an error, so a typo in a template cannot give silent gaps in the notes. |
 | **v2: one crate with modules by feature (#59)** | A thin `main.rs`, a `lib.rs` and feature modules, with traits only at the real I/O boundaries (git, Jira). A test checks the layering. Rejected: a Cargo workspace, which adds manifests and version handling to enforce what one test can. |
 | **v2: no role suffixes, no one-type-per-file rule, no README per folder (#59)** | `//!` docs on every module and `///` docs on every item, private ones included, carry that information, and lints check that they exist. |
-| **v2: the Rust regex defaults (#59)** | `\w`, `\d` and `\b` know Unicode. In Go they match ASCII only, so a pattern can match more text than in v1. |
+| **v2: the Rust regex defaults (#59)** | `\w`, `\d` and `\b` know Unicode. In Go they match ASCII only, so a pattern can match more text than in v1. Two more patterns change their meaning without an error: `&&`, `--` and `~~` in a class are set operators, and `\<` and `\>` are word boundaries. Syntax that only Go has, such as `\Q...\E`, is an error. The tests of `routing/regex_literal.rs` list the differences. |
+| **v2: one table defines every routing condition (#69)** | An entry of `DEFINITIONS` in `routing/condition.rs` holds the key, the description, the need for Jira, and the value type together with the test function for that type. The config validation, the schema and the evaluation read the same entry, so a new condition is one entry, and the compiler rejects an incomplete one. Rejected: a trait object per condition, as in Go (a file for one line of logic), and an enum variant per condition (a separate list of keys, where a missing one is no compile error). |
 | **v2: call the `git` command (#59)** | It respects the user's SSH and credential setup. Rejected: `git2` and `gix`. |
 | **v2: JSON Schemas are generated from the Rust types with `schemars` (#59)** | A test fails when a committed schema is out of date, so the two cannot drift. Rejected: hand-written schemas, as v1 has. |
 | **v2: a fixed list of dependencies (#59)** | Runtime: `tokio`, `reqwest` (rustls), `clap`, `serde`, `serde_json`, `toml`, `minijinja`, `regex`, `indexmap`, `url`, `schemars`, `thiserror`, and `anyhow` only in `main`. Tests: `insta`, `wiremock`, `assert_cmd`, `tempfile`, `proptest`. Any other one needs a row here. Rejected: `dotenvy` (no release since 2023), so the small `.env` parser is ported. |
@@ -366,7 +367,7 @@ This section describes the Rust rewrite on the `v2-rust` branch. Sections 1 to 8
 
 ### Structure
 
-One crate, `shipnotes`, beside the Go code: `src/main.rs` is a thin command, `src/lib.rs` lists the modules, and `tests/` holds the integration tests. The crate has no feature code yet. The modules below arrive with their tickets.
+One crate, `shipnotes`, beside the Go code: `src/main.rs` is a thin command, `src/lib.rs` lists the modules, and `tests/` holds the integration tests. The modules below arrive with their tickets.
 
 | Module | Holds | Layer |
 |--------|-------|-------|

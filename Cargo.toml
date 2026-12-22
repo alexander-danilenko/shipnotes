@@ -58,3 +58,10 @@ needless_collect = "warn"
 or_fun_call = "warn"
 redundant_clone = "warn"
 use_self = "warn"
+
+[dependencies]
+regex = "1.13.2"
+thiserror = "2.0.21"
+
+[dev-dependencies]
+proptest = "1.12.0"
