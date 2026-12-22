@@ -32,7 +32,7 @@ Write every shipped or documented `minijinja` template for a reader who has neve
 
 `just check` is the judge, and it passes before every commit. The rules below are those it cannot check.
 
-- **Structure:** modules by feature, with small interfaces. No role suffixes in names, no README per folder. A trait only at a real I/O boundary (git, Jira).
+- **Structure:** modules by feature, with small interfaces. The root file of a module sits beside its folder (`git.rs` and `git/`), never `mod.rs`. No role suffixes in names, no README per folder. A trait only at a real I/O boundary (git, Jira).
 - **Errors:** one `thiserror` enum per module, and `anyhow` only in `main.rs`. Write messages as prose that tells the user what to do. A config problem names the key and its source.
 - **Dropped errors:** no lint finds `_ = f()` or `drop(f())` on a `Result`. Look for both in review.
 - **Docs:** say what an item is for or why it is so, not what the code does.
