@@ -3,6 +3,9 @@
 set -eu
 
 project=$(git rev-parse --show-toplevel)
+# When git starts this script (`git rebase --exec`), GIT_DIR points at the real repository, not at the sample one.
+# shellcheck disable=SC2046 # One word for each variable.
+unset $(git rev-parse --local-env-vars)
 hooks=$project/.claude/hooks
 mkdir -p "$project/target"
 # Inside target/, so that rustup finds rust-toolchain.toml.
@@ -88,6 +91,7 @@ edit() {
 }
 
 for file in clippy.toml src/.rustfmt.toml deny.toml .markdownlint-cli2.yaml .github/workflows/new.yml \
+	.cargo/config.toml .config/nextest.toml rust-toolchain.toml \
 	.claude/settings.json .claude/hooks/guard-checks.sh testdata/golden/old.golden; do
 	expect "$file is guarded" ask "$(guard default "$file" '{"content": ""}')"
 	expect "$file is denied when nobody can answer" deny "$(guard bypassPermissions "$file" '{"content": ""}')"
@@ -105,11 +109,15 @@ judge() {
 judge ask Cargo.toml 'unwrap_used = "warn"' 'unwrap_used = "allow"' 'a loosened lint'
 judge ask Cargo.toml '[lints.clippy]' '[package.metadata]' 'a renamed lint table'
 judge free Cargo.toml '# Runtime code' '# All code' 'a comment between the lints'
+judge free Cargo.toml 'todo = "warn"' 'todo = "warn" # note' 'a comment after a lint'
+judge ask Cargo.toml 'todo = "warn"' 'todo = "allow" # was "warn"' 'a loosened lint with a comment'
+judge free Cargo.toml '[lints.clippy]' '[lints.clippy] # note' 'a comment after a lint table'
 judge free Cargo.toml '[lints.rust]' "$(printf '[dependencies]\nserde = "1"\n\n[lints.rust]')" 'a new dependency'
 judge ask justfile 'coverage_floor := "92"' 'coverage_floor := "10"' 'a lower coverage floor'
 judge ask justfile ' -- -D warnings' '' 'a weaker recipe of check-fast'
 judge ask justfile 'doc-test doc deny' 'doc-test doc' 'a recipe removed from check'
 judge ask justfile 'default:' "$(printf 'set shell := ["true"]\n\ndefault:')" 'a shell that runs nothing'
+judge ask justfile 'default:' "$(printf 'export RUSTFLAGS := "--cap-lints=allow"\n\ndefault:')" 'a variable that turns off the lints'
 judge ask justfile 'default:' 'default' 'a syntax error'
 judge free justfile 'default:' "$(printf 'run:\n    cargo run\n\ndefault:')" 'a new recipe'
 judge free justfile 'mkdir -p target' 'mkdir -p target/x' 'a recipe that check does not run'

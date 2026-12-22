@@ -5,7 +5,8 @@
 # `onFailure: block`, so a crash of this script also blocks the edit.
 #
 # Known gap: it sees only the Edit, Write and MultiEdit tools. A shell command or an IDE tool can still change these
-# files, because no simple pattern finds such a write without false alarms. Look for that in the diff.
+# files, because no simple pattern finds such a write without false alarms. The tests, each `#[expect]` in the code and
+# the cargo-machete settings in Cargo.toml are free too. Look for all of these in the diff.
 set -eu
 
 PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH:/opt/homebrew/bin:/usr/local/bin"
@@ -37,15 +38,16 @@ edited() {
 # Prints the lint settings of the Cargo.toml on stdin, without comments and spaces.
 lints() {
 	awk '
-		{ gsub(/[ \t\r]/, "") }
+		{ gsub(/[ \t\r]/, ""); sub(/#[^"\047]*$/, "") } # \047 is a single quote: a # in a string is not a comment.
 		/^(#|$)/ { next }
 		/^\[/ { in_lints = /^\[(workspace\.)?lints[].]/ }
 		in_lints || /^(workspace\.)?lints[.=]/
 	'
 }
 
-# Prints what decides the result of `just check` in the justfile on stdin: the settings, the coverage floor, PATH, and
-# each recipe that `check` runs, without comments. Prints nothing when just cannot read it.
+# Prints what decides the result of `just check` in the justfile on stdin: the settings, the variables, and each
+# recipe that `check` runs, without comments. Every variable counts, because an exported one such as RUSTFLAGS can turn
+# off the lints. Prints nothing when just cannot read it.
 checks() {
 	copy=$(mktemp)
 	cat >"$copy"
@@ -54,8 +56,7 @@ checks() {
 		def is_comment: length == 1 and (.[0] | type == "string" and test("^\\s*@?#(.*[^\\\\])?$"));
 		.recipes as $recipes
 		| .settings,
-			.assignments.coverage_floor,
-			.assignments.PATH,
+			.assignments,
 			(["check", "check-fast" | reached($recipes)] | unique[] | $recipes[.]
 				| del(.doc) | .body |= map(select(is_comment | not)))'
 	rm -f "$copy"
@@ -66,6 +67,7 @@ clippy.toml | */clippy.toml | .clippy.toml | */.clippy.toml | deny.toml | .markd
 	rustfmt.toml | */rustfmt.toml | .rustfmt.toml | */.rustfmt.toml)
 	what='the lint settings'
 	;;
+.cargo/* | .config/nextest.toml | rust-toolchain | rust-toolchain.toml) what='how the checks run' ;;
 Cargo.toml)
 	[ "$(lints <"$file")" != "$(edited | lints)" ] || exit 0
 	what='the lint settings'
@@ -73,7 +75,7 @@ Cargo.toml)
 justfile)
 	after=$(edited | checks)
 	[ -z "$after" ] || [ "$(checks <"$file")" != "$after" ] || exit 0
-	what='the coverage floor or a recipe that just check runs, or it breaks the syntax'
+	what='a variable, a setting or a recipe that just check uses, or it breaks the syntax'
 	;;
 .github/workflows/*) what='a CI workflow' ;;
 .claude/hooks/* | .claude/settings.json | .claude/settings.local.json) what='the hooks or the Claude Code settings' ;;

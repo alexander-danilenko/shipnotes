@@ -60,7 +60,7 @@ Until #85 deletes it, the Go code (`main.go`, `internal/`, `templates/*.yml`, `s
 
 - Change nothing in it, except for a bug fix that also goes to `master`.
 - Its tests read `templates/`, `schema/`, `testdata/` and the READMEs under `internal/`. After a change there, run `go build ./... && go vet ./... && go test ./... && golangci-lint run ./...`.
-- File naming (`<subject>.<role>.go`) and the package READMEs are explained in §9.
+- **File naming** (`<subject>.<role>.go`) and **Package READMEs**: §9 has a row for each.
 
 ## Keep ARCHITECTURE.md in sync
 
