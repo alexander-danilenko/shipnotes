@@ -12,7 +12,7 @@ export PATH := env("CARGO_HOME", home_directory() / ".cargo") / "bin:" + env("PA
 default:
     @just --list
 
-# Run every check.
+# Run every check. CI runs each recipe named here as its own job.
 check: check-fast coverage doc-test doc deny machete
 
 # Run the checks that need no test run.

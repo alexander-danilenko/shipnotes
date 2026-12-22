@@ -320,6 +320,7 @@ Step by step:
 | **v2: edition 2024, pinned to one stable compiler (#59)** | `rust-toolchain.toml` gives people, Claude Code and CI the same compiler and lints, so an update is a deliberate commit. There is no promise for older compilers. |
 | **v2: the version comes from `Cargo.toml` (#59)** | The release fails if the `v*` tag is different. Rejected: the tag as the one source, as in v1, because Cargo needs a version in the manifest. |
 | **v2: `just check` is the one check command (#64)** | People, Claude Code and CI run the same recipes, so a green local run means a green CI run. Each recipe stands alone, so CI can run them as parallel jobs. The coverage run is the test run, so the tests do not run twice. Rejected: commands written out in the CI workflow, which drift from the local ones. |
+| **v2: CI reads its list of checks from the `justfile`, and never cancels the run of a branch push (#65)** | A recipe added to `just check` gets its own CI job with no second list to edit. `just mutants` tests only the lines of its own push, so no later run would do the work of a cancelled one. Tool versions are pinned in the workflow and third-party actions by commit hash, so a new release cannot break CI. Rejected: a job written out for each recipe (a new recipe is easy to forget), and mutants on the whole crate for each push (too slow). |
 | **v2: lints are picked by group, plus named `restriction` and `nursery` lints (#64)** | `Cargo.toml` turns on Clippy's `pedantic` and `cargo` groups, and names each lint against panics, direct printing, errors dropped with `let _ =` or `.ok();`, missing docs and silenced lints without a reason. Rejected: all of `restriction` (its lints contradict each other) and all of `nursery` (too many false positives). |
 | **v2: the layering test reads path tokens, and treats an unlisted module as domain (#64)** | `tests/layering.rs` expands `use` groups and `super` without a parser. It names the modules that may do I/O, so a new or renamed module is checked by default. Rejected: `syn`, a new dependency for one test, and a list of domain modules, which a rename would empty in silence. |
 
@@ -406,5 +407,7 @@ A domain module uses no outer module, no `tokio` or `reqwest`, and no `std::env`
 | `machete` | A dependency is not used. |
 
 `just check-fast` runs only the first three. `just mutants <base>` plants bugs in the lines changed since `<base>`, and fails when the tests do not notice one. It is slow, so it is not part of `just check`.
+
+`.github/workflows/rust.yml` runs each recipe that `just check` names as its own job, and `just mutants` on the lines of the push or the pull request. The job `Rust checks` passes only when all the others pass, so a branch ruleset needs only that name.
 
 Put the unit tests of a module in a `tests.rs` file beside it. `cargo-llvm-cov` leaves that file out of the coverage, but it counts a test written inside the module as covered code, which makes the total look better than it is.
