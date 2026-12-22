@@ -18,6 +18,8 @@ builds:
     env:
       # The oldest macOS that v1 supports, because Go 1.27 needs it. Without this line, Zig picks a newer one.
       - MACOSX_DEPLOYMENT_TARGET=13.0
+      # Like Go's -trimpath: without it, the panic messages of the dependencies hold the home path of the build machine.
+      - RUSTFLAGS=--remap-path-prefix={{ .Env.HOME }}=
     # GoReleaser installs these with `rustup target add`, so rust-toolchain.toml does not list them.
     targets:
       - x86_64-unknown-linux-musl

@@ -74,3 +74,5 @@ snapshot:
     file dist/*-linux-musl/shipnotes
     @test "$(file dist/*-linux-musl/shipnotes | grep -c 'static')" -eq 2 \
         || { echo 'error: a Linux binary is not static' >&2; exit 1; }
+    @! grep -lF "$HOME" dist/*/shipnotes* \
+        || { echo 'error: these binaries contain the home path of this machine' >&2; exit 1; }
