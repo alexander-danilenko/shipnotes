@@ -1,14 +1,15 @@
 //! Generates the release notes: the command without a name.
 
+use std::collections::BTreeSet;
 use std::env;
 use std::path::Path;
 
 use super::args::{Format, RunOptions};
 use super::{Console, Error, Outcome, clock, inputs, on_own_thread, output, tickets};
-use crate::config::{Config, Environment, FailCheck, Layers, Override};
-use crate::git::Repository;
+use crate::config::{Config, Environment, FailCheck, Layers, Override, Preprocessor};
+use crate::git::{GithubIndex, Repository};
 use crate::notes::model::{GateCheck, GateFailure, ReleaseNotes};
-use crate::notes::{self, Settings};
+use crate::notes::{self, GithubCandidates, Linker, Settings};
 use crate::render;
 
 #[cfg(test)]
@@ -34,9 +35,10 @@ pub(super) async fn run(
     refuse_missing_features(&config)?;
 
     let repository = Repository::new(&dir);
+    let needs_github = config.preprocessors.contains(&Preprocessor::GithubMarkdownLinks);
     let settings = Settings {
         generated_at: clock::now(),
-        repository_url: inputs::repository_url(&repository, &config.github, console).await?,
+        repository_url: inputs::repository_url(&repository, &config.github, needs_github, console).await?,
         run: inputs::run_record(&repository, &config, options.reference(), console).await?,
         groups: config.groups.into_iter().map(|group| group.name).collect(),
         rules: config.routing,
@@ -47,7 +49,8 @@ pub(super) async fn run(
         .log(&run.range_start.hash, Some(&run.shipped_ref.r#ref))
         .await?;
     let jira = tickets::load(&config.jira, &commits, console).await?;
-    let notes = notes::build(&commits, &settings, jira.as_ref());
+    let mut notes = notes::build(&commits, &settings, jira.as_ref());
+    preprocess(&mut notes, &config.preprocessors, repository).await?;
 
     let output_file = options.output();
     // A template can loop for a long time.
@@ -95,9 +98,44 @@ fn refuse_missing_features(config: &Config) -> Result<(), Error> {
     if config.jira.enabled && !config.jira.fields.is_empty() {
         return Err(Error::NotAvailable("loading more fields of a ticket (jira.fields)"));
     }
-    if !config.preprocessors.is_empty() {
-        return Err(Error::NotAvailable("rewriting links (preprocessors)"));
+    Ok(())
+}
+
+/// Runs the preprocessors on the finished notes. The config turns them on, but their order is fixed.
+async fn preprocess(
+    notes: &mut ReleaseNotes,
+    preprocessors: &[Preprocessor],
+    repository: Repository,
+) -> Result<(), Error> {
+    if preprocessors.is_empty() {
+        return Ok(());
     }
+    let linker = Linker::new()?;
+    if preprocessors.contains(&Preprocessor::GithubMarkdownLinks) {
+        link_github(notes, &linker, repository).await?;
+    }
+    if preprocessors.contains(&Preprocessor::JiraMarkdownLinks) {
+        linker.link_tickets(notes)?;
+    }
+    Ok(())
+}
+
+/// Links the pull requests and commits in the notes that exist on GitHub. Without any to look up, git does not run.
+async fn link_github(notes: &mut ReleaseNotes, linker: &Linker, repository: Repository) -> Result<(), Error> {
+    let candidates = linker.github_candidates(notes);
+    if candidates == GithubCandidates::default() {
+        return Ok(());
+    }
+    let index = GithubIndex::new(repository, &notes.repository_url).await;
+    // This uses the network.
+    let pull_requests = if candidates.pull_requests.is_empty() {
+        BTreeSet::new()
+    } else {
+        index.pull_requests().await?
+    };
+    let hashes: Vec<&str> = candidates.hashes.into_iter().collect();
+    let commits = index.commits(&hashes).await;
+    linker.link_github(notes, &pull_requests, &commits);
     Ok(())
 }
 

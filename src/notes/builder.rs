@@ -12,7 +12,7 @@ use crate::commit::{self, Commit, short_hash};
 use crate::routing::{self, Action, Outcome, Rule, Step, classify};
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 /// How to build the notes, apart from Jira.
 #[derive(Debug, Clone)]
@@ -33,9 +33,9 @@ pub struct Settings {
 
 /// Builds the notes from `commits`, oldest first. Without `jira`, no commit carries a ticket.
 ///
-/// The `topic` and `body` of a commit in the result are raw. This is where the link preprocessors belong: they change
-/// these two texts in the finished notes. At that point the rules have already seen the raw text, only the kept commits
-/// are left to look up on GitHub, and each ticket has its URL.
+/// The `topic` and `body` of a commit in the result are raw. A [`Linker`](super::Linker) can then change
+/// references in these two texts into links. At that point the rules have already seen the raw text, only the kept
+/// commits are left to look up on GitHub, and each ticket has its URL.
 #[must_use]
 pub fn build(commits: &[Commit], settings: &Settings, jira: Option<&Jira>) -> ReleaseNotes {
     let carried: Vec<Vec<String>> = commits

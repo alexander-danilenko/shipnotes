@@ -357,7 +357,8 @@ Step by step:
 | **v2: one call loads the tickets with their configured fields (#77)** | `Client::load` gets all ticket keys and `jira.fields`, and returns the tickets, the usable aliases and the field problems. So the caller cannot read the list of Jira fields twice, or read it when there is nothing to load, and each problem comes once. A failed request for that list is only a field problem. Rejected: a separate step that finds the fields first, because the caller must then know when to call it and must join the problems of both steps. |
 | **v2: the values of ticket fields are read from their raw JSON (#77)** | The `raw_value` feature of `serde_json` keeps each value as Jira sent it. A long number keeps its digits as in v1, and a value that cannot be parsed makes one field blank, not the whole answer an error. A text with half of a surrogate pair is blank with a warning, where v1 showed U+FFFD. So is a value with more than 128 levels, because reading it could use up the stack. Rejected: `serde_json::Value` (it rounds a long number, and refuses `1e400` together with the whole answer), and the `arbitrary_precision` feature (it changes numbers in the whole crate). |
 | **v2: the filter query runs beside the tickets of the commits (#76)** | `cli::tickets::load` asks for both at the same time. Then it loads the tickets that the query returned and no commit carries. v1 ran the query first and then loaded all tickets together, so it waited longer. A run with missing tickets can send one request more. The console names each ticket that Jira did not return, where v1 was silent unless Jira returned none. Rejected: the order of v1, which needs one request less only in that case. |
-| **v2: a configured feature that is not there yet stops the run (#74)** | `jira.fields`, the preprocessors, `init` and `render` give an error that says so, until their tickets land. Notes that ignore a part of the config would be wrong in silence. |
+| **v2: a configured feature that is not there yet stops the run (#74)** | `jira.fields`, `init` and `render` give an error that says so, until their tickets land. Notes that ignore a part of the config would be wrong in silence. |
+| **v2: the link preprocessors keep the text rules of v1, with ASCII word boundaries (#78)** | The passes run in a fixed order (pull requests, hashes, ticket keys), and each one skips Markdown links and URLs, also those of the pass before. Only this rule for `\b` is not the Unicode default of #59: the patterns are ours and not from the config, and a key that the regex of the user found inside a text without spaces, such as Chinese, must get its link. Rejected: one regex for all three kinds, because a user can find keys such as `123` in `(#123)`, so the order must decide. |
 
 ## 10. Quality requirements
 
@@ -439,7 +440,7 @@ A domain module uses no outer module, no `tokio` or `reqwest`, and no `std::env`
 1. Read the commits, and find their ticket keys with `TicketPatterns::keys_of_all`.
 2. Load those tickets and the tickets that the filter query returns.
 3. Call `notes::build`. It routes all commits first, because shipped evidence can name any of them, and then adds them to the model.
-4. Run the link preprocessors on the finished notes, then the renderer.
+4. Run the link preprocessors on the finished notes with `notes::Linker`, then the renderer. For the GitHub links, the linker lists the pull requests and hashes in the texts, the caller asks `git::GithubIndex` which of them exist, and the linker then changes the texts.
 
 The caller warns when the filter query matched nothing, because the domain prints no messages. The gate failures are in the model, and the caller turns them into the exit code.
 
@@ -455,6 +456,7 @@ The caller warns when the filter query matched nothing, because the domain print
 |--------|-------|
 | `args.rs` | The arguments, the help text and the config overrides. A new command is one entry of `Command`, and one arm in `cli::run`. |
 | `generate.rs` | The command without a name: load the config, read git, load the tickets, build, render, write, and report the release gate |
+| `generate.rs` | The command without a name: load the config, read git, build, run the preprocessors, render, write, and report the release gate |
 | `inputs.rs` | The choice of the repository folder, the GitHub repository, the shipped ref and the range, with the notices for what git had to guess |
 | `tickets.rs` | The Jira requests of a run, and the warnings for tickets that Jira did not return and for a query that matched nothing |
 | `output.rs` | The writes to stdout and to a file. A file is written in place, so links and permissions stay. |

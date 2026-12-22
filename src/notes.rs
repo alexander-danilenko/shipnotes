@@ -7,7 +7,9 @@ pub mod model;
 
 mod builder;
 mod links;
+mod markdown_links;
 mod tickets;
 
 pub use builder::{Settings, build};
+pub use markdown_links::{GithubCandidates, Linker};
 pub use tickets::{Jira, ProjectName, TicketPatterns};

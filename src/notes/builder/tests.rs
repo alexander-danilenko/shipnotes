@@ -7,10 +7,10 @@ use crate::notes::model::{RangeEnd, RangeStart, RangeStartSource, Rule as RuleRe
 use crate::notes::{ProjectName, TicketPatterns};
 use crate::routing::{Condition, Definition, ValueKind, parse_regex};
 
-const REPOSITORY: &str = "https://github.com/acme/widgets";
+pub(in crate::notes) const REPOSITORY: &str = "https://github.com/acme/widgets";
 
 /// A commit with a short fake hash. Its topic is the first line of `message`.
-fn commit(hash: &str, message: &str) -> Commit {
+pub(in crate::notes) fn commit(hash: &str, message: &str) -> Commit {
     Commit {
         hash: hash.into(),
         authors: vec!["Jane".into()],
@@ -21,7 +21,7 @@ fn commit(hash: &str, message: &str) -> Commit {
 }
 
 /// A ticket of the project in its key, created on this day of January 2026 at 09:00 UTC.
-fn issue(key: &str, status: &str, day: u32) -> Issue {
+pub(in crate::notes) fn issue(key: &str, status: &str, day: u32) -> Issue {
     Issue {
         key: key.into(),
         title: format!("{key} title"),
@@ -33,7 +33,7 @@ fn issue(key: &str, status: &str, day: u32) -> Issue {
 }
 
 /// Settings that find a key at the start of a subject, and these tickets as all that Jira knows.
-fn jira<const N: usize>(issues: [Issue; N]) -> Jira {
+pub(in crate::notes) fn jira<const N: usize>(issues: [Issue; N]) -> Jira {
     Jira {
         patterns: TicketPatterns {
             subject: parse_regex("/^[a-z]+-[0-9]+/i").unwrap(),
@@ -55,7 +55,7 @@ fn filtered<const N: usize, const K: usize>(issues: [Issue; N], keys: [&str; K])
     }
 }
 
-fn settings<const N: usize>(rules: [Rule; N]) -> Settings {
+pub(in crate::notes) fn settings<const N: usize>(rules: [Rule; N]) -> Settings {
     Settings {
         generated_at: "2026-12-08T10:30:00Z".into(),
         repository_url: Some(REPOSITORY.into()),
@@ -83,7 +83,7 @@ fn settings<const N: usize>(rules: [Rule; N]) -> Settings {
 }
 
 /// The condition `key` of the config with a regex.
-fn when(key: &str, literal: &str) -> Condition {
+pub(in crate::notes) fn when(key: &str, literal: &str) -> Condition {
     match Definition::find(key).unwrap().value {
         ValueKind::Regex(test) => Condition::Regex(test, parse_regex(literal).unwrap()),
         ValueKind::Bool(_) => panic!("{key} takes a boolean"),
@@ -103,7 +103,7 @@ fn always() -> Condition {
 }
 
 /// A rule whose id shows what it does, such as `Fixes` for the group it adds.
-fn rule<const N: usize>(id: &str, when: Condition, actions: [Action; N]) -> Rule {
+pub(in crate::notes) fn rule<const N: usize>(id: &str, when: Condition, actions: [Action; N]) -> Rule {
     Rule {
         id: id.into(),
         name: None,

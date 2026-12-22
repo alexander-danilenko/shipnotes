@@ -57,6 +57,9 @@ pub enum Error {
         /// What the value looks like.
         expected: &'static str,
     },
+    /// The preprocessor promises links to pages that exist, so a warning is not enough.
+    #[error("the preprocessor github_markdown_links needs a repository on github.com, but {0}")]
+    NeedsGithub(String),
     /// Git gave no answer.
     #[error(transparent)]
     Git(#[from] git::Error),
@@ -66,6 +69,9 @@ pub enum Error {
     /// The start of the range names no commit.
     #[error("could not find the commit {0:?} in this repository: check the name, or fetch it first")]
     UnknownCommit(String),
+    /// The search for references did not compile.
+    #[error("could not change the references in the commits into links")]
+    Links(#[from] regex::Error),
     /// The template failed on the notes.
     #[error("could not write the notes with markdown.template")]
     Template(#[from] render::markdown::Error),

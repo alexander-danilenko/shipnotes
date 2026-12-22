@@ -27,10 +27,12 @@ pub(super) fn repository_dir(flag: Option<PathBuf>, environment: &Environment) -
     Ok(root.map_or_else(|| current.clone(), Path::to_owned))
 }
 
-/// Finds the web page of the GitHub repository. Without one, the notes have no links.
+/// Finds the web page of the GitHub repository. Without one, the notes have no links. `is_required` makes
+/// a missing repository, or one that is not on github.com, an error.
 pub(super) async fn repository_url(
     repository: &Repository,
     github: &config::Github,
+    is_required: bool,
     console: &mut Console<'_>,
 ) -> Result<Option<String>, Error> {
     let page = match &github.repo {
@@ -41,6 +43,14 @@ pub(super) async fn repository_url(
         None => repository.github_base_url().await,
     };
     match &page {
+        None if is_required => {
+            return Err(Error::NeedsGithub(
+                "github.repo and the git remote name none".to_owned(),
+            ));
+        }
+        Some(page) if is_required && !is_on_github(page) => {
+            return Err(Error::NeedsGithub(format!("{page} is not")));
+        }
         None => console.warn(
             "No GitHub repository in github.repo or the git remote: the notes have no links to commits and pull \
             requests.",

@@ -255,3 +255,17 @@ fn ctrl_c_stops_a_run_that_waits_for_both_first_requests() -> Fallible {
     assert!(!fixture.repo.join("SHIPNOTES.md").exists());
     Ok(())
 }
+
+#[test]
+fn the_ticket_keys_become_links_in_the_notes_but_not_for_the_rules() -> Fallible {
+    let jira = Jira::start()?;
+    jira.answer(r#"key IN ("FE-1")"#, &["FE-1"]);
+    let fixture = fixture(&["FE-1: in, but not FE-2"])?;
+
+    let run = jira.run(&fixture, &["--preprocessors=[\"jira_markdown_links\"]", "-o", "-"])?;
+
+    let link = format!("[FE-1]({}/browse/FE-1): in, but not FE-2", jira.server.uri());
+    assert!(run.stdout.contains(&link), "{}{}", run.stdout, run.stderr);
+    assert!(run.stdout.contains("### Release"), "{}", run.stdout);
+    Ok(())
+}

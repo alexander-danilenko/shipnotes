@@ -30,6 +30,9 @@ routing = [
 ]
 "#;
 
+/// Turns the GitHub links on for one run.
+const GITHUB_LINKS: &str = r#"--preprocessors=["github_markdown_links"]"#;
+
 /// A repository with a tagged release on its remote, and the commits `feat: a`, `fix: b` and `chore: c` after it.
 struct Fixture {
     /// The home folder of the run. Dropping it deletes everything.
@@ -429,9 +432,57 @@ fn a_repository_that_is_not_on_github_gets_a_warning() -> Fallible {
 }
 
 #[test]
+fn github_links_point_at_the_pull_requests_that_exist() -> Fallible {
+    let fixture = Fixture::new()?;
+    fixture.commit("feat: d (#1) (#2)")?;
+    fixture.git(&["push", "--quiet", "origin", "HEAD:refs/pull/1/head"])?;
+    // Git reads the local remote in the place of GitHub.
+    let stand_in = |path: &str| {
+        let key = format!("url.{path}.insteadOf");
+        fixture.git(&["config", &key, "https://github.com/acme/widgets"])?;
+        Fallible::Ok(key)
+    };
+    let key = stand_in("../remote.git")?;
+    let arguments = ["--github.repo=acme/widgets", GITHUB_LINKS];
+
+    let notes = fixture.json(&arguments)?;
+    let expected = "feat: d [(#1)](https://github.com/acme/widgets/pull/1) (#2)";
+    assert_eq!(topics(&notes), ["feat: a", "fix: b", "chore: c", expected]);
+
+    // Without an answer the run stops, because the notes would miss links in silence.
+    fixture.git(&["config", "--unset", &key])?;
+    stand_in("../no-such-remote.git")?;
+    fixture.assert_fails(&arguments, "git ls-remote failed")?;
+    // A range without a pull request needs no answer.
+    fixture.commit("feat: e")?;
+    assert_eq!(
+        topics(&fixture.json(&[&arguments[..], &["HEAD~1"]].concat())?),
+        ["feat: e"]
+    );
+    Ok(())
+}
+
+#[test]
+fn github_links_point_at_the_commits_that_the_remote_has() -> Fallible {
+    let fixture = Fixture::new()?;
+    let pushed = fixture.git(&["rev-parse", "v1.0.0"])?;
+    let short = fixture.git(&["rev-parse", "--short=9", "v1.0.0"])?;
+    let not_pushed = fixture.git(&["rev-parse", "HEAD"])?;
+    fixture.commit(&format!("fix: undo {short} and {not_pushed}"))?;
+    // This run needs no network: it has no pull request to look up, and a ref instead of a release tag.
+    fixture.git(&["remote", "set-url", "origin", "https://github.com/acme/widgets.git"])?;
+
+    let notes = fixture.json(&["HEAD~1", GITHUB_LINKS])?;
+
+    let link = format!("[{short}](https://github.com/acme/widgets/commit/{pushed})");
+    assert_eq!(topics(&notes), [format!("fix: undo {link} and {not_pushed}")]);
+    Ok(())
+}
+
+#[test]
 fn a_wrong_input_stops_the_run_with_its_reason() -> Fallible {
     let fixture = Fixture::new()?;
-    let cases: [(&[&str], &str); 12] = [
+    let cases: [(&[&str], &str); 13] = [
         (&["--jql=x"], "unexpected argument '--jql'"),
         (
             &["--jira.filter.jql", "x"],
@@ -466,8 +517,12 @@ fn a_wrong_input_stops_the_run_with_its_reason() -> Fallible {
             "routing[0].ticket_title: needs Jira. Set jira.enabled to true",
         ),
         (
-            &["--preprocessors=[\"github_markdown_links\"]"],
-            "rewriting links (preprocessors) is not available yet",
+            &[GITHUB_LINKS],
+            "github_markdown_links needs a repository on github.com, but github.repo and the git remote name none",
+        ),
+        (
+            &[GITHUB_LINKS, "--github.repo=https://gitlab.com/acme/widgets"],
+            "needs a repository on github.com, but https://gitlab.com/acme/widgets is not",
         ),
     ];
     for (arguments, message) in cases {
