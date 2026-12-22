@@ -6,6 +6,7 @@
 pub mod commit;
 pub mod config;
 pub mod git;
+pub mod issue;
 pub mod notes;
 pub mod render;
 pub mod routing;

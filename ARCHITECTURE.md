@@ -340,6 +340,9 @@ Step by step:
 | **v2: the release profile makes small binaries and keeps `panic = "unwind"` (#67)** | Full LTO, one codegen unit and `strip` give 6.3 MB instead of 10.6 MB on macOS arm64 with the dependencies above (v1: 9.0 MB). Rejected: `panic = "abort"` (5.5 MB), because a panic in a `tokio` task must reach the caller as an error, and an abort skips cleanup; `opt-level = "s"` (4.5 MB), which trades speed for a size nobody asked for. |
 | **v2: git runs with fixed options, and does not ask for a password in the terminal (#71)** | Every process starts in `src/git/command.rs`. The options undo user settings that would make patch comparisons wrong in silence: `color.diff`, `diff.context`, `diff.interHunkContext`, `diff.submodule` and `diff.ignoreSubmodules` hide copies, and `diff.suppressBlankEmpty` can give different changes the same patch id. `GIT_DIFF_OPTS` is removed for the same reason. v1 undoes only the colour. `GIT_TERMINAL_PROMPT=0` makes git fail with its reason instead of waiting, also for the lookup of the newest tag, where v1 could ask. Credential helpers, askpass programs and SSH still work, and the last two can still ask. Other environment variables such as `GIT_DIR` pass through, as in v1. A process ends when its caller stops waiting. Rejected: a trait for the process runner, because the tests use real repositories. |
 | **v2: `git log` separates commits with NUL bytes (#71)** | A commit message cannot have a NUL byte, so no message can look like the start of another commit. v1 splits at lines that start with `commit <hash>`, which a message can have. Rejected: the text format of v1. |
+| **v2: the notes builder is a pure function, and the caller loads the tickets (#72)** | `TicketPatterns::keys_of_all` gives the ticket keys of the range. The caller loads the tickets, and `notes::build` then gets commits, settings and tickets as plain values. The domain needs no trait and no async, the tests need no fake client, and the caller can load tickets and run the filter query at the same time. The price is that the ticket patterns run twice over each commit. Rejected: ports for Jira and GitHub inside the builder, as in v1. |
+| **v2: the link preprocessors change the finished notes (#72)** | They rewrite `topic` and `body` of the kept commits after `notes::build` and before the renderer. The rules have then seen the raw text, a skipped commit causes no lookup on GitHub, and each ticket already has its URL. Rejected: a second builder step or a callback between the routing and the model. |
+| **v2: a small parser reads the creation time of a ticket (#72)** | The notes order tickets by a time that has its own UTC offset, and the standard library cannot read one. `issue::Timestamp` reads the two forms that exist here, RFC 3339 and the one of Jira. Rejected: `chrono`, `time` or `jiff`, a new dependency for one comparison. |
 
 ## 10. Quality requirements
 
@@ -411,6 +414,17 @@ A domain module uses no outer module, no `tokio` or `reqwest`, and no `std::env`
 ### JSON output
 
 `notes::model` holds the types of the `--format=json` document, and `render::json` writes them. The JSON Schema in `schema/v2/` is generated from the same types, and its descriptions are their doc comments. `tests/schema.rs` fails when the committed file is out of date. To write it again, run `UPDATE_SCHEMAS=1 cargo test --test schema`. `tests/json_output.rs` compares the output with the golden files that the Go version wrote, and checks each golden file against the schema.
+
+### Building the notes
+
+`notes::build` makes the model from the commits, the `Settings` and, with Jira on, a `Jira` value that holds the ticket settings and everything loaded. It does no I/O. One run has these steps:
+
+1. Read the commits, and find their ticket keys with `TicketPatterns::keys_of_all`.
+2. Load those tickets and the tickets that the filter query returns.
+3. Call `notes::build`. It routes all commits first, because shipped evidence can name any of them, and then adds them to the model.
+4. Run the link preprocessors on the finished notes, then the renderer.
+
+The caller warns when the filter query matched nothing, because the domain prints no messages. The gate failures are in the model, and the caller turns them into the exit code.
 
 ### Reading git
 
