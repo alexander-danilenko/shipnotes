@@ -36,8 +36,8 @@ impl Repository {
 /// Why git gave no answer.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    /// The process did not start, or its output could not be read.
-    #[error("could not run {program}: {source}. Check that it is installed and that the repository folder exists")]
+    /// The process did not start, or its output could not be read. The message leaves the cause to the chain of errors.
+    #[error("could not run {program}: check that it is installed and that the repository folder exists")]
     Run {
         /// The name of the program.
         program: String,
@@ -57,9 +57,10 @@ pub enum Error {
     /// The start of the range has a shape that is never given to git.
     #[error("invalid range start {0:?}: use HEAD, HEAD~N, 7 to 40 hex characters, or a branch or tag name")]
     InvalidRangeStart(String),
-    /// The name of the remote has a shape that is never given to git.
-    #[error("invalid git remote name {0:?}: use a name such as \"origin\"")]
-    InvalidRemote(String),
+    /// The name of the remote has a shape that is never given to git. The message does not show it, because it can be a
+    /// URL with a password.
+    #[error("invalid git remote name: set git.remote to a name such as \"origin\", not to a URL")]
+    InvalidRemote,
     /// The range has no default start.
     #[error("no release tag on the remote is reachable from HEAD: pass a ref or set git.last_ref")]
     NoReleaseTag,

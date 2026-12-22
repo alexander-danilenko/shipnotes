@@ -108,8 +108,21 @@ async fn a_ref_that_looks_like_an_option_is_refused() {
         let log = repository.open().log(option, None).await;
         assert!(matches!(log, Err(Error::InvalidRangeStart(name)) if name == option));
         let tag = repository.open().newest_reachable_tag(Some(option)).await;
-        assert!(matches!(tag, Err(Error::InvalidRemote(name)) if name == option));
+        assert!(matches!(tag, Err(Error::InvalidRemote)), "{option}");
     }
+}
+
+/// The error goes to stderr and to CI logs.
+#[tokio::test]
+async fn a_url_in_place_of_a_remote_name_is_refused_without_showing_its_password() {
+    let url = "https://user:secret@github.com/acme/widgets";
+    let error = TestRepository::new()
+        .open()
+        .newest_reachable_tag(Some(url))
+        .await
+        .unwrap_err();
+    let shown = format!("{error} {error:?}");
+    assert!(shown.contains("git.remote") && !shown.contains("secret"), "{shown}");
 }
 
 #[tokio::test]

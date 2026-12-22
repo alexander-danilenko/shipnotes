@@ -61,7 +61,9 @@ impl Repository {
     /// Groups the hashes of the commits in `range` that make the same change. A merge or an empty commit has no patch,
     /// so it is in no group.
     async fn same_patches(&self, range: &str) -> Vec<Vec<String>> {
-        let patches = [&LOG[..], &["--patch", "--format=commit %H", range, "--"]].concat();
+        // The lines of context are part of the patch id, so a larger `diff.context` of the user would hide copies.
+        let options = ["--patch", "--unified=3", "--format=commit %H", range, "--"];
+        let patches = [&LOG[..], &options].concat();
         let printed = command::pipe(
             command::git(&self.dir, &patches),
             command::git(&self.dir, &["patch-id", "--stable"]),

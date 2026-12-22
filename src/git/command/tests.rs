@@ -27,11 +27,17 @@ async fn a_failed_command_without_a_message_reports_its_exit_status() {
 async fn a_program_that_cannot_start_is_named() {
     let missing = PathBuf::from("/no/such/folder");
     let error = output(git(&missing, &["log"])).await.unwrap_err();
-    assert!(error.to_string().starts_with("could not run git: "), "{error}");
+    let cause = std::error::Error::source(&error).unwrap().to_string();
+    let message = error.to_string();
+    assert!(message.starts_with("could not run git: "), "{message}");
+    assert!(
+        !message.contains(&cause),
+        "the chain of errors shows the cause: {message}"
+    );
 }
 
 #[tokio::test]
-async fn git_never_asks_for_a_password() {
+async fn git_does_not_ask_for_a_password_in_the_terminal() {
     let dir = tempfile::tempdir().unwrap();
     let show = ["-c", "alias.show-prompt=!echo $GIT_TERMINAL_PROMPT", "show-prompt"];
     assert_eq!(output(git(dir.path(), &show)).await.unwrap(), "0\n");

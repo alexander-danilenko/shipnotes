@@ -20,6 +20,8 @@ pub(super) fn isolate(command: &mut Command) {
     }
     command.envs([
         ("GIT_CONFIG_GLOBAL", "/dev/null"),
+        // Git reads a global ignore file from here, also without a global config.
+        ("XDG_CONFIG_HOME", "/dev/null"),
         ("GIT_CONFIG_NOSYSTEM", "1"),
         ("GIT_AUTHOR_NAME", "Test User"),
         ("GIT_AUTHOR_EMAIL", "test@example.com"),
@@ -122,5 +124,11 @@ fn tests_do_not_see_the_git_environment_around_them() {
     for (name, _) in env::vars_os().filter(|(name, _)| name.to_string_lossy().starts_with("GIT_")) {
         assert!(set.contains_key(name.as_os_str()), "{name:?} is inherited");
     }
-    assert_eq!(set[OsStr::new("GIT_CONFIG_GLOBAL")], Some(OsStr::new("/dev/null")));
+    for name in ["GIT_CONFIG_GLOBAL", "XDG_CONFIG_HOME"] {
+        assert_eq!(
+            set.get(OsStr::new(name)),
+            Some(&Some(OsStr::new("/dev/null"))),
+            "{name}"
+        );
+    }
 }

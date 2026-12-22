@@ -7,10 +7,11 @@ use tokio::process::Command;
 
 use super::Error;
 
-/// Prepares `git` with `arguments` in `dir`. The caller checks each argument that comes from a user or from git itself.
+/// Prepares `git` with `arguments` in `dir`. The caller checks each argument that comes from a user.
 pub(super) fn git(dir: &Path, arguments: &[&str]) -> Command {
     let mut command = command("git", arguments);
-    // Nobody may be there to type a password, so git fails instead of waiting. Credential helpers and SSH still work.
+    // Nobody may be there to type a password, so git does not ask in the terminal. Credential helpers, askpass programs
+    // and SSH still work, and the last two can ask.
     command.current_dir(dir).env("GIT_TERMINAL_PROMPT", "0");
     command
 }

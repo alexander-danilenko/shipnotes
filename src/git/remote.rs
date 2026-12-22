@@ -95,7 +95,10 @@ impl<'a> RemoteUrl<'a> {
             let (authority, path) = rest.split_once('/')?;
             let path = path.split_once(['?', '#']).map_or(path, |(path, _)| path);
             let host_and_port = after_user(authority);
-            let host = host_and_port.split_once(':').map_or(host_and_port, |(host, _)| host);
+            let (host, port) = host_and_port.split_once(':').unwrap_or((host_and_port, ""));
+            if !port.bytes().all(|digit| digit.is_ascii_digit()) {
+                return None;
+            }
             (host, path, scheme.eq_ignore_ascii_case("ssh"))
         } else {
             let (host, path) = after_user(url).split_once(':')?;

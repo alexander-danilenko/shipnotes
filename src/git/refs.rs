@@ -1,6 +1,7 @@
 //! Checks and resolves the names of commits, branches and tags.
 //!
-//! A name reaches git only after a check here. No accepted name starts with `-`, so git cannot read one as an option.
+//! A name from a user reaches git only after a check here. No accepted name starts with `-`, so git cannot read one as
+//! an option. The hashes that git prints need no check.
 
 use super::{Error, Repository};
 
@@ -83,7 +84,7 @@ impl Repository {
             None => self.first_remote().await?,
         };
         if !is_ref_name(&remote) {
-            return Err(Error::InvalidRemote(remote));
+            return Err(Error::InvalidRemote);
         }
         let tags = self
             .git(&["ls-remote", "--tags", "--refs", "--sort=-v:refname", "--", &remote])

@@ -206,6 +206,31 @@ async fn both_copies_of_a_change_in_the_range_are_already_shipped() {
     }
 }
 
+/// With more lines of context, the patch of the fix has the line that only `master` changed.
+#[tokio::test]
+async fn a_larger_diff_context_of_the_user_does_not_hide_a_copy() {
+    let repository = TestRepository::new();
+    let lines = |first: &str, last: &str| format!("{first}\n{}{last}\n", "same\n".repeat(20));
+    let start = repository.commit("a.txt", lines("old", "old"), "Base commit");
+    repository.git(&["config", "diff.context", "30"]);
+    repository.git(&["checkout", "--quiet", "-b", "develop"]);
+    let original = repository.commit("a.txt", lines("old", "new"), "AB-1: urgent fix");
+    repository.git(&["checkout", "--quiet", "master"]);
+    repository.commit("a.txt", lines("new", "old"), "AB-2: nearby change");
+    repository.git(&["cherry-pick", &original]);
+    let copy = repository.hash_of("HEAD");
+    repository.git(&["merge", "--quiet", "--no-ff", "-m", "Merge develop", "develop"]);
+
+    let commits = repository.open().log(&start, None).await.unwrap();
+    assert_eq!(
+        evidence_in(&commits),
+        BTreeMap::from([
+            (original.as_str(), &[by(EvidenceMethod::PatchId, &copy)][..]),
+            (copy.as_str(), &[by(EvidenceMethod::PatchId, &original)][..]),
+        ])
+    );
+}
+
 #[tokio::test]
 async fn a_reverted_and_reapplied_change_is_new_work() {
     let repository = TestRepository::new();

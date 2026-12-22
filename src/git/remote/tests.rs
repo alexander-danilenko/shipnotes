@@ -25,6 +25,7 @@ fn every_shape_of_a_remote_url_is_read() {
             "acme",
             false,
         ),
+        ("https://github.com:/acme/widgets.git", "github.com", "acme", false),
         ("git://github.com/acme/widgets.git", "github.com", "acme", false),
         ("git@github.com:acme/widgets.git\n", "github.com", "acme", true),
         ("github.com:acme/widgets.git", "github.com", "acme", true),
@@ -47,6 +48,9 @@ fn a_url_without_a_host_and_a_repository_is_refused() {
         "https://github.com/acme",
         "https://github.com/acme/.git",
         "https:///acme/widgets",
+        // The part after the host has to be a port. This is a mix with the `git@host:org/repo` form.
+        "https://github.com:acme/group/widgets",
+        "https://github.com:80:90/acme/widgets",
         "https://bad host/acme/widgets",
         // ssh would run the command in this option.
         "git@-oProxyCommand=evil:acme/widgets.git",
