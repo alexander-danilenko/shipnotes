@@ -157,6 +157,46 @@ fn the_filter_marks_the_tickets_of_the_release_and_finds_the_missing_ones() -> F
 }
 
 #[test]
+fn gate_failures_name_the_commits_of_the_rules_then_the_ungrouped_ones_then_the_missing_tickets() -> Fallible {
+    let jira = Jira::start()?;
+    jira.answer(r#"key IN ("FE-1","FE-2")"#, &["FE-1", "FE-2"]);
+    jira.answer(QUERY, &["FE-1", "FE-3"]);
+    jira.answer(r#"key IN ("FE-3")"#, &["FE-3"]);
+    let fixture = fixture(&["FE-1: in", "FE-2: out"])?;
+    let arguments = [
+        "HEAD~3",
+        &filter(),
+        r#"--routing^=[{"ticket_filter_match":false,"actions":[{"fail":"not in this release"}]}]"#,
+        r#"--fail_on=["missing_tickets","ungrouped"]"#,
+        "--format=json",
+    ];
+
+    let run = jira.run(&fixture, &arguments)?;
+
+    assert_eq!(run.code, Some(2), "{}", run.stderr);
+    let (out, chore) = (
+        fixture.git(&["rev-parse", "HEAD"])?,
+        fixture.git(&["rev-parse", "HEAD~2"])?,
+    );
+    let missing = "ticket is in the Jira filter but no commit in the range carries it";
+    let notes: Value = serde_json::from_str(&fixture.read("SHIPNOTES.json")?)?;
+    assert_eq!(
+        notes["gate_failures"],
+        json!([
+            { "check": "rule", "reason": "not in this release", "commit": out, "ticket": "" },
+            { "check": "ungrouped", "reason": "commit is in no group", "commit": chore, "ticket": "" },
+            { "check": "missing_tickets", "reason": missing, "commit": "", "ticket": "FE-3" },
+        ])
+    );
+    let expected = format!(
+        "\n🚫 Release gate failed (3)\n   not in this release: {out:.7} FE-2: out\n   \
+        commit is in no group: {chore:.7} chore: c\n   {missing}: FE-3 Title of FE-3\n"
+    );
+    assert!(run.stderr.ends_with(&expected), "{}", run.stderr);
+    Ok(())
+}
+
+#[test]
 fn a_run_with_nothing_to_ask_sends_no_request() -> Fallible {
     let jira = Jira::start()?;
     // A blank query is no query.

@@ -366,6 +366,67 @@ fn a_failed_gate_exits_with_2_after_the_notes_are_written() -> Fallible {
 }
 
 #[test]
+fn a_failed_gate_keeps_stdout_for_the_notes_and_shows_the_skipped_commit_that_failed() -> Fallible {
+    let fixture = Fixture::new()?;
+    let routing = r#"--routing=[
+        {"subject":"/^fix/","actions":[{"fail":"not ready"},"skip"]},
+        {"subject":"/^chore/","actions":["skip"]},
+        {"subject":"/^feat/","actions":[{"add_group":"Features"}]}
+    ]"#;
+
+    let run = fixture.run(&[routing, "--format=json", "-o", "-"])?;
+
+    assert_eq!(run.code, Some(2), "{}", run.stderr);
+    let notes: Value = serde_json::from_str(&run.stdout)?;
+    assert_eq!(topics(&notes), ["feat: a", "fix: b"]);
+    let hash = fixture.git(&["rev-parse", "HEAD~1"])?;
+    assert_eq!(notes["ungrouped"], json!([hash]));
+    assert_eq!(
+        notes["gate_failures"],
+        json!([{ "check": "rule", "reason": "not ready", "commit": hash, "ticket": "" }])
+    );
+    let expected = format!("\n🚫 Release gate failed (1)\n   not ready: {hash:.7} fix: b\n");
+    assert!(run.stderr.ends_with(&expected), "{}", run.stderr);
+
+    let run = fixture.run(&[routing])?;
+    assert_eq!(run.code, Some(2), "{}", run.stderr);
+    let markdown = fixture.read("SHIPNOTES.md")?;
+    assert!(
+        markdown.contains("fix: b") && !markdown.contains("chore: c"),
+        "{markdown}"
+    );
+
+    // Exit code 2 promises written notes, so a failed write is exit code 1.
+    fs::create_dir(fixture.repo.join("folder"))?;
+    let run = fixture.run(&[routing, "-o", "folder"])?;
+    assert_eq!(run.code, Some(1), "{}", run.stderr);
+    assert!(!run.stderr.contains("Release gate"), "{}", run.stderr);
+    Ok(())
+}
+
+#[test]
+fn a_variable_or_a_flag_turns_the_run_wide_checks_on_and_off() -> Fallible {
+    let fixture = Fixture::new()?;
+    fixture.commit("docs: d")?;
+    let code = |file: &str, variable: Option<&str>, arguments: &[&str]| -> Fallible<Option<i32>> {
+        fixture.write(".shipnotes.toml", &format!("{file}{CONFIG}"))?;
+        let mut command = fixture.shipnotes(arguments);
+        command.envs(variable.map(|value| ("SHIPNOTES_FAIL_ON", value)));
+        Ok(Run::of(&mut command)?.code)
+    };
+    let (on, off) = (r#"["ungrouped"]"#, "[]");
+    let in_file = format!("fail_on = {on}\n");
+
+    assert_eq!(code("", None, &[])?, Some(0), "no check is on by default");
+    assert_eq!(code(&in_file, None, &[])?, Some(2));
+    assert_eq!(code(&in_file, None, &["--fail_on=[]"])?, Some(0));
+    assert_eq!(code(&in_file, Some(off), &[])?, Some(0));
+    assert_eq!(code("", Some(on), &[])?, Some(2));
+    assert_eq!(code("", Some(on), &["--fail_on=[]"])?, Some(0));
+    Ok(())
+}
+
+#[test]
 fn the_template_of_the_config_shapes_the_markdown() -> Fallible {
     let fixture = Fixture::new()?;
     let template = |text: &str| format!("--markdown.template={text}");
