@@ -38,11 +38,13 @@ unimplemented = "warn"
 unreachable = "warn"
 unwrap_used = "warn"
 
-# Output goes through a writer that returns its errors, and no error is dropped in silence.
+# Output goes through a writer that returns its errors. The last two find an error dropped with `let _ =` or `.ok();`.
+# No lint finds `_ = f()` or `drop(f())`, so look for those in review.
 dbg_macro = "warn"
-let_underscore_must_use = "warn"
 print_stderr = "warn"
 print_stdout = "warn"
+let_underscore_must_use = "warn"
+unused_result_ok = "warn"
 
 # Every item has docs, and every silenced lint has a reason.
 allow_attributes = "warn"

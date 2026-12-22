@@ -42,6 +42,9 @@ doc-test:
 
 # Build the docs, private items included, and fail on a broken link.
 doc:
+    @# Plain `cargo doc` skips the binary, because the library has the same name. For the same reason, Cargo warns about
+    @# an output filename collision (rust-lang/cargo#6313). The library docs come last, so they are the ones you read.
+    RUSTDOCFLAGS='-D warnings' cargo doc --locked --no-deps --document-private-items --bins
     RUSTDOCFLAGS='-D warnings' cargo doc --locked --no-deps --document-private-items
 
 # Fail on a dependency with a known vulnerability, or a license or source that is not allowed.
@@ -52,8 +55,9 @@ deny:
 machete:
     cargo machete
 
-# Fail when a bug planted in a line changed since `base` passes the tests.
+# Fail when a bug planted in a line changed since `base` passes the tests. Run `git add` on new files first.
 mutants base="origin/v2-rust":
     mkdir -p target
-    git diff --merge-base {{ quote(base) }} -- '*.rs' > target/mutants.diff
+    @# The options undo user settings that change the diff into one cargo-mutants cannot read.
+    git diff --default-prefix --no-ext-diff --no-color --merge-base {{ quote(base) }} -- '*.rs' > target/mutants.diff
     cargo mutants --in-diff target/mutants.diff --test-tool nextest
