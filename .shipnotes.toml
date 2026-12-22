@@ -1,0 +1,67 @@
+#:schema https://raw.githubusercontent.com/alexander-danilenko/shipnotes/master/schema/shipnotes.schema.json
+
+# The config for the release notes of shipnotes itself. Every commit subject in
+# this repository is release copy. Every key and its default is in
+# templates/default.toml.
+#
+# Version 1 still writes the notes of each release, and it reads .shipnotes.yml.
+# Until issue #85 deletes that file, change the groups and rules in both.
+
+# One group for each Conventional Commit type that this repository uses. A type
+# without a rule below (perf, revert, style, build) is under "Ungrouped". When
+# that happens, add a group and a rule for it here.
+[[groups]]
+name = "Breaking Changes"
+[[groups]]
+name = "Features"
+[[groups]]
+name = "Fixes"
+[[groups]]
+name = "Refactoring"
+[[groups]]
+name = "Documentation"
+[[groups]]
+name = "Tests"
+[[groups]]
+name = "CI"
+[[groups]]
+name = "Chores"
+
+# Merge commits say nothing new, so leave them out.
+[[routing]]
+subject = '/^merge (branch|pull request|remote-tracking branch)/i'
+actions = ["skip", "break"]
+
+# "feat!: ..." or a BREAKING CHANGE footer. There is no "break", so the commit
+# also joins the group of its type below.
+[[routing]]
+or = [{ subject = '/^[a-z]+(\([^)]*\))?!:/i' }, { body = '/^BREAKING[ -]CHANGE:/m' }]
+actions = [{ add_group = "Breaking Changes" }]
+
+[[routing]]
+subject = '/^feat\b/i'
+actions = [{ add_group = "Features" }]
+
+[[routing]]
+subject = '/^fix\b/i'
+actions = [{ add_group = "Fixes" }]
+
+[[routing]]
+subject = '/^refactor\b/i'
+actions = [{ add_group = "Refactoring" }]
+
+[[routing]]
+subject = '/^docs\b/i'
+actions = [{ add_group = "Documentation" }]
+
+[[routing]]
+subject = '/^test\b/i'
+actions = [{ add_group = "Tests" }]
+
+[[routing]]
+subject = '/^ci\b/i'
+actions = [{ add_group = "CI" }]
+
+[[routing]]
+subject = '/^chore\b/i'
+actions = [{ add_group = "Chores" }]

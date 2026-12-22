@@ -11,6 +11,8 @@ use std::{env, fs, io};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
+#[path = "cli/init.rs"]
+mod init;
 #[path = "cli/jira.rs"]
 mod jira;
 
@@ -559,7 +561,7 @@ fn a_wrong_input_stops_the_run_with_its_reason() -> Fallible {
             &["--git.shipped_ref=-x"],
             "could not use git.shipped_ref: write the name",
         ),
-        (&["init", "conventional"], "`shipnotes init` is not available yet"),
+        (&["init", "default"], "[possible values: conventional, "),
         (
             &[r#"--routing=[{"ticket_title":"/x/","actions":["skip"]}]"#],
             "routing[0].ticket_title: needs Jira. Set jira.enabled to true",

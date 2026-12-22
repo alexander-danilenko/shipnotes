@@ -14,6 +14,7 @@ mod args;
 mod clock;
 mod console;
 mod generate;
+mod init;
 mod inputs;
 mod output;
 mod render;
@@ -41,9 +42,6 @@ pub enum Error {
     /// The arguments are wrong. The text tells how to use the command.
     #[error("{0}")]
     Usage(String),
-    /// The feature is part of version 2, but this build does not have it.
-    #[error("{0} is not available yet in this version of shipnotes")]
-    NotAvailable(&'static str),
     /// The current folder is unknown.
     #[error("could not find the current folder")]
     CurrentFolder(#[source] io::Error),
@@ -107,6 +105,9 @@ pub enum Error {
     /// The notes could not become JSON.
     #[error("could not write the notes as JSON")]
     Json(#[from] serde_json::Error),
+    /// `init` found a config.
+    #[error("{} already exists, and init never replaces a config", .0.display())]
+    ConfigExists(PathBuf),
     /// The output file could not be written.
     #[error("could not write {}", path.display())]
     WriteFile {
@@ -153,7 +154,7 @@ pub async fn run(arguments: impl IntoIterator<Item = OsString>, console: &mut Co
     let command = async {
         match arguments.command {
             None => generate::run(arguments.run, &arguments.overrides, console).await,
-            Some(Command::Init { .. }) => Err(Error::NotAvailable("`shipnotes init`")),
+            Some(Command::Init(options)) => init::run(options, console).await,
             Some(Command::Render(options)) => render::run(options, &arguments.overrides, console).await,
         }
     };

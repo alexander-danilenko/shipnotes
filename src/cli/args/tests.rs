@@ -83,11 +83,9 @@ fn a_config_flag_without_an_equals_sign_is_explained() {
 
 #[test]
 fn a_command_name_is_a_ref_only_after_the_terminator() {
-    let commands = ["init", "render"].map(|name| parse_all(&[name, "x"]).unwrap().command);
-    assert!(matches!(
-        commands,
-        [Some(Command::Init { .. }), Some(Command::Render { .. })]
-    ));
+    let command = |arguments: &[&str]| parse_all(arguments).unwrap().command;
+    assert!(matches!(command(&["init", "example"]), Some(Command::Init(_))));
+    assert!(matches!(command(&["render", "x"]), Some(Command::Render(_))));
 
     for name in ["init", "render"] {
         assert_eq!(parse_run(&["-o", "x", "--", name]).0.as_deref(), Some(name));
@@ -168,5 +166,39 @@ fn wrong_arguments_are_refused() {
         let error = parse_all(arguments).unwrap_err();
         assert!(error.use_stderr());
         assert!(error.to_string().contains(expected), "{error}");
+    }
+}
+
+#[test]
+fn init_takes_one_template_and_a_folder() {
+    for arguments in [
+        ["init", "jira_simple", "--repo-dir", "/r"],
+        ["init", "--repo-dir", "/r", "jira_simple"],
+    ] {
+        let Some(Command::Init(options)) = parse_all(&arguments).unwrap().command else {
+            panic!("{arguments:?} is not init");
+        };
+        assert_eq!(options.template, Template::JiraSimple);
+        assert_eq!(options.repo_dir(), Some("/r".into()));
+    }
+}
+
+#[test]
+fn init_refuses_everything_else() {
+    let templates = "[possible values: conventional, jira_simple, jira_conventional, example]";
+    for (arguments, expected) in [
+        (&["init"][..], "<conventional|jira_simple|jira_conventional|example>"),
+        (&["init", "nope"], templates),
+        // The built-in defaults are not a template.
+        (&["init", "default"], templates),
+        (&["init", "example", "example"], "unexpected argument 'example'"),
+        (&["init", "example", "-o", "x"], "unexpected argument '-o'"),
+        (&["init", "example", "--format=json"], "unexpected argument '--format'"),
+        (&["init", "example", "--git.remote=x"], "init takes no config flags"),
+        (&["--fail_on=[]", "init", "example"], "init takes no config flags"),
+    ] {
+        let error = parse_all(arguments).unwrap_err();
+        assert!(error.use_stderr());
+        assert!(error.to_string().contains(expected), "{arguments:?}: {error}");
     }
 }

@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use clap::error::ErrorKind;
 use clap::{ArgAction, Args, CommandFactory as _, Parser, Subcommand, ValueEnum};
 
+use super::init::Template;
 use crate::config::Override;
 
 #[cfg(test)]
@@ -32,6 +33,9 @@ Exit codes:
   2  The notes are written, but the release gate failed.
 
 Examples:
+  # Write a config to start from, once:
+  shipnotes init conventional
+
   # The notes since the last release tag:
   shipnotes
 
@@ -83,25 +87,44 @@ pub(super) struct Arguments {
 /// The commands with a name.
 #[derive(Debug, Subcommand)]
 pub(super) enum Command {
-    /// Write a config template (not available yet)
-    #[command(display_name = "shipnotes")]
-    Init {
-        /// What the user wrote after the name.
-        #[arg(hide = true, trailing_var_arg = true, allow_hyphen_values = true)]
-        rest: Vec<OsString>,
-    },
+    /// Write a config to start from
+    #[command(
+        display_name = "shipnotes", // For --version. The default is `shipnotes-init`.
+        long_about = "Write a config to start from, as .shipnotes.toml in the root of the repository"
+    )]
+    Init(InitOptions),
     /// Render saved JSON notes to Markdown again
     ///
     /// Reads a document that --format=json wrote, and writes it as Markdown. It does
     /// not call git or Jira, but it loads the config: with `jira.enabled`, the
     /// Jira settings are still required.
     #[command(
-        display_name = "shipnotes", // For --version. The default is `shipnotes-render`.
+        display_name = "shipnotes",
         args_override_self = true,
         verbatim_doc_comment,
         override_usage = "shipnotes render <NOTES> [OPTIONS] [--<config.key>=<value>]..."
     )]
     Render(RenderOptions),
+}
+
+/// The options of `shipnotes init`.
+#[derive(Debug, Args)]
+pub(super) struct InitOptions {
+    /// The config to write
+    // Without a template, the error of `clap` shows only this name, so it lists the choices.
+    #[arg(value_enum, value_name = "conventional|jira_simple|jira_conventional|example")]
+    pub(super) template: Template,
+    /// The folder for the config. Without it: `SHIPNOTES_REPO_DIR`, then the root
+    /// of the repository around the current folder
+    #[arg(long, value_name = "DIR", allow_hyphen_values = true, verbatim_doc_comment)]
+    repo_dir: Option<OsString>,
+}
+
+impl InitOptions {
+    /// Returns the folder of the repository from the command line.
+    pub(super) fn repo_dir(&self) -> Option<PathBuf> {
+        set(self.repo_dir.as_ref())
+    }
 }
 
 /// The options of a normal run. An empty value counts as not set, because a script can pass an empty variable.
@@ -245,6 +268,10 @@ pub(super) fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Arg
         && options.template.as_ref().is_some_and(|template| template == "-")
     {
         let message = "only one of the notes and the template can come from stdin";
+        return Err(Arguments::command().error(ErrorKind::ArgumentConflict, message));
+    }
+    if matches!(parsed.command, Some(Command::Init(_))) && !overrides.is_empty() {
+        let message = "init takes no config flags: it writes the template as it is, and you change the file";
         return Err(Arguments::command().error(ErrorKind::ArgumentConflict, message));
     }
     parsed.overrides = overrides;

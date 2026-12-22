@@ -84,10 +84,10 @@ fn the_default_alone_is_valid_and_has_no_opinion() {
     assert!(config.markdown.template.contains("\n## Changelog\n"));
 }
 
-/// The default config with each example turned on: a line that starts with `#` and no space.
-fn default_with_examples() -> String {
+/// Turns each example in a config on: a line that starts with `#` and no space.
+fn with_examples(config: &str) -> String {
     let is_example = |rest: &&str| rest.starts_with(|first: char| first.is_ascii_lowercase() || first == '[');
-    DEFAULT
+    config
         .lines()
         .map(|line| line.strip_prefix('#').filter(is_example).unwrap_or(line))
         .collect::<Vec<_>>()
@@ -97,7 +97,7 @@ fn default_with_examples() -> String {
 #[test]
 fn every_example_in_the_default_config_is_valid() {
     let config = load(
-        &[(".shipnotes.toml", &default_with_examples())],
+        &[(".shipnotes.toml", &with_examples(DEFAULT))],
         &[("JIRA_EMAIL", "me@acme.com"), ("JIRA_API_TOKEN", "s3cret")],
         &["--jira.enabled=true"],
     )
@@ -109,10 +109,56 @@ fn every_example_in_the_default_config_is_valid() {
 
 #[test]
 fn the_default_config_documents_every_key() {
-    let tree = Node::parse(&default_with_examples(), |line| Source::Default { line }).unwrap();
+    let tree = Node::parse(&with_examples(DEFAULT), |line| Source::Default { line }).unwrap();
 
     for key in schema::keys().keys() {
         assert!(tree.at(key).is_some(), "{key} is not in templates/default.toml");
+    }
+}
+
+/// Returns the name and text of each config that `shipnotes init` can write, and of the one of this repository.
+fn shipped_configs() -> Vec<(String, String)> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let templates = fs::read_dir(root.join("templates")).unwrap();
+    let configs: Vec<_> = templates
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|extension| extension == "toml") && !path.ends_with("default.toml"))
+        .chain([root.join(".shipnotes.toml")])
+        .map(|path| (path.display().to_string(), fs::read_to_string(path).unwrap()))
+        .collect();
+    assert_eq!(configs.len(), 5);
+    configs
+}
+
+#[test]
+fn every_shipped_config_passes_all_gates_with_its_examples_off_and_on() {
+    let credentials = [
+        ("SHIPNOTES_JIRA_EMAIL", "me@acme.com"),
+        ("SHIPNOTES_JIRA_TOKEN", "s3cret"),
+        ("JIRA_EMAIL", "me@acme.com"),
+        ("JIRA_API_TOKEN", "s3cret"),
+        ("HOME", "/nonexistent"),
+        ("USERPROFILE", "/nonexistent"),
+    ];
+    for (name, text) in shipped_configs() {
+        for text in [with_examples(&text), text] {
+            let result = load(&[(".shipnotes.toml", &text)], &credentials, &[]);
+            assert!(result.is_ok(), "{name}: {}", result.unwrap_err());
+        }
+    }
+}
+
+#[test]
+fn a_shipped_config_repeats_no_default() {
+    // A repeated value would stay when a new version changes the default.
+    let parse = |text: &str| Node::parse(text, |_| Source::Default { line: 1 }).unwrap();
+    let defaults = parse(DEFAULT);
+    for (name, text) in shipped_configs() {
+        let config = parse(&text);
+        for key in schema::keys().keys() {
+            let value = config.at(key);
+            assert!(value.is_none() || value != defaults.at(key), "{name} repeats {key}");
+        }
     }
 }
 

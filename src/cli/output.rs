@@ -1,6 +1,6 @@
 //! Writes the result of a command.
 
-use std::fs::{DirBuilder, OpenOptions};
+use std::fs::{DirBuilder, File, OpenOptions};
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 
@@ -41,26 +41,41 @@ fn accept_closed_pipe(result: io::Result<()>) -> io::Result<()> {
 /// Writes `text` to the file at `path`, creates its folders, and returns the path without links in its folders.
 ///
 /// It writes over the old text in place, so a link stays a link and a file keeps its permissions.
-fn write_file(path: &Path, text: &str) -> Result<PathBuf, Error> {
-    let (mut folders, mut file) = (DirBuilder::new(), OpenOptions::new());
+pub(super) fn write_file(path: &Path, text: &str) -> Result<PathBuf, Error> {
+    let mut folders = DirBuilder::new();
     folders.recursive(true);
-    file.write(true).create(true).truncate(true);
-    // Without these, a CI job with an empty umask would let every user write the new file.
     #[cfg(unix)]
-    {
-        use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
-
-        folders.mode(0o750);
-        file.mode(0o644);
-    }
+    std::os::unix::fs::DirBuilderExt::mode(&mut folders, 0o750);
     path.parent()
         .map_or(Ok(()), |parent| folders.create(parent))
-        .and_then(|()| file.open(path)?.write_all(text.as_bytes()))
+        .and_then(|()| open(path, OpenOptions::new().create(true).truncate(true)))
+        .and_then(|mut file| file.write_all(text.as_bytes()))
         .map_err(|source| Error::WriteFile {
             path: path.to_owned(),
             source,
         })?;
     Ok(real_path(path).unwrap_or_else(|| path.to_owned()))
+}
+
+/// Writes `text` to a new config file at `path`. Anything that is already there stays, also a link to nothing.
+pub(super) fn create_file(path: &Path, text: &str) -> Result<(), Error> {
+    open(path, OpenOptions::new().create_new(true))
+        .and_then(|mut file| file.write_all(text.as_bytes()))
+        .map_err(|source| match source.kind() {
+            io::ErrorKind::AlreadyExists => Error::ConfigExists(path.to_owned()),
+            _ => Error::WriteFile {
+                path: path.to_owned(),
+                source,
+            },
+        })
+}
+
+/// Opens the file at `path` to write it. Without a mode, a CI job with an empty umask would let every user write a new
+/// file.
+fn open(path: &Path, options: &mut OpenOptions) -> io::Result<File> {
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(options, 0o644);
+    options.write(true).open(path)
 }
 
 /// Returns `path` without links and `..` in its folders.
