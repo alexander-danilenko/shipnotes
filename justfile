@@ -1,6 +1,7 @@
 # Checks for the Rust version. `just check` is the one command for people, Claude Code and CI.
 #
 # Tools: rustup, just, cargo-nextest, cargo-llvm-cov, cargo-deny, cargo-machete and, for `just mutants`, cargo-mutants.
+# `just snapshot` also needs goreleaser, cargo-zigbuild, zig and macOS.
 
 # The lowest accepted share of covered lines, in percent. It can only go up.
 coverage_floor := "92"
@@ -65,3 +66,11 @@ mutants base="origin/v2-rust":
     @# The options undo user settings that change the diff into one cargo-mutants cannot read.
     git diff --default-prefix --no-ext-diff --no-color --merge-base {{ quote(base) }} -- '*.rs' > target/mutants.diff
     cargo mutants --in-diff target/mutants.diff --test-tool nextest
+
+# Build the archives of all six release targets into dist/, and publish nothing. It is slow, so `check` leaves it out.
+snapshot:
+    goreleaser release --snapshot --clean --config .goreleaser.v2.yaml
+    @# A new compiler can change the default of the musl targets to dynamic linking.
+    file dist/*-linux-musl/shipnotes
+    @test "$(file dist/*-linux-musl/shipnotes | grep -c 'static')" -eq 2 \
+        || { echo 'error: a Linux binary is not static' >&2; exit 1; }

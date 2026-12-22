@@ -1,0 +1,45 @@
+# yaml-language-server: $schema=https://goreleaser.com/static/schema.json
+# GoReleaser configuration of the Rust version: https://goreleaser.com/customization/builds/builders/rust/
+#
+# `just snapshot` runs it, and nothing publishes with it yet. .goreleaser.yaml still releases the Go version.
+# Issue #86 moves this file over that one.
+#
+# Run it on macOS. The macOS binaries link to the Security framework, which comes with Apple's SDK, so a Linux machine
+# cannot build them. ARCHITECTURE.md §9 has the reasons for the targets.
+version: 2
+
+builds:
+  - id: shipnotes
+    builder: rust
+    binary: shipnotes
+    flags:
+      - --release
+      - --locked
+    env:
+      # The oldest macOS that v1 supports, because Go 1.27 needs it. Without this line, Zig picks a newer one.
+      - MACOSX_DEPLOYMENT_TARGET=13.0
+    # GoReleaser installs these with `rustup target add`, so rust-toolchain.toml does not list them.
+    targets:
+      - x86_64-unknown-linux-musl
+      - aarch64-unknown-linux-musl
+      - x86_64-apple-darwin
+      - aarch64-apple-darwin
+      - x86_64-pc-windows-gnu
+      - aarch64-pc-windows-gnullvm
+
+archives:
+  - id: shipnotes
+    # The names of v1, such as shipnotes_1.2.0_macos_arm64.zip.
+    name_template: '{{ .ProjectName }}_{{ .Version }}_{{ replace .Os "darwin" "macos" }}_{{ .Arch }}'
+    formats: [zip]
+    files:
+      - README.md
+      - LICENSE*
+
+checksum:
+  name_template: checksums.txt
+
+release:
+  draft: false
+  # Tags like v2.0.0-rc.1 become GitHub pre-releases.
+  prerelease: auto

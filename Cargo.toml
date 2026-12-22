@@ -10,6 +10,13 @@ keywords = ["changelog", "cli", "git", "jira", "release-notes"]
 categories = ["command-line-utilities", "development-tools"]
 publish = false
 
+# Smaller binaries for a slower release build: 6.3 MB, not 10.6 MB, with the planned dependencies on macOS arm64.
+# `panic` stays "unwind", so a panic in a tokio task reaches the caller as an error and the run can clean up.
+[profile.release]
+codegen-units = 1
+lto = true
+strip = true
+
 # Lints are warnings while you edit and errors in `just clippy`, which passes `-D warnings`. To silence one lint in
 # one place, write `#[expect(lint, reason = "...")]`: `allow_attributes` rejects `#[allow]`.
 [lints.rust]
