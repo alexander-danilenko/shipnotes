@@ -8,8 +8,8 @@
 # Until issue #85 deletes that file, change the groups and rules in both.
 
 # One group for each Conventional Commit type that this repository uses. A type
-# without a rule below (perf, revert, style, build) is under "Ungrouped". When
-# that happens, add a group and a rule for it here.
+# without a rule below (revert, style) is under "Ungrouped". When that happens,
+# add a group and a rule for it here.
 [[groups]]
 name = "Breaking Changes"
 [[groups]]
@@ -17,11 +17,15 @@ name = "Features"
 [[groups]]
 name = "Fixes"
 [[groups]]
+name = "Performance"
+[[groups]]
 name = "Refactoring"
 [[groups]]
 name = "Documentation"
 [[groups]]
 name = "Tests"
+[[groups]]
+name = "Build"
 [[groups]]
 name = "CI"
 [[groups]]
@@ -47,6 +51,10 @@ subject = '/^fix\b/i'
 actions = [{ add_group = "Fixes" }]
 
 [[routing]]
+subject = '/^perf\b/i'
+actions = [{ add_group = "Performance" }]
+
+[[routing]]
 subject = '/^refactor\b/i'
 actions = [{ add_group = "Refactoring" }]
 
@@ -57,6 +65,10 @@ actions = [{ add_group = "Documentation" }]
 [[routing]]
 subject = '/^test\b/i'
 actions = [{ add_group = "Tests" }]
+
+[[routing]]
+subject = '/^build\b/i'
+actions = [{ add_group = "Build" }]
 
 [[routing]]
 subject = '/^ci\b/i'

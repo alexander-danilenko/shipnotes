@@ -1,7 +1,7 @@
 //! Release notes from git history, as Markdown or JSON.
 //!
-//! This is the Rust version of shipnotes, in progress beside the released Go version. `ARCHITECTURE.md` lists the
-//! modules this crate gets and the layering rule that `tests/layering.rs` checks.
+//! The crate exists for the `shipnotes` command, so its API is not stable. `ARCHITECTURE.md` explains the modules and
+//! the layering rule that `tests/layering.rs` checks.
 
 pub mod cli;
 pub mod commit;

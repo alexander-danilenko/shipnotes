@@ -2,7 +2,7 @@
 
 shipnotes generates release notes from git history, as Markdown or JSON. Routing rules in the config sort commits into groups. With Jira enabled, each commit is linked to its tickets.
 
-Version 2 rewrites the Go app in Rust on the `v2-rust` branch. Epic #59 holds the agreed decisions, and [`ARCHITECTURE.md`](ARCHITECTURE.md) §9 records them with the reasons. [§13](ARCHITECTURE.md#13-the-rust-version-v2-in-progress) describes the modules, the layering, the checks and the Claude Code hooks. [`CONCEPTS.md`](CONCEPTS.md) defines the domain words. `docs/solutions/` holds lessons from past problems: search it before you work in an area.
+Version 2 is written in Rust, on the `v2-rust` branch until its release. [`ARCHITECTURE.md`](ARCHITECTURE.md) describes the modules and the layering (§5), the checks and the Claude Code hooks (§10), and every decision with its reasons (§9). Epic #59 holds the decisions of the rewrite. [`CONCEPTS.md`](CONCEPTS.md) defines the domain words. `docs/solutions/` holds lessons from past problems: search it before you work in an area.
 
 ## Product rules
 
@@ -60,7 +60,7 @@ Until #85 deletes it, the Go code (`main.go`, `internal/`, `templates/*.yml`, `s
 
 - Change nothing in it, except for a bug fix that also goes to `master`.
 - Its tests read `templates/`, `schema/`, `testdata/` and the READMEs under `internal/`. After a change there, run `go build ./... && go vet ./... && go test ./... && golangci-lint run ./...`.
-- **File naming** (`<subject>.<role>.go`) and **Package READMEs**: §9 has a row for each.
+- **File naming** (`<subject>.<role>.go`) and **Package READMEs:** `readme_sync_test.go` lists the roles and checks the READMEs.
 
 ## Keep ARCHITECTURE.md in sync
 

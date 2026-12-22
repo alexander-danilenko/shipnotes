@@ -15,6 +15,8 @@ use tempfile::TempDir;
 mod init;
 #[path = "cli/jira.rs"]
 mod jira;
+#[path = "cli/readme.rs"]
+mod readme;
 
 /// What a test and its helpers return.
 type Fallible<T = ()> = Result<T, Box<dyn Error>>;

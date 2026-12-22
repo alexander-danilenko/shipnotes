@@ -1,426 +1,62 @@
-# Architecture — shipnotes
+# Architecture: shipnotes
 
-Format: **arc42 (light)** — a trimmed subset of the [arc42](https://arc42.org) template that keeps the sections worth maintaining for a small, single-binary tool and drops the ceremony.
+This document tells a maintainer what the code does not show: the shape of the whole, the reasons and the traps. The format is arc42 (light), a short form of the [arc42](https://arc42.org) template. The docs of each module and item (`just doc`) describe the details.
 
 > [!IMPORTANT]
-> **This document is a living contract and must stay in sync with the code.** Any change that alters the structure described here — adding/removing/renaming a package, changing a port (interface) or adapter, changing the end-to-end flow, adding a dependency, or changing the runtime/deployment story — **must update this file in the same change**. See [§12 Keeping this document in sync](#12-keeping-this-document-in-sync) for the exact map of code → section. Cosmetic edits (renaming a local variable, fixing a typo, internal refactors that don't cross a package or port boundary) do not require an update.
+> **Keep this document in sync with the code.** A change that crosses a boundary named in [§12](#12-keeping-this-document-in-sync) updates this file in the same commit. A change inside one module does not need it.
 
 ---
 
 ## 1. Introduction and goals
 
-`shipnotes` generates release notes from git history as Markdown or JSON. Routing rules configured in `.shipnotes.yml` sort each commit into groups; when Jira is enabled, each commit is also linked to its Jira tickets and their status.
+shipnotes generates release notes from git history as Markdown or JSON. Ordered rules in `.shipnotes.toml` sort each commit into groups. With Jira on, each commit is linked to its tickets.
 
-**Top quality goals (in priority order):**
+**The main use:** a developer or a CI job runs `shipnotes` in a repository and gets a `SHIPNOTES.md` with everything from the last release tag to `HEAD`.
 
-| # | Goal | What it means in practice |
-|---|------|---------------------------|
-| 1 | **Readability for non-Go readers** | A few obvious lines beat one clever line. Every exported symbol has a plain-English doc comment. |
-| 2 | **One runtime dependency** | One static binary; needs only the `git` command, plus network access to the Jira REST API when `jira.enabled` is on. The one external Go module is `gopkg.in/yaml.v3`, which reads the config file (see §9). |
-| 3 | **Stable output contract** | The exact Markdown produced is locked by golden-file tests; rendering changes are deliberate, reviewed diffs. The exit codes are part of the contract: `0` success, `1` any error, `2` the release gate failed after the notes were written. |
-| 4 | **Workflow-agnostic** | The tool has no built-in notion of commit types, groups or "done" statuses. Every opinion lives in the config: the groups and their order, and the ordered routing rules whose condition trees (`subject`, `body`, `already_shipped`, the Jira-only `ticket_*` conditions, combined with `and`, `or` and `not`) add a commit to groups, `tag` it, `fail` the release gate for it, `skip` it or `break`; the top-level `fail_on` list adds the run-wide gate checks `missing_tickets` and `ungrouped`. Jira is opt-in (`jira.enabled`), and `jira.filter.jql` optionally names the release's tickets: each ticket's `match_filter` says whether the query returned it, and a `ticket_filter_match: false` routing rule routes commits carrying one it did not. Already-shipped detection reads git's own records (`cherry-pick -x` trailers on `git.shipped_ref`, and duplicate changes inside the range), so it states a fact about the repository, not a workflow preference; it records per-commit evidence, and a flag derived from it, that routing rules may route and the JSON output shows. `shipnotes init <template>` writes one of the config templates (`templates/`). |
+**Quality goals, the most important first:**
 
-**Primary use case:** a developer runs `shipnotes` (or `shipnotes <ref>`) in a repository with a `.shipnotes.yml` and gets a `SHIPNOTES.md` laid out by the config's `markdown.template` (or, with `--format=json`, a `SHIPNOTES.json`) covering everything from the last release tag (or `<ref>`) to `HEAD`.
+| # | Goal | In practice |
+|---|------|-------------|
+| 1 | **Stable contract** | These parts change only in a major version: config keys, flags, `SHIPNOTES_*` variables, JSON output and exit codes. Golden files lock the output byte for byte. |
+| 2 | **No opinion about workflow** | Commit types, groups and "done" statuses exist only in the config. The defaults have no groups and no rules. |
+| 3 | **Nothing disappears in silence** | A commit without a group is under "Ungrouped", a skipped one is in the JSON output, and the console names what a run guessed. |
+| 4 | **Easy to run** | One binary that needs only the `git` command, and the network when Jira is on. |
+| 5 | **Safe to change** | Claude Code owns the code, so strict automatic checks must find what the compiler does not. |
 
 ## 2. Constraints
 
-- **Language/toolchain:** Go (see `go.mod` for the version). `gofmt`/`gofumpt`, `go vet`, and `golangci-lint` (all linters on, a documented few off) are the arbiters of style; they must report zero issues.
-- **Standard library at runtime, plus `gopkg.in/yaml.v3`.** Each other capability maps to a Go built-in: templating → `text/template`, HTTP → `net/http`, URL/email validation → `net/url`/`net/mail`, CLI flags → `flag`. `.env` parsing and ANSI color are tiny hand-written helpers. YAML config parsing is the one capability the standard library lacks. Adding a dependency requires real justification.
-- **No stateful globals.** Package-level `var`s only for compiled regexps and the parsed template (immutable, shared).
-- **Errors, not panics** (the lone exception is `template.Must` at startup).
+- **Rust, edition 2024,** with the one stable compiler that `rust-toolchain.toml` pins.
+- **A fixed list of dependencies** (§9). Another one needs a decision first.
+- **No unsafe code, and no panic at runtime.** Lints in `Cargo.toml` check both. Even a broken embedded file is an error with a message.
+- **Permissive licenses only,** as `deny.toml` lists them.
+- **The release build runs on macOS** (§7).
 
 ## 3. Context and scope
 
 ```mermaid
 flowchart LR
-    User(["User<br/>CLI args, config"]) --> Shipnotes["shipnotes<br/>single binary"]
+    User(["User or CI<br/>arguments, config"]) --> Shipnotes["shipnotes<br/>one binary"]
     Shipnotes --> Output[/"SHIPNOTES.md<br/>or SHIPNOTES.json"/]
-    Shipnotes -->|local subprocess| Git[("git command")]
+    Shipnotes -->|"local process"| Git[("git command")]
     Shipnotes -.->|"HTTPS, read-only,<br/>when jira.enabled"| Jira[("Jira REST API")]
 ```
 
-**External interfaces:**
-
-| Partner | Direction | Via |
-|---------|-----------|-----|
-| The user | in: an optional `<ref>` + flags, or for `shipnotes render` a saved JSON document (a file, or stdin with `-`); out: a Markdown or JSON file, or the same bytes on stdout with `-o -`, + console progress on stderr | `flag` (after the config-override pre-scan), stdout (notes, `--help`, `--version`), stderr (messages) |
-| A git repository | in: refs, commit log | the `git` CLI as a subprocess |
-| Jira (opt-in) | in: issue fields (summary, status, created, project, plus the fields `jira.fields` lists), the field list (only when `jira.fields` is set) and JQL search results | Jira REST API, read-only, over HTTPS |
-| Configuration | in: groups, routing rules, preprocessors, Jira and git settings, an optional GitHub repo (inferable from the git remote) | `.shipnotes.yml` < `.shipnotes.local.yml` < env (`SHIPNOTES_*`, real env over the nearest `.env`) < `--<dotted.key>=` flags |
+| Partner | What goes in and out |
+|---------|----------------------|
+| The user | In: arguments, and saved notes or a template for `shipnotes render`. Out: the notes in a file or on stdout. Every message goes to stderr. |
+| The config | In: the built-in defaults, `.shipnotes.toml`, `.shipnotes.local.toml`, env files, variables and flags (§8). |
+| A git repository | In: commits, refs, remotes and patch ids. shipnotes writes nothing to it. Git can use the network to list tags and pull requests. |
+| Jira (opt-in) | In: tickets, the result of the filter query, and the list of fields when `jira.fields` is set. |
 
 ## 4. Solution strategy
 
-- **DDD / hexagonal (ports-and-adapters).** A pure domain core surrounded by adapters. Dependencies point only inward: `cli → application → domain ← infrastructure`.
-- **Ports are Go interfaces owned by inner layers; adapters are structs in `infrastructure`/`cli` that satisfy them.** This keeps the domain testable with fakes and free of I/O.
-- **One composition root** (`internal/cli/app.module.go`, `newAppModule`) is the single place that wires concrete adapters into the application service.
-- **Golden-file tests** lock the rendered Markdown so output changes are deliberate.
+- **Read everything, then compute, then write.** The outer modules read git and Jira. The domain makes one model, `ReleaseNotes`, from plain values. A renderer writes it.
+- **The JSON document is the center.** The Markdown template reads that document and nothing else, so `shipnotes render` can start from a saved one.
+- **Modules by feature, in one crate.** A test keeps I/O out of the domain modules.
+- **One definition for each fact.** The defaults are in one TOML file, the JSON Schemas come from the Rust types, and one table defines all routing conditions.
+- **Tests on real things.** Git tests use real repositories, Jira tests a local HTTP server, and the end-to-end tests the built binary.
 
 ## 5. Building block view
-
-### Level 1 — layers
-
-```mermaid
-flowchart LR
-    CLI["cli<br/>driving adapter +<br/>composition root"] --> App["application"]
-    App --> Domain["domain<br/>entities + ports, no I/O"]
-    Infra["infrastructure<br/>adapters that implement the ports"] --> Domain
-```
-
-| Layer | Package(s) | Responsibility | May import |
-|-------|-----------|----------------|------------|
-| **domain** | `internal/domain/{commit,issue,notes,routing,routing/conditions,report}` | Entities, domain rules, and the **ports** (interfaces) the core needs. | stdlib + other domain packages only |
-| **application** | `internal/application` | Orchestrates the two use cases through ports: generate (`Service`) and render saved notes (`RenderService`). Owns the `Writer`, `IssueSearcher` and `NotesReader` ports. | domain |
-| **infrastructure** | `internal/infrastructure/{git,jira,markdown,jsonoutput,config,terminal,fileoutput,stdoutput}` | Adapters implementing the ports (git, Jira, Markdown, JSON, config, terminal, file output, standard output). | domain; `config` also imports `markdown` (template check) and the root `templates` package (the embedded default config) |
-| **cli** | `internal/cli` | Interface layer (`cli.controller.go`: parse args, run, present) + composition root (`app.module.go`: build adapters). The only package that imports every layer. | all |
-
-### Level 2 — ports and their adapters
-
-| Port (interface) | Declared in | Adapter (implementation) |
-|------------------|-------------|--------------------------|
-| `commit.Repository` (`Validate`, `Log`) | `domain/commit/repository.port.go` | `infrastructure/git` (`repository.adapter.go`, `parser.go`) |
-| `issue.Provider` (`LoadByKeys`) | `domain/issue/provider.port.go` | `infrastructure/jira` (`client.adapter.go`, `issue.mapper.go`, `field_resolution.go`, `field_value.mapper.go`, `api_*.dto.go`, `configured_field.dto.go`, `*.errors.go`) |
-| `application.IssueSearcher` (`SearchByJQL`) | `application/issue_searcher.port.go` | `infrastructure/jira` (`client.adapter.go`) |
-| `notes.Renderer` (`Render`) | `domain/notes/renderer.port.go` | `infrastructure/jsonoutput` (`renderer.adapter.go`; writes `$schema` first); `infrastructure/markdown` (`renderer.adapter.go` + `parse.go`, the default output), which wraps the JSON renderer and runs `markdown.template` on its decoded output; the built-in template is that key's value in the default config, so the renderer always receives one |
-| `notes.GithubIndex` (`PullRequests`, `Commits`) | `domain/notes/github_index.port.go` | `infrastructure/git` (`github_index.adapter.go`; `git ls-remote` for `refs/pull/*/head`, and `rev-parse` + `for-each-ref --contains` over the GitHub remote's fetched branches) |
-| `report.Reporter` | `domain/report/reporter.port.go` | `infrastructure/terminal` (`console.adapter.go`) |
-| `application.Writer` (`Write`) | `application/writer.port.go` | `infrastructure/fileoutput` (`writer.adapter.go`); `infrastructure/stdoutput` (`writer.adapter.go`) for `-o -` |
-| `application.NotesReader` (`Read`) | `application/notes_reader.port.go` | `infrastructure/jsonoutput` (`reader.adapter.go`; a file, or stdin for `-`; strict decode into the `document` struct, `$schema` major check) |
-
-### Level 2 — domain internals
-
-- **`notes.Builder`** (`domain/notes/builder.service.go`; its settings in `settings.dto.go`, helpers in `ordering.go` and `release_notes_assembly.go`) — the domain service that turns the range's commits into the `notes.ReleaseNotes` model, following `notes.Settings` (ticket-key regexes, compiled routing rules, configured group and project order). It extracts ticket keys per commit with the configured subject regex (and body regex when set; a capture group, when present, is the key; keys are upper-cased). With no subject regex (Jira off) no commit has tickets and Jira is never called. It loads the range's tickets plus the filter's through `issue.Provider`, runs `routing.Classify` per commit on a `routing.Commit` holding one `routing.Ticket` per key (status, title, the project key and title the notes show, and whether the filter returned it; with no filter every ticket counts as returned), keeps every ticket key on the commit (an outside ticket is in the model with `match_filter: false`), keeps a skipped commit only in `skipped_commits` (raw text, no tickets or groups) unless a `fail` action gave it a gate failure, which keeps it among the commits, records each matching rule's step as the commit's `routed_by` and lists the commit under that rule's `commits` or `skipped_commits`, turns each commit's shipped evidence into the model's (adding the named commit's `url` and its `location`: `commits`, `skipped_commits`, or `shipped_ref` when it is outside the range), copies `notes.Settings.Run` onto the model, then orders groups and projects (config order, then the rest alphabetically; empty ones left out) and tickets (creation date, unknown dates last, then key by number). Missing tickets are filter tickets no range commit carries, computed before any skip; they join `tickets` (with `missing_in_range: true` and no commits) before tickets and projects are ordered, so they share the ticket order and their project is in `projects`, and `missing_tickets` lists their keys. Last, it assembles `gate_failures`: each kept commit's `fail` reasons, then, when `notes.Settings.FailOn` lists them, the Ungrouped commits and the missing tickets. With a GitHub index (the cli passes one only when `github_markdown_links` is on), it then collects every `(#N)` and hash-like word (7–40 hex characters) from the kept commits, asks `notes.GithubIndex` once per kind which exist, and rewrites each kept commit's `topic` and `body` so the confirmed ones become Markdown links (`links.go`'s `linker`, built whole in one builder method, which also adds the Jira half when `ReplaceTicketLinks` is on); existing links and URLs are left alone, and the routing rules have already matched the original text. Depends on `issue.Provider`, `notes.GithubIndex` and `report.Reporter`.
-- **`notes` model** (`domain/notes/*.dto.go`, rooted at `release_notes.dto.go`) — `ReleaseNotes` with `generated_at`, `repository_url`, `run` (the range start with its ref, hash and source, the range end, the shipped ref and its source, the remote and the Jira filter JQL), `commits`/`commits_order` (each commit with its `tags`, `routed_by` steps (each with its `added_groups`, `added_tags` and `added_failures`), `already_shipped` and `shipped_evidence`), `skipped_commits`/`skipped_commits_order`, `rules`/`rules_order` (each rule's id, name, index, actions and the kept and skipped commits it matched), `groups`/`groups_order` (each group an object with its `commits` and its own `tickets` index and `tickets_order`), `ungrouped`, `projects`/`projects_order`, `tickets`/`tickets_order` (every ticket with `match_filter`, `missing_in_range` and the union of its commits' `tags`, and its `fields`, one string per `jira.fields` alias, `""` when empty or unknown), `ticket_fields_order` (the aliases, in config order) `missing_tickets` (keys into `tickets`) and `gate_failures` (each `{check, reason, commit, ticket}`, naming a key of `commits` or `tickets`), cross-referenced by key; commits and tickets carry a complete `url`, and commits their `pull_requests`. Its JSON tags are the `schema/shipnotes-output.schema.json` shape and every list/map is non-nil so JSON shows `[]`/`{}`. It is index-rich on purpose: a Markdown template sees only this data. `Coordinates` (repo/Jira base URLs as a domain value object) reach the builder through `notes.Settings`, and `links.go` builds every URL from them.
-- **`routing` engine** (`domain/routing/`: `regex.go`, `condition.port.go`, `{all,any,not}.condition.go`, `rule.entity.go`, `classify.service.go`) — the routing engine, which `notes.Builder` runs per commit. `ParseRegex` compiles the config's `/pattern/flags` notation (flags `i`, `m`, `s`) into a Go regexp and rejects anything else, including patterns RE2 cannot compile. A `Rule` is an `ID` (set by the config: the rule's name, else `routing[<index>]`; the domain never formats it), one `Condition` (an interface with `Holds(Commit) bool`; nil matches every commit) plus actions. `All`, `Any` (stops at the first true) and `Not` combine conditions. `Classify` runs the ordered rules over one commit: each rule whose condition holds runs its actions, which add groups and tags (each without duplicates), `Break` stops later rules, and `Skip` drops the commit at once; every matching rule leaves a `Step` (`step.dto.go`: rule id, the groups and tags it newly added, whether it stopped evaluation), the skipping rule included.
-- **`routing/conditions`** (`domain/routing/conditions/`) — every leaf condition, one `<key>.condition.go` file each, each a `Definition` (`definition.dto.go`) (config key, value kind regex or bool, `NeedsJira`, description, constructor), listed in `registry.go`. A ticket condition holds when any of the commit's tickets matches, and an empty ticket field never matches. The config's rule walk (`config/rule_walk.go`) reads keys, value kinds and the Jira need from the registry and builds each condition with its constructor; the cli receives built conditions.
-- **`commit` / `issue` entities** — `Commit` (no ticket or revert classification of its own — the builder and routing rules decide those — with `ExtractCherryPickSources` for git's `cherry-pick -x` trailer, and the `ShippedEvidence` list the git adapter fills because deciding it needs to look outside the single commit: each entry a method (`shipped_ref_trailer`, `x_trailer`, `patch_id`), the other commit's hash and, for a shipped-ref trailer, the ref; `IsAlreadyShipped()` is derived from the list) and `Issue` (the loaded issue's key, title, status, project key and name, creation date, and the `jira.fields` values by alias, each already one readable string; the Jira adapter requests `summary,status,created,project` plus the configured fields' resolved IDs).
-
-### Supporting infrastructure (non-port helpers)
-
-- `infrastructure/git/remote.go` — `InferDefaultBranchRef` reads `refs/remotes/origin/HEAD` for the default `git.shipped_ref`; `NewestReachableTag` finds the default range start (the newest tag on the configured remote, `git ls-remote --tags --sort=-v:refname`, whose commit is an ancestor of `HEAD`, or `ErrNoRangeStart`); `ResolveCommit` peels a format-checked ref to its commit hash (`rev-parse --verify <ref>^{commit}`, "" when it does not resolve), which the cli resolver uses for the run record's range ends; `InferRemoteBaseURL` derives the GitHub base URL from the git remote (`origin`, then `upstream`), resolving SSH host aliases via `ssh -G`; `ParseGithubSpec` turns an explicit `github.repo` value (a URL, an SSH remote, or the bare `org/repo` shorthand → `github.com`) into the same base URL; `MatchingRemote` names the remote (`origin`, then `upstream`) whose URL points at that base URL, which the GitHub index reads.
-- `infrastructure/config/{env_files.go,dotenv.go}` — `LoadDotEnv` reads the `.env` into the process environment (a real env var wins), so its values reach the config as env overrides (KTD10). Hand-written `.env` reader.
-- `infrastructure/config/{*.dto.go,*.enum.go,file.go,merge.go}` — the config file. `LoadFiles` parses the embedded default config (`templates/default.config_template.yml`, read through the root `templates` package; missing or unparseable is a build-time bug and panics) as the lowest layer, then finds the optional `.shipnotes.yml|yaml` and `.shipnotes.local.yml|yaml` (both spellings of one file is an error), checks each layer's keys and value types on its own so a problem names its file and line (`built-in default (default.config_template.yml:LINE)` for the default), merges each layer over the one below (maps key by key, arrays and scalars replaced whole, a null over a map ignored so an empty `markdown:` section keeps the defaults), and decodes the result into `Config`. No Go code holds a default: `decode` starts from a zero `Config`. It runs validation gates 1 (default + main file) and 2 (+ local) and keeps the `yaml.Node` trees for gate 3. With no main file `Files.Main` is nil and the default applies alone.
-- `infrastructure/config/{paths.go,override.go}` — env and flag overrides. `configKeys` reflects over `Config`'s yaml tags to list every overridable dotted path (a list is one key) and how its text is read: strings as-is, other scalars by YAML, lists as a JSON array. `EnvOverrides` reads `SHIPNOTES_<UPPER_SNAKE_PATH>` (plus `__PREPEND` / `__APPEND`) for known keys only, ignoring other `SHIPNOTES_*` vars; `FlagOverride` recognizes `--<dotted.path>[+|^]=<value>`. `applyOverrides` lays them over the merged tree in order (env, then flags: R7) without modifying it, `+=` / `^=` extending a list, checks each override's keys and types on its own, and reports each override it cannot apply with its source (`env NAME` or `flag --path=`, never the value).
-- `infrastructure/config/secret.go` — `CommittedTokenWarning` flags a plain `jira.token` in the committed `.shipnotes.yml`. `jira.email` / `jira.token` are plain values, required at gate 3 when `jira.enabled` is true; they usually come from an env file.
-- `infrastructure/config/env_files.go` + `dotenv.go` — `LoadEnvFiles` reads `env_files` (with overrides applied; its default `[.env]` is in the default config) and loads each file into the process environment: relative paths start at the project directory, where the config files live, `~/` is home, a missing file is skipped, an unreadable one is an error. The first value set wins, and a real environment variable is never overwritten.
-- `infrastructure/config/envref.go` — at gate 3, `Finalize` replaces every string value that is wholly `$NAME` or `${NAME}` with that environment variable (so a token can keep the name the project's `.env` already uses); an unset variable is a problem naming the key and its file line. Only whole values expand, so regexes and JQL with a `$` are untouched.
-- `infrastructure/config/{finalize.go,checker.service.go,rule_walk.go}` — the three validation gates (KTD4). One rule set (`validateTree`: the routing rule walk, the Jira regexes compile via `routing.ParseRegex` and are non-empty, every preprocessor is known; removed keys such as `jira.filter.group` and `git.commit_parsers` are reported with a pointer to what replaced them) runs on default + main file (gate 1), + local (gate 2) and the final tree (gate 3); every gate also requires a non-empty `markdown.template`, since a layer's template replaces the default one whole. Only gate 3 checks values a run requires: Jira base URL, subject regex and credentials when `jira.enabled` (the credential commands run only once everything else is valid, since they can prompt), and no `ticket_*` condition (any registry entry with `NeedsJira`, at any depth) or `jira_markdown_links` preprocessor when it is off. A routing rule is read by one walk, `config/rule_walk.go`, which the gate checker runs on every rule at every gate: in one pass over the rule's YAML node it checks the shape (a map, no repeated key, a non-empty `and`/`or` list of non-empty maps and a non-empty `not` map, known keys, the value kind each registry entry names), compiles each regex once and rejects an empty one, checks that the rule has an action and every `add_group` a name and every `tag` a name matching `^[a-z0-9][a-z0-9_-]*$`, checks the optional `name` (it must match `^[a-z0-9][a-z0-9_-]*$` and no earlier rule may use it), reports ticket conditions at gate 3 when Jira is off, and builds the `routing.Condition` that `Finalize` returns on `config.Rule.When`, and the rule's id on `config.Rule.ID` (the name, else `routing[<index>]`). Each problem names the full path, such as `routing[2].or[1].subjet`, at its key's line. `checkKeys` in `file.go` reports unknown keys elsewhere in the config, and `Rule.UnmarshalYAML` decodes only a rule's actions and name. Rule problems therefore arrive with the checker's batch, after a file's top-level key typos are fixed. `Finalize` applies the overrides and runs gate 3. Every `Problem` names its gate, key path and source: the file and line that holds the node (merged trees share nodes, so a node still names its file), else the last override that set the key or one above it. A missing value points at the key that made it required. Validation stops at the first gate with problems and reports all of them; `cli/print_config_error.go` prints them.
-
-- `schema/shipnotes.schema.json` — the hand-written JSON Schema (draft 2020-12) of the config file, for editor autocomplete only: shipnotes never reads it at run time. `config/schema_sync_test.go` fails when its property paths and the Go config's keys differ in either direction (the `configKeys` registry, plus the fields of list items such as `groups[]`). A second test fails when the schema's `condition_keys` and the routing conditions registry disagree on a key or its value type, and a third when a schema `default` differs from the value in the default config or is missing there. `templates/default.config_template.yml` is the commented reference of every key and the one source of defaults; `templates/example.config_template.yml` is a worked demo.
-- `schema/shipnotes-output.schema.json` — the hand-written JSON Schema of the JSON output. Every output file names it in `$schema`, pinned to the writing version's tag (`cli.outputSchemaURL`). `jsonoutput/schema_sync_test.go` fails when its properties or `required` lists differ from the `notes` model's JSON keys.
-
-## 6. Runtime view
-
-The end-to-end flow (start reading at `internal/application/generate_notes.service.go`, `Run`):
-
-```mermaid
-flowchart LR
-    A[args] --> B["load + validate config<br/>(3 gates)"] --> C[resolve range start] --> D[git log]
-    D --> E["Jira, when enabled:<br/>JQL filter search, load tickets"] --> F[run routing rules] --> G[preprocessors]
-    G --> H[build model] --> I[render Markdown or JSON] --> J["write file,<br/>or stdout with -o -"]
-```
-
-The same run by layer and component. Keep this diagram current (see `CLAUDE.md`, "Keep ARCHITECTURE.md in sync"): one participant per component, one arrow per action.
-
-```mermaid
-sequenceDiagram
-    autonumber
-    actor User
-    box cli
-        participant CLI as cli.Run<br/>(controller)
-        participant Module as cli app module<br/>(composition root)
-        participant Resolver as cli resolver
-    end
-    box application
-        participant Service as application.Service
-    end
-    box domain
-        participant Builder as notes.Builder
-        participant Routing as routing.Classify
-    end
-    box infrastructure
-        participant Config as config
-        participant Git as git
-        participant Jira as jira
-        participant Renderer as markdown / jsonoutput
-        participant Writer as fileoutput / stdoutput
-    end
-
-    User->>CLI: shipnotes [ref] [--key=value] [flags]
-    CLI->>Config: LoadFiles (default config, then the files; gates 1–2), LoadEnvFiles, Finalize (gate 3)
-    Config-->>CLI: Config with built routing conditions
-    opt no .shipnotes.yml
-        CLI-->>User: notice: using an empty config, run shipnotes init (stderr)
-    end
-    CLI->>Module: newAppModule(config)
-    Module->>Resolver: GitHub base URL, shipped ref, range start
-    Resolver->>Git: infer remote, origin/HEAD, newest reachable tag, range start and end hashes
-    Resolver-->>Module: values + run record (sources, hashes) + notices
-    Module-->>CLI: service (adapters wired, Jira and GitHub index only when enabled), range start
-    CLI->>Service: Run
-    Service->>Git: Validate, Log (range, shipped-ref trailers, patch ids)
-    Git-->>Service: commits with shipped evidence
-    Note over Jira: jira.fields set: field list fetched once,<br/>before the first search, IDs added to every search
-    opt jira.filter.jql set
-        Service->>Jira: SearchByJQL
-        Jira-->>Service: filter ticket keys
-    end
-    Service->>Builder: Build(commits, filter keys)
-    opt commits or filter name tickets
-        Builder->>Jira: LoadByKeys
-        Jira-->>Builder: issues with jira.fields values, then one warning for blank fields
-    end
-    loop each commit
-        Builder->>Routing: Classify(commit, rules)
-        Routing-->>Builder: groups, tags and gate failures, or skip, plus each matching rule's step
-    end
-    opt github_markdown_links on
-        Builder->>Git: GithubIndex: PullRequests, Commits
-        Git-->>Builder: which exist
-    end
-    Builder->>Builder: gate failures: fail actions, then fail_on checks
-    Builder-->>Service: notes.ReleaseNotes
-    Service->>Renderer: Render (JSON, or template over the JSON)
-    Renderer-->>Service: text
-    Service->>Writer: Write SHIPNOTES.md / .json, or stdout for -o -
-    Service-->>CLI: result (commit count, output path, model with gate failures)
-    CLI-->>User: commit count + output path, then each gate failure (stderr); exit 0, 1 or 2
-```
-
-`shipnotes render` reuses the config loading and the Markdown renderer, and touches neither git nor Jira:
-
-```mermaid
-sequenceDiagram
-    autonumber
-    actor User
-    box cli
-        participant CLI as cli.Run<br/>(controller)
-        participant Module as cli app module<br/>(composition root)
-    end
-    box application
-        participant RenderService as application.RenderService
-    end
-    box infrastructure
-        participant Config as config
-        participant Reader as jsonoutput Reader
-        participant Renderer as markdown
-        participant Writer as fileoutput / stdoutput
-    end
-
-    User->>CLI: shipnotes render notes.json|- [--template FILE] [-o FILE|-]
-    CLI->>Config: LoadFiles (default config, then the files), LoadEnvFiles, Finalize (gates 1–3)
-    Config-->>CLI: markdown.template
-    CLI->>Module: newRenderModule(--template, else markdown.template)
-    Module-->>CLI: render service
-    CLI->>RenderService: Run(input, resolved output path)
-    RenderService->>Reader: Read (strict decode, $schema major check)
-    Reader-->>RenderService: notes.ReleaseNotes
-    RenderService->>Renderer: Render (template over the JSON)
-    Renderer-->>RenderService: Markdown
-    RenderService->>Writer: Write file, or stdout for -o -
-    RenderService-->>CLI: where the notes went
-    CLI-->>User: output path (stderr)
-```
-
-Step by step:
-
-1. **`cli.Run`** parses args (`args.go`): a leading `init` or `render` selects a subcommand (`shipnotes -- render` reaches a branch named `render`), every `--<dotted.path>[+|^]=<value>` argument is taken out as a config override (`config.FlagOverride`), and the rest go to stdlib `flag` (`-o`, `--format`, `--repo-dir`, `-v/--version`; a removed v1 flag such as `--jql` is `flag`'s unknown-flag error). `--version` short-circuits, the repo dir is resolved, and `init <template>` writes the named embedded template (`templates/<name>.config_template.yml`, read through the root `templates` package; `default` is refused and not listed; its `$schema` URL is re-pinned from `master` to this version's tag) to the repo root, refusing to overwrite and printing a `.gitignore` hint without editing it. `render <file|->` takes the second diagram's path (`runRender`): it loads the config like a run (the default layer, then the files, all three gates; with no config file it prints the same notice and the default's built-in template applies), picks the template (`--template`, else `markdown.template`), and runs `application.RenderService` with `newRenderModule`'s `jsonoutput.Reader`, Markdown renderer and writer; it exits 0 or 1. A run sets up a signal-cancellable `context.Context`.
-2. **`loadConfig`** runs `config.LoadFiles` on the repo root (the embedded default config, then the files; gates 1–2). With no `.shipnotes.yml` it prints one dim notice (`No .shipnotes.yml found; using an empty config. Run 'shipnotes init <template>' to group commits.`) and the run goes on with the default alone, exit 0. It warns via `CommittedTokenWarning`, loads the env files (`config.LoadEnvFiles`, which reads `env_files` with the overrides applied), then `config.Finalize` with the env overrides followed by the flag overrides (gate 3, so a flag wins).
-3. **`newAppModule`** (`cli/app.module.go`, the composition root) compiles the config into `notes.Settings` (`builderSettings`/`ruleFrom`, which takes each rule's condition as the config built it and maps only the action kinds; the ticket regexes and projects only when Jira is on), resolves the repository context through `cli/resolver.service.go` (a `resolver` whose three git lookups are injected functions, so its table test runs no git; it returns the values plus ordered notices, which `newAppModule` prints before checking the error): the GitHub base URL (`github.repo`, else the inferred git remote; unparseable is fatal, none warns — or is fatal, as is a host other than `github.com`, when the `github_markdown_links` preprocessor is on), the shipped ref (`git.shipped_ref`, else the inferred `origin/HEAD`, printed; none turns the gate off) and the range start (the positional `<ref>`, else `git.last_ref`, else the hash of `git.NewestReachableTag`). It also records how each was chosen as a `notes.Run` (the range start's ref, its commit hash through `git.ResolveCommit` and its source; `HEAD` and its hash; the shipped ref and its source `config`, `default_branch` or `none`; the configured remote when it is a valid name), which `newAppModule` completes with the Jira filter JQL when Jira is on and passes to the builder in `notes.Settings.Run`. Its provide functions build one dependency each: `provideIssueClient` builds the Jira client only when `jira.enabled` (provider and searcher stay untyped nil otherwise, so no request is made), passing it the `jira.fields` entries and copying the aliases it keeps into `notes.Settings.TicketFields`, `provideGithubIndex` the git `GithubIndex` only when `github_markdown_links` is on, and `provideRenderer` picks `markdown.New(cfg.Markdown.Template, jsonRenderer)` (default) or the `jsonoutput.New(outputSchemaURL(version))` renderer itself by `--format`. It passes the coordinates and `time.Now()` to the builder, and wires everything into `application.Service`.
-4. The JQL is passed to the use case as configured (`jira.filter.jql`); with Jira off there is no searcher, so the use case ignores it. The default output is `SHIPNOTES.md`, or `SHIPNOTES.json` with `--format=json`; the controller resolves it, and `render`'s input and `--template` paths, with `resolveRepoPath` (a relative path inside the repository directory, an absolute path or `-` as is) before either use case sees it, and `-o -` makes the module pass the `stdoutput` writer instead of `fileoutput`.
-5. **`Service.Run`**: `repo.Validate` → `repo.Log` (the range start is a hash or a branch/tag name; commits come back oldest first; it runs three independent git reads **concurrently** — the range log, one `git log --grep` over the release ref collecting the commits it says it cherry-picked, and one `git log --patch | git patch-id` over the range — then applies both results as shipped evidence on already-released commits and commits that land the same change twice) → (if `jira.filter.jql` is set and a searcher exists) `searcher.SearchByJQL` for the filter keys → `builder.Build` (calls `issue.Provider.LoadByKeys` only when commits or the filter name tickets, and `notes.GithubIndex` only when a replace setting is on and the kept commits name a candidate) → `renderer.Render` → `writer.Write`.
-6. **`cli.generate`** presents the result (commit count + output path, `stdout` for `-o -`) and returns the process exit code. The release gate is computed in the domain: `routing.Classify` collects each `fail` action's reason, `notes.Builder` keeps a commit with a gate failure even when a later `skip` drops it, and assembles `gate_failures` (rule failures commit by commit, then the Ungrouped commits and the missing tickets when `notes.Settings.FailOn` lists them). The notes are written first; then, when `gate_failures` is not empty, `cli.generate` prints `🚫 Release gate failed (N)` and one line per failure (reason, then short hash and topic, or ticket key and title) and returns `2`. Every error returns `1`. Every message goes to the console on stderr; stdout carries only the notes with `-o -`, the help and the version.
-
-**Cancellation:** `SIGINT`/`SIGTERM` cancels the context, which propagates into git and Jira calls.
-
-## 7. Deployment view
-
-- **Build:** `go build -o shipnotes .` → one static binary, no install step.
-- **Run anywhere** Go-built binaries run, provided `git` is on `PATH` (and, with `jira.enabled`, the Jira host is reachable).
-- **Configuration at runtime:** the embedded default config (`templates/default.config_template.yml`, in the binary) is always the lowest layer; `.shipnotes.yml` in the repo root (optional, created by `shipnotes init`), an optional uncommitted `.shipnotes.local.yml` merged over it, then per-key overrides; precedence is default < main file < local file < env var (`SHIPNOTES_<KEY>`, a real env var winning over the files in `env_files`, where the first file listed wins) < flag (`--<dotted.key>=`). Jira is opt-in (`jira.enabled`). The GitHub repository (`github.repo`) is inferred from the git remote when unset and is optional — the notes still render (with commit/PR links omitted) when none can be determined.
-- **Release & distribution:** a pushed `v*` tag is the release and the one source of the version. The author tags a commit on `master` by hand; the tag makes `.github/workflows/release.yml` run the tests and run **GoReleaser** (`.goreleaser.yaml`) to cross-compile the binary for linux/darwin/windows × amd64/arm64, package one `.zip` per platform (`darwin` named `macos`) plus a `checksums.txt`, and publish a GitHub release for that tag. The release body is written by shipnotes itself: after the tests, the job runs `go run .` at the tagged commit with the committed `.shipnotes.yml`, from the previous `v*` tag, into the runner's temp folder, and GoReleaser publishes that file with `--release-notes` instead of its own changelog. A shipnotes failure fails the job before anything is published. Go embeds the tag in the binary as the main module's version, and `main.go` turns it into what `shipnotes --version` reports: `1.2.0` for a build of `v1.2.0`, `dev` for any untagged build (whose schema URLs then point at `master`). Merging into `master` publishes nothing. Every push to `master` or `v2-rust` and every pull request runs `.github/workflows/ci.yml`: `golangci-lint` and `go test ./...` as two parallel jobs, the tests' coverage uploaded to Codecov (`CODECOV_TOKEN` secret). GoReleaser is dev/CI-only tooling — it never ships in the binary, so goal 2 (one runtime dependency) still holds.
-
-## 8. Crosscutting concepts
-
-- **Configuration & inference** — precedence is flag (`--<dotted.key>=`) > real env (`SHIPNOTES_<KEY>`) > `.env` > `.shipnotes.local.yml` > `.shipnotes.yml` > the embedded default config, and every layer passes through the same validation (the three gates, §5). The optional `github.repo` additionally falls back to the inferred git remote, `git.shipped_ref` to the remote's default branch (`origin/HEAD`), and the range start to `git.last_ref`, then the newest reachable tag on `git.remote`. A wrong inference is silent (a valid but wrong branch just finds nothing), so the inferred range-start tag and shipped ref are printed with a note that they were inferred (an inferred GitHub repository is not printed; only a missing or non-`github.com` one warns). See §7 and `infrastructure/config`, `infrastructure/git/remote.go`.
-- **Error handling** — return errors with descriptive, user-facing prose; handle with the early-return guard pattern; no panics (except `template.Must` and a missing or unparseable embedded default config, both build-time bugs).
-- **Progress reporting** — the `report.Reporter` port keeps the domain free of the terminal; `infrastructure/terminal` provides colored output via a small ANSI helper.
-- **Concurrency** — the program is sequential except in `infrastructure/git`, where `Log` issues its three independent reads of the repository at once (`sync.WaitGroup.Go`). Each goroutine writes to one variable of its own and none touches the `report.Reporter`, so progress output stays single-threaded and there is no shared mutable state to guard. The functions that interpret those reads (`markAlreadyShipped`, `markDuplicates`) are pure and run after the wait.
-- **Output stability** — the JSON output (its schema), the built-in Markdown template (`markdown.template` in `templates/default.config_template.yml`) and the config templates' `markdown.template`, plus golden tests, are the output contract (see §11 / the testing strategy). Templates name every variable in full and read only the JSON data (CLAUDE.md, "Templates").
-- **Workflow-agnosticism** — no hard-coded commit types, groups or "done" statuses in Go code. The config's groups and ordered routing rules decide everything; the templates `shipnotes init` writes are examples, not built-in defaults, and the default config has no groups or routing. A commit no routing rule groups is still shown, under "Ungrouped" (KTD16). Already-shipped detection is evidence, not opinion: `git.shipped_ref` says *where* to look, git's own records (the `cherry-pick -x` trailer, or the patch id of the change) say *what* shipped, and the result is only per-commit evidence (`commit.Commit.ShippedEvidence`, see "Shipped evidence lives on the domain commit" in §9), with an `already_shipped` flag derived from it that a routing rule's `already_shipped` condition may route. It finds nothing, and changes nothing, on a team that never lands the same change twice.
-
-## 9. Architecture decisions
-
-| Decision | Rationale |
-|----------|-----------|
-| **Hexagonal / DDD layering** | Keeps a pure, testable domain and isolates git/Jira/FS/terminal behind ports. |
-| **Files named `<subject>.<role>.go`, one named type per file, feature packages kept** | Readers coming from C#/.NET or NestJS should tell from a file name alone whether it holds an entity, DTO, enum, port, service, condition, adapter, error, mapper, controller or module. The roles: `.entity` (a domain type with rules), `.dto` (a data carrier), `.enum` (a type whose values are constants), `.port` (an interface), `.service` (domain or use-case logic), `.condition` (one routing condition), `.adapter` (an implementation of a port), `.errors` (an error type), `.mapper` (conversion between the shapes of two layers), `.controller` (the cli entry) and `.module` (the composition root). A file with only helper functions keeps a plain name. The role is a dot suffix, like NestJS's `users.service.ts` and Go's own `*.pb.go`; an underscore suffix (`commit_entity.go`) was rejected for reading less like the stacks readers come from. Folders stay feature packages inside the layers: package-by-type folders (`services/`, `dtos/`, `interfaces/`) were rejected because a Go folder is a package, so they would stutter (`services.NotesBuilder`), risk import cycles and scatter each feature. Interfaces keep Go names without an `I` prefix, since the `.port.go` suffix already marks them, and the `notes` model stays one set of `.dto.go` types rather than an entity plus output-DTO pair that would duplicate seven types. |
-| **The composition root is one file, `cli/app.module.go`, wired by hand** | `newAppModule` builds the use case and each `provide*` function one dependency, so the wiring reads like a NestJS module or an ASP.NET `Program.cs` while every service still takes its dependencies through its constructor. A DI library (`uber/fx`, `google/wire`, `samber/do`) was rejected as a second dependency that adds reflection or code generation for six ports; a separate `internal/bootstrap` package was rejected because the wiring needs the cli resolver, which prints notices, and splitting it out would need a new type only to carry those values across. |
-| **Pull requests merge into `master` with a merge commit** | A merge commit keeps every commit of the PR on `master`, which matters because every commit subject is release copy. Rebase merging was rejected because the `main` ruleset on `master` allows only merge commits; squash merging was rejected because it folds a PR's commits into one subject and loses release copy. Merge commits stay out of the release notes because `.shipnotes.yml` skips them. |
-| **Every package and layer under `internal/` has a README with a File map, checked by a test** | A reader from another stack should learn what a folder is for and where each kind of thing lives without opening its files, so each folder carries a short purpose paragraph and every entry grouped by role. The section is called "File map", the plain name for what it holds; "Navigation" was rejected as suggesting links to other documents. The READMEs replace the full directory map `CLAUDE.md` used to carry: that file sits in every session's context, so it now only points at them, and a reader loads the one folder map the task needs. A hand-kept list drifts, so `readme_sync_test.go` fails on a missing README, a missing or stale entry, or an entry under the wrong role group; generating the READMEs was rejected because the descriptions are written for a reader and a generator would either need hand-written text anyway or produce restated doc comments. |
-| **Standard library first; `gopkg.in/yaml.v3` the one dependency** | Simplicity, security, and a trivial build/run story. The config is a hand-edited file, so YAML's comments and editor schema support outweigh the zero-dependency rule; a JSON config or a hand-written YAML subset were rejected. The config is decoded to `yaml.Node` first because nodes keep the line numbers that config errors report. |
-| **A hand-written config JSON Schema, kept in step by a key-set test** | Editors (via `yaml-language-server`) autocomplete and flag the config only with a schema, but the Go validation stays the one judge of what is valid. Generating the schema from the structs was rejected: it would need a dependency or a reflection-based generator, and it could not express the `/pattern/flags` regex shape or the `skip`/`break`/`add_group` action forms that custom unmarshalers read. Go has no standard-library JSON Schema validator, so only the set of keys is tested; value rules (types, regex shape) are kept in step by review. It is published by path in the repository, so the URL for a release tag needs no release asset. |
-| **Shell out to `git` rather than a Go git library** | Avoids a heavy dependency; matches the "use what's installed" philosophy. |
-| **Golden-file tests for output** | Treats rendered Markdown as a contract; any change is a reviewed diff. |
-| **Infer the GitHub repository from the git remote** | Keeps `github.repo` out of the config in the common case: the links work with no GitHub setting at all. |
-| **One optional `github.repo` key (KTD11)** | The renderer only ever needed the GitHub *base URL*, so one key holds it; v1's `SHIPNOTES_GITHUB_REPO` env var maps to it unchanged, and the v1 `--github-repo` flag became `--github.repo=`. It accepts a URL, an SSH remote, or the bare `org/repo` (assumed `github.com`), parsed by `git.ParseGithubSpec`. It is **optional**: when neither the config, an override, nor the git remote yields one, the cli warns and writes the notes with every commit and pull-request `url` empty, which a template tests with `{{ if $commit.url }}`; a non-`github.com` host warns too (the links use GitHub's `/commit/` and `/pull/` scheme). An explicit but unparseable value is fatal, since the user named a specific repo. |
-| **Opt-in link replacement rewrites the commit text, checked against GitHub with git alone** | The `github_markdown_links` preprocessor (originally `github.replace_pr_links` and `github.replace_hash_links`) turns `(#N)` and short hashes in each commit's `topic` and `body` into Markdown links, so every template, the built-in one included, prints them with no change. The JSON `topic`/`body` then carry Markdown; that is the point of the opt-in. A `replaces` list applied by a new template function, or a subject split into linkable parts, were rejected: both put link-building logic into every template. Existence is checked with plain git, no API token: GitHub publishes every pull request as `refs/pull/<N>/head` (one `ls-remote` per run, prompts off so an auth failure errors instead of hanging), and a commit counts when a fetched branch of the remote that points at the GitHub repository contains it, so a commit nobody fetched stays plain text. The rewrite runs after routing, so classification never changes. Because the setting promises GitHub links, a missing or non-`github.com` repository is fatal while it is on; it is checked in the cli resolver rather than at gate 3, which cannot see the inferred remote. `jira_markdown_links` adds a third pass in the same `linker`, for the commit's own ticket keys only (the ones the configured regexes found, never any `ABC-123`-shaped word), with no existence check: the key came from the commit, and a check would cost a Jira lookup per key for little gain. It needs `jira.enabled`, checked at gate 3. |
-| **Every config key settable as a dotted-path flag, pre-scanned before stdlib `flag` (KTD9)** | Lets a run override any key with no file edit (CI, one-off JQL) — `--<dotted.path>=`, with `+=`/`^=` for lists. The cli takes these arguments out before `flag` parses the fixed per-run flags, so `flag` keeps its help and error handling, and an unknown dotted path is reported by gate 3 with the key named. The v1 flags (`--jql`, `--jira-*`, `--github-repo`, …) are removed and fail as unknown flags. Config resolution (`github.repo` parsing, shipped-ref and range-start inference) lives in the cli composition root (`cli/resolver.service.go`), which keeps `config` and `git` as independent sibling adapters. |
-| **An embedded default config is always the lowest layer (#45)** | `templates/default.config_template.yml` is in the binary and is merged under every run: default < `.shipnotes.yml` < `.shipnotes.local.yml` < env < flag. Its uncommented keys are the defaults (`env_files: [.env]`, `jira.enabled: false`, `jira.commit_subject_regex`, `markdown.template`); keys with no default are commented examples, so the file is both the one source of defaults and the key reference. `DefaultCommitSubjectRegex`, the `.env` literal and `markdown.DefaultTemplate` were removed, and the schema's `default`s are tested against it. Gate 1 checks default + main; a problem in the default names `built-in default (default.config_template.yml:LINE)`. A missing or broken default panics at startup, like `template.Must`, because it is a build-time bug. Rejected: loading the default only when `.shipnotes.yml` is missing, which would leave defaults in Go for every other run and keep two sources. This supersedes "no config file is an error pointing at `shipnotes init`". |
-| **The default config has no groups and no routing, not `conventional`** | A repository without `.shipnotes.yml` now runs, exit 0, with one dim notice pointing at `shipnotes init <template>`; every commit is ungrouped. Rejected: defaulting to the `conventional` scheme, which would put a commit-type opinion into the defaults against the workflow-agnostic rule; `init` stays the way to get groups. `init <template>` writes an embedded template (`conventional`, `jira_simple`, `jira_conventional` or the worked `example`; `$schema` pinned to the release tag) to the repo root with `O_EXCL`, so it never overwrites either spelling of the config, and never edits `.gitignore`. `default` is not an init template: `Names()` skips it and `init default` is refused, because a copy in the repository would pin `markdown.template` and every other default and stop them following new releases. |
-| **The built-in template lives in the default config; no group headings without groups** | `markdown/templates/shipnotes.tmpl` was deleted; its text is `markdown.template: \|` in the default config, so `markdown.New` always receives a template and the renderer tests read it from there. A template in another layer replaces it whole; an empty merged `markdown.template` is a validation error naming the key and its source rather than empty notes. When `groups_order` is empty (no groups, or none matched) the built-in template lists the commits flat under `## Changelog` with no `### Ungrouped` heading, since a lone "Ungrouped" heading says nothing; this is template logic over the existing `groups_order`, so the JSON model and output schema are unchanged. `example` dropped its per-key docs and its copy of the template; `conventional` keeps its copy (out of scope), which is now a pinned, older layout. |
-| **Groups come from ordered, config-driven routing rules, in a domain package `routing` (KTD2)** | v1 grouped by Jira status with two regexp flags as its only opinions; teams wanted their own sections (conventional-commit types, "has deployment steps", "not done"). A rule is a condition tree plus `add_group` / `skip` / `break` actions, run in config order. The engine imports only the standard library, so it sits in the domain; the config adapter walks the YAML tree and builds each rule's condition, the cli maps the actions into `Rule` values, and the engine never reaches into git or Jira. Early v2 had flat `git.commit_parsers` whose conditions were all ANDed, each with a `*_not` twin; any OR needed a duplicated rule and the key list doubled. `routing` replaced them with `and`, `or` and `not` and one regex per condition, and `preprocessors` gathered the three link settings in one place. Old keys are unknown keys with a pointer, not aliases: the branch was unreleased. |
-| **One `Condition` interface, one file per condition, one registry** | Adding a condition used to touch the config struct, the schema, validation, the cli mapping, the domain rule and its match function. Now each leaf condition is one `Definition` in its own file in `routing/conditions`, listed in `registry.go`; the config's one rule walk (`config/rule_walk.go`) reads the registry for every leaf and never switches on a leaf key; it holds the only switch on `and`, `or` and `not`, so checking a rule and building it cannot drift apart (a repeated key once slipped through because they lived in different places). The combinators `and`, `or` and `not` live in `routing` itself: they hold other conditions, so they are grammar, not registry entries, and keeping them out keeps every entry the same shape. Preprocessors stay a closed list of two names with no registry: a registry for two entries is ceremony. |
-| **The config schema stays hand-written; a test ties its conditions to the registry** | Generating the schema from the registry would be new machinery, and the project rule is that the schema and its Go twin change together. `TestSchema_MatchesConditionRegistry` fails when the schema's `condition_keys` and the registry differ on a key or value type, in either direction. Descriptions and the needs-Jira notes are kept in step by review, as for every other key. `+=`/`^=` work on whole rules only: appending inside a nested `and`/`or` was ruled out as overrides into a tree are hard to read. |
-| **Regex literals are `/pattern/flags` (KTD13)** | One notation for every regex in the config, with the flags `i`, `m`, `s` mapped to RE2's `(?ims)`. Go's RE2 has no lookahead, so `(?!…)` is rejected at validation with a message naming the lookaround; `not:` covers what a negative lookahead would do. |
-| **Overrides apply to the merged YAML tree, then three validation gates run one rule set (KTD3, KTD4)** | Applying env and flag overrides to the `yaml.Node` tree before decoding keeps one decode path and one validator for every layer. Gate 1 checks the committed file alone, so a bad shared config fails for everyone with its own line number; gate 2 adds the local file; gate 3 adds the overrides and the run-time requirements. Every problem names its gate, key path and source, so the user knows which layer to fix. |
-| **`.env` keeps working, as an env override layer (KTD10)** | `LoadDotEnv` writes into the process environment, so v1 `.env` files keep working and a real env var still wins over the file. |
-| **Jira is opt-in; credentials come from env files, not commands (KTD7, KTD8)** | Many repos want grouped notes without Jira; with `jira.enabled: false` the client is never built and no request is made. Secrets stay out of git through `env_files` (`.env.local`, `~/.env.local`, ...) or `.shipnotes.local.yml`. Credential commands (`*_command` run with `sh -c`) were dropped before 1.0.0: a committed config could run any command on the machine of whoever runs shipnotes, and fetching secrets is not shipnotes' job. A plain `jira.token` in the committed `.shipnotes.yml` warns. |
-| **Ticket keys are extracted in the domain builder with configured regexes (KTD6)** | v1 hard-coded one `PROJ-123` pattern in the git adapter. `jira.commit_subject_regex` (default `/^[a-z]+-[0-9]+/i`) and the optional `jira.commit_body_regex` move the decision to config; the body regex is off by default because squashed-PR bodies name many tickets. The revert flags left `commit.Commit` (routing rules classify reverts); already-shipped stayed, because deciding it needs git history outside the commit; it is now the `ShippedEvidence` list, with `IsAlreadyShipped()` derived from it ("Shipped evidence lives on the domain commit"). |
-| **The 1.0.0 release is a breaking major (KTD15)** | The config file replaces every v1 flag and the output layout changed, so no v1 invocation keeps working. |
-| **`jira.filter.jql` as the sole release-ticket source (no `--ids`, no interactive prompt)** | One non-interactive, script-friendly input; JQL expresses both explicit key lists (`key IN (…)`) and richer selections (`fixVersion`, `project`). The Jira search reuses the existing `/search/jql` adapter. An empty value falls back to keeping every ticket in the commit range. |
-| **Warn (don't fail) when `jira.filter.jql` matches no issues** | A zero-result query is valid but rarely intended, so the Jira adapter warns that the query matched nothing and the run continues. The builder distinguishes "no filter" (nil keys) from "filter matched nothing" (non-nil empty list: every ticket is outside the release) and warns about that consequence (`match_filter: false` on every ticket), since it owns the model. Each warning lives with the knowledge it uses: the credential advice for requested keys that loaded no tickets is the Jira adapter's (`LoadByKeys`), never the domain's. |
-| **Two Jira calls per run with a filter, even though release-list tickets are fetched twice (#22)** | `Service.Run` calls `IssueSearcher.SearchByJQL` for the release list's keys only, then the builder calls `issue.Provider.LoadByKeys` for the range's keys plus those keys, so a ticket that is both in the range and on the list is fetched twice. One request cannot do both jobs: `key IN (<range>) AND (<jql>)` drops the range tickets the query does not return, which the notes keep with `match_filter: false`, and `key IN (<range>) OR (<jql>)` returns the union with nothing that says which tickets the query returned, which is what `match_filter` and Missing tickets need. Rejected: one combined query (the reasons above); having the search return full tickets and loading only the remaining keys, a saving of the overlap only, declined by the maintainer in #22 as not worth changing both ports and their fakes; merging the two ports into one (each has its own caller in its own layer, and builder fakes would have to stub a search they never run). |
-| **The v2 model replaces v1's; Markdown is a user template over the JSON output** | `notes.ReleaseNotes` is the JSON-shaped model; the v1 summary types (`SummaryData`, `StatusGroup`, `IssueView`) and the `StatusMatcher`/`CommitMatcher` gates are gone. JSON is one `notes.Renderer`, `encoding/json` with two-space indent and HTML escaping off. The Markdown renderer wraps it: it decodes the JSON text (`UseNumber`) into maps and lists and executes `markdown.template`, or the built-in template, on that, with `missingkey=error` and one extra function, `join`. Going through the JSON bytes guarantees the template sees `--format=json` exactly, `$schema` included; handing the template the Go structs would expose Go field names and a second contract. The earlier `view.go`, which flattened the model into pre-formatted rows with links and pipe escaping, was removed: links, per-group ticket indexes and ungrouped commits are in the model instead, so a template can lay out any grouping without computing it. `markdown.ParseTemplate` is shared with config validation (gate check of `markdown.template`, reporting the template's own line in the file), the one adapter-to-adapter import (`config` → `markdown`, acyclic). A YAML block scalar was chosen over a second YAML document for the template: in a raw document, Markdown `#` headings would be comments and a line starting with `{{` would parse as a flow mapping, and the local merge, gates, overrides and editor schema all work on one document. |
-| **Read the cherry-pick link from the release branch, not from the commits in the range** | An issue already released out-of-band should not read as new work. The direction is the whole decision: git writes the `cherry picked from commit …` trailer on the **copy**, naming the original. In the workflow this serves — a fix lands on a development branch, is cherry-picked onto a release branch, and ships from there — the commit that later arrives in the reported range *is* the original and carries no trailer. Inspecting that commit can therefore never detect it; the only record lives in what the release branch says it took. So the lookup runs backwards: one `git log --grep` over `git.shipped_ref` collects every commit it claims to have copied, and anything in the range named there has shipped. That ref is required evidence, hence `git.shipped_ref`, defaulting to the repository's default branch. The whole ref is scanned rather than a slice of it because a copy can predate the range it was taken from, so any cutoff risks missing one. Costs: a pick made without `-x` is invisible, and a rewritten original breaks the link. The result is only per-commit evidence (`commit.Commit.ShippedEvidence`, see "Shipped evidence lives on the domain commit"), with `already_shipped` derived from it. A routing rule's `already_shipped: true` condition routes such commits (to a group, or `skip`), and `already_shipped: false` matches only new work, so the config decides what the notes do with them. |
-| **Pair up duplicate commits *inside* the range, by trailer and by patch id** | The release-branch scan above covers only one shape of the workflow. The other has both copies in one range: a fix is applied to the release branch directly, ahead of the release, and the development branch is merged in afterwards — so the range holds the copy that shipped early *and* the original that came over with the merge. The backwards scan flags only the original, so the early copy would read as new work. So `markDuplicates` also pairs commits within the range, on two kinds of evidence, because they fail in different places: an `-x` trailer naming another in-range commit is an explicit link that survives a pick adapted around a conflict, and an identical `git patch-id` is content equality — the only signal left when the pick was made without `-x` (a web UI, say). Both members of a pair are flagged, not one: flagging a single side would leave that change looking like new work, while a genuinely new commit on the same ticket stays unflagged. Costs: one `git log --patch \| git patch-id --stable` over the range, streamed rather than buffered because a release diff can be large; it fails open like the release-ref scan. A merge commit has no patch of its own, so it can never pair with anything. A reverted-then-reapplied change also shares a patch id with its original without being a copy, so a patch-id group with a member named by an in-range `This reverts commit …` line is skipped. Deliberately out of scope: a copy sitting *behind* the range start with no `-x` trailer — finding it would mean computing patch ids over the release ref's whole history, and `git cherry` cannot substitute because the range-start ref is an ancestor of `HEAD`, so its symmetric difference is empty. |
-| **Every routing and already-shipped decision is data in the JSON output (#34)** | The routing config is a program, and "found nothing" looked the same as "misconfigured" (the cherry-picked incident in `docs/solutions/logic-errors/`), so the output now records the decisions: `run`, `rules`, each commit's `routed_by`, `skipped_commits` and `shipped_evidence`. This ships the data only; an `explain` command, a debug template and a routing lint are later consumers, so their design cannot block the contract. The change is additive: the built-in template, every shipped config template and every Markdown golden are unchanged. Rejected: building the consumers in the same change. |
-| **A rule's id is its optional `name`, else `routing[<index>]`, computed once in config** | Rules need a stable key for `rules` and `routed_by`. An unnamed rule reuses the path config problems already print; a named rule keeps its id when rules are inserted above it. The name must match `^[a-z0-9][a-z0-9_-]*$`, which cannot collide with `routing[N]`, and be unique across `routing`; each problem names its gate, key and source. The config's rule walk sets `config.Rule.ID` and the mapper copies it to `routing.Rule.ID`, so the domain never formats an id. Rejected: a required name (breaks every existing config), purely positional ids (shift on insert), a content hash (unreadable, unstable), free-text names. |
-| **Skipped commits get their own map, always written** | `skipped_commits` and `skipped_commits_order` hold the commits a `skip` dropped (not one with a gate failure, which stays in `commits`, see #35), in a reduced shape (no `tickets`, `groups` or `pull_requests`) with raw text, because the preprocessors do not run on them. `commits` and `commits_order` keep their meaning, so a template ranging over them is unchanged. A rule lists its matches in `commits` and `skipped_commits`, each resolving in exactly one map. The map is always written, never opt-in, so the JSON is the full record; a merge-heavy range makes it larger. Rejected: a `skipped` flag inside `commits` (breaks user templates), giving skipped commits tickets. |
-| **Shipped evidence lives on the domain commit** | `commit.Commit.ShippedEvidence` replaces the `IsAlreadyShipped` bool, and `IsAlreadyShipped()` is derived from it, so the flag and its reasons cannot drift; `routing.Commit.AlreadyShipped` stays a bool, so the `already_shipped` condition is unchanged. The git adapter records direction exactly: a shipped-ref trailer names the copy on the shipped ref (`releasedSources` reads each copy's hash with its message), an `x_trailer` pair gives both sides an entry, and a patch-id group gives each member one entry per other member, in range order; a revert-suppressed group gives none. The builder adds each entry's `url` and `location` (`commits`, `skipped_commits` or `shipped_ref`), looking in the kept commits first. A shipped-ref trailer with a short hash still never matches; the evidence makes that visible, and fixing it is out of scope. Rejected: a side table in the adapter, a bare hash per entry. |
-| **The run record is resolved in the cli resolver and travels in `notes.Settings`** | The resolver already decides the range start and shipped ref, so it also records their sources and resolves the commit hashes through a new git helper, `git.ResolveCommit`; a newest-tag start peels the tag object hash `NewestReachableTag` returned, since the tag may not exist locally under its name. `notes.Run` reaches the builder in `notes.Settings`, like `Coordinates`, and `run.remote` is written only when it is a valid remote name. Rejected: a `ResolveRef` method on the `commit.Repository` port, which would widen a port for data the resolver already owns. |
-| **Revert pairing (`netted_with`) is deferred** | `markDuplicates` collects reverted hashes only to suppress patch-id pairing and never builds revert-to-reverted pairs, and revert lines carry 7–40 character hashes that need prefix matching, so it is not a decision shipnotes makes today. It gets its own ticket. Rejected: adding it with the rest of the decision record. |
-| **Configured Jira fields reach the JSON as one readable string each; problems only warn (#43)** | Teams want Jira data the notes do not model, such as the "Flagged" flag, which means different things to different teams, so shipnotes exposes chosen fields and gives them no meaning. `jira.fields` is an ordered list of one-entry `alias: field` maps (the `jira.projects` shape), the field a Jira field ID or exact name; the list order is `ticket_fields_order`. All Jira knowledge stays in `infrastructure/jira`: one `GET /rest/api/3/field` per run, only when fields are configured and before the first search, resolves each entry by exact ID, then exact name (names repeat, so an ambiguous name is a problem), and the resolved IDs join the existing searches' `fields` parameter, so no request is added per batch. The value mapper turns every shape into one string with no IDs or URLs: null and empty are `""`, an object shows its first of `displayName`, `name`, `value`, `key`, a list joins its items with `", "`, numbers lose any exponent or trailing `.0`, and a bool is `"true"`/`"false"`; rich text (ADF) and objects with none of those keys are `""` with a warning. `issue.Issue.Fields` carries the values (alias to string) and the builder copies them onto `notes.Ticket.Fields`, giving every kept alias to every ticket, `""` when Jira did not return it; the port signatures are unchanged. Nothing in `jira.fields` is fatal: an alias that is not a template identifier (`^[a-z][a-z0-9_]*$`) or repeats an earlier one is skipped, every other problem blanks the field, and all of them print under one warning, one line per field with its config source (which the config checker records on each entry). The alias checks live in the Jira client too, so that one warning lists every problem. Rejected: `[]string` values (every template would loop over every field; the join happens in the mapper, so renderers still compute nothing), a plain map (YAML loses the order), a hard-coded flag field, a separate port for field metadata, and a table of Jira schema types. Deferred: ADF to plain text, datetimes reformatted to RFC 3339, and routing conditions on these fields. |
-| **Status-specific Jira API error messages with Jira's own detail** | `infrastructure/jira` parses the error body (`errorMessages`) and tailors the "Possible causes / Troubleshooting" guidance per HTTP status (400 → JQL, 401 → credentials, 403 → permissions, 404 → endpoint, 429 → rate limit), so a malformed JQL points at the query instead of generic credential advice. |
-| **`/afg` opens its PRs ready for review and merges them after review and green CI (#50)** | Every afg PR parked for the owner as a draft that touched a judged file, so nothing shipped hands-off. An afg run now opens its PR ready for review only after a `ce-code-review` receipt with no unresolved P0/P1 findings, waits in the same run for `ci.yml` to pass (`autonomous_ci: required`) and merges with a merge commit; red or unfinished CI parks it, with no fix loop. A conflict with `master` is resolved by merging `master` into the branch. Golden files and sync tests are no longer judged, since their diff is the intended change; `.github/**`, `.golangci.yml` and `.markdownlint-cli2.yaml` stay judged, so afg cannot weaken its own gates. A merge still publishes nothing. Rejected: keeping drafts parked for the owner (the old behaviour, which shipped nothing unattended); rebasing to resolve conflicts (needs a force-push, which `CLAUDE.md` bans); auto-merging human PRs, or PRs from `lfg` or `ce-work` outside afg (those stay with the owner). |
-| **Release via GoReleaser + GitHub Actions, driven by a hand-pushed `v*` tag** | Reproducible cross-platform binaries with checksums, with no hand-built release steps; the tooling is CI-only and adds no runtime dependency. The author decides when to release by pushing a tag, and the version is read back from the build info Go embeds for that tag. Rejected: a `const version` in `main.go` that the workflow tagged when it changed (it was the first design), because every merge that bumped it published a release, so no merge could be left to an agent; and GoReleaser `-X main.version` ldflags, because a plain `go install …@vX.Y.Z` build would then report nothing useful, while the embedded module version covers both. |
-| **The project's release notes are generated by shipnotes itself** | GoReleaser's regex changelog wrote the release page of a release-notes tool, and shipnotes never ran end to end in headless CI before users did. `release.yml` now runs `go run .` at the released commit, so what ships is what writes the notes. The range start is computed explicitly (`git describe --tags --abbrev=0 --match 'v*' HEAD`) before the tag step: inference would pick the just-pushed tag and call `git ls-remote`. The step runs before tagging and fails closed, so a shipnotes bug leaves no orphan tag and is not hidden. `.shipnotes.yml` has one group per Conventional Commit type the history uses, and every one is shown. Rejected: a pinned released binary (v0.5.1 cannot read the 1.0.0 config, and a pin always lags a release), relying on range-start inference or `git.last_ref`, running after tagging, `continue-on-error` with the regex changelog as a fallback, `--release-notes-tmpl` (a subject containing `{{` would be evaluated), and skipping docs/test/chore/ci commits (that hides most of this repository's history). |
-| **Tickets outside `jira.filter.jql` stay in the notes; a routing condition routes them (no `jira.filter.group`)** | A template showing "ticket, then its commits" needs every ticket, so dropping outside tickets forced template hacks, and a group forced in before routing was a second, hard-coded routing path. Each ticket now carries `match_filter`, and `ticket_filter_match: false` (any ticket on the commit outside the result) routes the commit through the ordinary routing rules, so one mechanism does all routing. With no JQL set every ticket counts as returned, so that rule matches nothing and the Jira templates stay valid. The old key fails validation with a pointer to the condition. |
-| **No title or metadata; `## Changelog` with `###` groups** | The built-in template (and every template `init` writes) opens with `## Changelog`; each group and "Ungrouped" render as `###` under it, and "Missing tickets" is a sibling `##`, since it reports Jira tickets no commit carries rather than changes. There is no h1, generated date or repository line: the notes are usually pasted into a GitHub Release or a larger changelog that has its own title and context, where an h1 and metadata are noise. `generated_at` and `repository_url` stay in the model and the JSON, so a user template can still print them. Rejected: the earlier `# Release notes` h1 with Generated/Repository lines and `##` groups (a standalone-document layout that duplicated the host page's title). No `---` rules: a heading already reads as a section break. |
-| **`shipnotes render` renders a saved `--format=json` document to Markdown, with no git or Jira** | Every template edit used to cost a full git and Jira run, and nothing could change the facts between gathering and rendering. The code was already split that way (the Markdown renderer runs the template over the JSON), so the cli now exposes the second half, and the JSON becomes an interchange format that `jq`, a person or an LLM can edit before rendering. `render` is a first-argument subcommand, parsed like `init`, because it takes another argument set (one input, no `<ref>`, no `--format`); a branch named `render` stays reachable as `shipnotes -- render`. Rejected: a `--from notes.json` flag on the main command, which mixes two argument sets. It writes Markdown only (`render --format=json` would only normalize). It is a second application use case, `RenderService`, behind a new `NotesReader` port that `jsonoutput.Reader` implements, so the cli still calls no adapter directly and reading and writing the JSON live in one package; a separate `jsoninput` package was rejected. `render` computes nothing: every value, `generated_at` included, stays as gathered, and it exits 0 or 1 (release-gate exit codes do not apply). An `outputs:` config list for several audiences is deferred: `render --template` in a shell loop already gives several audiences from one gather. |
-| **`render` reads its input strictly; `$schema` pins the accepted major version** | The input is decoded into `notes.ReleaseNotes` with `DisallowUnknownFields`, so a template sees exactly the contract and a key added by `jq` or an LLM is an error rather than silently dropped; trailing data after the document is an error too. Rejected: passing a `map[string]any` straight to the template (no contract), and full JSON Schema validation (needs a dependency). `$schema` is optional; when present and pinned to a release tag, its `v<major>.` must match the binary's major version, since a major bump may rename or remove keys; a dev build, or a `$schema` pinned to `master`, accepts any. Rejected: a new `schema_version` field, and an exact version match (minor releases only add fields). Cross-references are not checked: a missing lookup fails when the template runs (`missingkey=error`) and the error names the input; a referential-integrity pass would duplicate the builder's rules. |
-| **`render` picks `--template`, then `markdown.template`, and loads the config with all three gates** | Several audiences need several templates, and the edit-the-config loop should still work, so a `--template FILE` flag (accepted only with `render`) wins over the config's `markdown.template`. Rejected: only `--markdown.template="$(cat qa.tmpl)"`, and only `--template`. `render` reuses `loadConfig` unchanged, so the embedded default layer, env files, overrides and `$NAME` references behave as in a run; with no config file it prints the run's notice and the default layer's `markdown.template`, the built-in template, applies (#45), so no render-only fallback exists and overrides still apply. Rejected: a lighter render-only config loader. A consequence, accepted on purpose: with `jira.enabled: true`, gate 3 still requires the Jira credentials although `render` never calls Jira. Skipping that check for `render` was rejected as a second validation mode in `config.Finalize`; keep the credentials in an env file, as a run needs them anyway. |
-| **The cli resolves relative input and output paths against the repository root; the application reads and writes where it is told** | `render` and the generate run need the same rule (a relative `-o` lands in the repository directory, an absolute path or `-` stays as is), so it moved from `application.Service.resolveOutputPath` to the controller's `resolveRepoPath`, and `application.New` no longer takes `repoDir`. `render`'s relative input and `--template` paths resolve the same way (`-` stays stdin for the input), so every relative path a command takes means one thing, so the documented loop `shipnotes --format=json`, then `shipnotes render SHIPNOTES.json -o -`, finds the same file from a subfolder or with `--repo-dir`; resolving the input against the current directory was rejected because that loop would then break outside the repository root. Rejected: copying the rule into `RenderService`, and teaching the application what `-` means. The issue proposed that `fileoutput` treat `-` as stdout; the `stdoutput` adapter chosen in `app.module.go` (row below) had already landed, and `render` reuses it through `provideWriter`. |
-| **A `tag` routing action labels commits; the notes show tags as `<kbd>` chips (#44)** | Groups put a commit in a section; tags mark properties that cut across groups (breaking, security, needs migration) and stay visible inline. `tag: <name>` is a fourth action beside `add_group`, `skip` and `break`, run by the same `Classify` loop. The output holds two sets, each deduplicated in first-seen order: `tags` on each commit (in rule order) and `tags` on each ticket (the union over its commits, oldest first), so a template never deduplicates; `routed_by[].added_tags` and `rules[].actions[].tag` keep the provenance in step with groups. A tag must match `^[a-z0-9][a-z0-9_-]*$` (the rule-name shape), because the templates write it inside raw HTML, `<kbd>{{ $tag }}</kbd>`, and `text/template` does not escape. The built-in template and every config template show the chips after the commit line; a config without tag rules renders exactly as before. GitHub renders `<kbd>` as a grey chip; other Markdown viewers may show the bare text or the tags. Rejected: a top-level `tags` index with `tags_order` (no template needs to range over tags yet; groups already give a section per property, and it can be added when one does), free-text tag names (would need HTML escaping in every template), tags on skipped commits (they are in no notes), showing ticket tags in the Jira templates (they would repeat the commit chips right below). |
-| **A release gate: a `fail` routing action plus a top-level `fail_on` list (#35)** | shipnotes already computes what a release check needs (missing tickets, tickets outside the filter, Ungrouped and already-shipped commits), so CI can block a merge on it. A routing rule sees one commit at a time, so `fail: "<reason>"` covers commit-level checks with the existing condition tree (`ticket_filter_match: false`, `already_shipped`, a subject), and `fail_on: [missing_tickets, ungrouped]` covers what no single commit carries. Rejected: `fail` alone (cannot express missing tickets), `fail_on` alone (a second config language beside the condition tree), a `filter_mismatch` check (already a one-line rule), a nested `gate.fail_on` or a dedicated `--fail-on` flag (the top-level key gets `SHIPNOTES_FAIL_ON`, `--fail_on=`, `+=` and `^=` for free), reason placeholders, and a warn-only switch (`--fail_on=[]` turns the run-wide checks off). |
-| **`fail` is a side effect, and a failed commit is never dropped by `skip`** | Like `add_group`, `fail` neither stops the rule nor later rules, and actions run in order, so `[skip, fail: x]` never fails while failures recorded before a `skip` are kept; `Classify` has no special case. A commit with a gate failure stays in `commits` and `commits_order` even when skipped (it then lists no group, so it shows under Ungrouped), so every `gate_failures[].commit` resolves and the commit that blocks the release is never hidden. The same reason on one commit is recorded once. `routed_by[].added_failures` and `rules[].actions[].reason` keep the provenance in step with groups and tags. Rejected: `fail` stopping like `skip` (a failure could hide groups), a dangling hash into `skipped_commits`, inline commit copies in each failure. |
-| **Exit code `2` means "gate failed, notes written"; the notes are always written first** | `0` success, `1` every error (unchanged), `2` the gate failed. Like `diff`, a distinct code lets CI tell a blocked release from a broken tool, and `2` was free. Writing before checking means exit `2` always leaves a complete notes file. `gate_failures` is always in the JSON (`[]` when the gate passes), ordered rule failures, then Ungrouped commits, then missing tickets, each `{check, reason, commit, ticket}` with `""` when not applicable, so `jq` or a template can read it. `fail_on: [missing_tickets]` that cannot fire (Jira off, or no `jira.filter.jql`) is a gate-3 config error. The gate is computed in the domain (`routing.Result.Failures`, `notes.Builder` reading `notes.Settings.FailOn`), and the cli only prints it and picks the exit code. Rejected: exit `1` for gate failures, moving errors to a new code, console-only failures, computing the gate in the cli. The built-in Markdown template does not show the failures. |
-| **`-o -` writes the notes to stdout through a `stdoutput` Writer adapter; every message goes to stderr** | Piping the notes (`shipnotes -o - \| pbcopy`, `shipnotes --format=json -o - \| jq`) needs stdout to carry nothing else. `-o -` follows the Unix convention (`curl`, `tar`, `sort`); a separate `--stdout` flag was rejected as a second flag for what `-o` already names, and detecting a pipe was rejected as too clever, breaking scripts that expect a file. The banner, progress, warnings, errors and the final status line always go to stderr, so there is one code path; sending them to stderr only with `-o -` (two paths for the same text) or silencing them with `-o -` (warnings lost) were rejected. `--help` and `--version` stay on stdout, as the output asked for. The notes go through the application `Writer` port: `stdoutput` copies them byte for byte to the `io.Writer` `cli.Run` receives and reports `stdout` as the location, and `app.module.go` picks it for `-o -`. Having `fileoutput` treat `-` specially was rejected because its name would lie, and printing the notes in the controller because it bypasses the port. The default stays a file; `-o` is a flag, not a config key, so the config schema is unchanged. |
-| **v2: rewrite in Rust, on one long-lived `v2-rust` branch (#59)** | Claude Code owns the code, so strict automatic checks must catch what the compiler cannot. It is an experiment with an exit: Go stays the released version until Rust passes every parity check, and a failed experiment is one deleted branch. Work is committed directly to `v2-rust` and reaches `master` through one final PR. Rejected: one PR per ticket into `master`, which would mix two unfinished versions there. |
-| **v2: the contract stays, except four parts (#59)** | Config key names and nesting, CLI flags, `SHIPNOTES_*` variables, the JSON output and the exit codes do not change. The config file format, the template language, the regex engine and the wording of console messages do. |
-| **v2: the config is TOML only (#59)** | `.shipnotes.toml` and `.shipnotes.local.toml`. Rejected: YAML (`serde_yaml` is deprecated), JSON and JSONC (no multi-line strings for templates). |
-| **v2: an old config or template stops with an error (#59)** | A repository with only `.shipnotes.yml`, or with a Go template, gets an error and never wrong notes. Rejected: a converter and a migration guide. |
-| **v2: templates use `minijinja` (#59)** | It replaces Go's `text/template`. An undefined key is an error, so a typo in a template cannot give silent gaps in the notes. |
-| **v2: one crate with modules by feature (#59)** | A thin `main.rs`, a `lib.rs` and feature modules, with traits only at the real I/O boundaries (git, Jira). A test checks the layering. Rejected: a Cargo workspace, which adds manifests and version handling to enforce what one test can. |
-| **v2: no role suffixes, no one-type-per-file rule, no README per folder (#59)** | `//!` docs on every module and `///` docs on every item, private ones included, carry that information, and lints check that they exist. |
-| **v2: the Rust regex defaults (#59)** | `\w`, `\d`, `\s` and `\b` know Unicode. In Go they match ASCII only, so a pattern can match more text than in v1. Some patterns change their meaning without an error: in a class, `&&`, `--` and `~~` are set operators and a plain `[` starts a nested class (write `\[` for the character); `\<`, `\>`, `\b{start}`, `\b{end}`, `\b{start-half}` and `\b{end-half}` are word boundaries. Syntax that only Go has, such as `\Q...\E`, is an error. The tests of `routing/regex_literal.rs` list the differences. |
-| **v2: one table defines every routing condition (#69)** | An entry of `DEFINITIONS` in `routing/condition.rs` holds the key, the description, the need for Jira, and the value type together with the test function for that type. The config validation, the schema and the evaluation read the same entry, so a new condition is one entry, and the compiler rejects an incomplete one. Rejected: a trait object per condition, as in Go (a file for one line of logic), and an enum variant per condition (a separate list of keys, where a missing one is no compile error). |
-| **v2: the config is one tree in which each value keeps its source, read by one hand-written decoder (#70)** | Every layer (default, files, variables, flags) merges into the same tree, so a problem in a merged value still names its line, variable or flag. The decoder goes on after a problem, so one run shows all of them, and it builds the `routing::Rule`s and the regexes directly. Problems are sorted by layer and line, because TOML gives the order of keys no meaning. Lists keep their order. Rejected: `serde` on the merged TOML (it stops at the first error and loses the source), the `preserve_order` feature of `toml` (nothing depends on it), and the separate check of each file in v1 (the merged tree gives the same problems). |
-| **v2: a config problem never shows the value (#70)** | A token in the wrong key, or in a variable that a reference names, must not reach a CI log. The problem names the key and the line, so the user finds the value. For the same reason a TOML syntax error shows only its message and line, not the snippet of the `toml` crate. Rejected: hiding only override values, as v1 did, because a `${NAME}` reference brings a variable into a file value. |
-| **v2: the keys that an override can set come from the config schema (#70)** | The `schemars` schema of the `Config` type gives each dotted key and its type, so a new key gets its variable and its flag with no list to edit. A test feeds every key of the schema to the decoder. The schema of a routing rule is written by hand, because `Rule` holds built conditions, so tests also feed each of its keys and actions to the decoder. The defaults in the committed schema come from `templates/default.toml`. Rejected: a hand-kept list of keys, and defaults repeated in attributes. |
-| **v2: `""` and `[]` clear a value of a lower layer (#70)** | TOML has no `null`, which cleared a value in v1. An empty string counts as "not set" for every optional key, and an empty table changes nothing, like a section with only comments in v1. A Bool override takes `true` or `false` in any case, but no longer YAML's `yes` and `on`. An empty one means false, as in v1, because CI systems pass a setting that is not set as an empty variable. |
-| **v2: env files are read into a map, not into the process environment (#70)** | `std::env::set_var` is unsafe in Rust 2024, and the crate forbids unsafe code. The environment is an argument of the config loader, so its tests are pure. One difference from v1: the `git` command and the HTTP client do not see the variables of an env file, such as `GIT_SSH_COMMAND` or `HTTPS_PROXY`. A `${NAME}` reference in `env_files` is an error, because these files are read before references expand. v1 looked for a file with that literal name and skipped it in silence. |
-| **v2: a YAML file without its TOML file is an error, also for the local config (#70)** | A lone `.shipnotes.local.yml` can hold the Jira token, and ignoring it in silence would give a confusing error later. A YAML file beside its TOML file is ignored, so that both versions can run in one repository. |
-| **v2: call the `git` command (#59)** | It respects the user's SSH and credential setup. Rejected: `git2` and `gix`. |
-| **v2: JSON Schemas are generated from the Rust types with `schemars` (#59)** | A test fails when a committed schema is out of date, so the two cannot drift. Rejected: hand-written schemas, as v1 has. |
-| **v2: a fixed list of dependencies (#59)** | Runtime: `tokio`, `reqwest` (rustls), `clap`, `serde`, `serde_json`, `toml`, `minijinja`, `regex`, `indexmap`, `url`, `schemars`, `thiserror`, and `anyhow` only in `main`. Tests: `insta`, `wiremock`, `assert_cmd`, `tempfile`, `proptest`. Any other one needs a row here. Rejected: `dotenvy` (no release since 2023), so the small `.env` parser is ported. |
-| **v2: a line coverage floor of 92% that can only go up (#59)** | 92% is the total of the Go code. The number is in one place, `coverage_floor` in the `justfile`. |
-| **v2: edition 2024, pinned to one stable compiler (#59)** | `rust-toolchain.toml` gives people, Claude Code and CI the same compiler and lints, so an update is a deliberate commit. There is no promise for older compilers. |
-| **v2: the version comes from `Cargo.toml` (#59)** | The release fails if the `v*` tag is different. Rejected: the tag as the one source, as in v1, because Cargo needs a version in the manifest. |
-| **v2: `just check` is the one check command (#64)** | People, Claude Code and CI run the same recipes, so a green local run means a green CI run. Each recipe stands alone, so CI can run them as parallel jobs. The coverage run is the test run, so the tests do not run twice. Rejected: commands written out in the CI workflow, which drift from the local ones. |
-| **v2: CI reads its list of checks from the `justfile`, and never cancels the run of a branch push (#65)** | A recipe added to `just check` gets its own CI job with no second list to edit. `just mutants` tests only the lines of its own push, so no later run would do the work of a cancelled one. Tool versions are pinned in the workflow and third-party actions by commit hash, so a new release cannot break CI. Rejected: a job written out for each recipe (a new recipe is easy to forget), and mutants on the whole crate for each push (too slow). |
-| **v2: lints are picked by group, plus named `restriction` and `nursery` lints (#64)** | `Cargo.toml` turns on Clippy's `pedantic` and `cargo` groups, and names each lint against panics, direct printing, errors dropped with `let _ =` or `.ok();`, missing docs and silenced lints without a reason. Rejected: all of `restriction` (its lints contradict each other) and all of `nursery` (too many false positives). |
-| **v2: the layering test reads path tokens, and treats an unlisted module as domain (#64)** | `tests/layering.rs` expands `use` groups and `super` without a parser. It names the modules that may do I/O, so a new or renamed module is checked by default. Rejected: `syn`, a new dependency for one test, and a list of domain modules, which a rename would empty in silence. |
-| **v2: the owner approves an edit that can weaken a check (#66)** | Claude Code owns the code and the checks, so a hook stops it from loosening a check in silence. For `Cargo.toml` and the `justfile`, the hook compares the lints and the checks before and after the edit, so a new dependency or recipe stays free. A new `justfile` variable is not free, because an exported `RUSTFLAGS` can turn off every lint. In a permission mode without prompts it denies the edit, because nobody can approve it. Rejected: guarding the whole of both files (false alarms), and matching shell commands that write to these files (no simple pattern is reliable), so review the diff for those. |
-| **v2: the JSON output keeps the bytes of the Go version (#68)** | A diff of two saved documents then shows only real changes. `serde_json` already gives the same indent, key order and escapes, except that Go also escapes U+2028 and U+2029, so the renderer does that too. `testdata/cases/escaping.json` fixes the rules for both versions. One difference stays: for a byte that is not valid UTF-8, Go writes the escape `\ufffd`, and v2 writes the character U+FFFD itself, because a Rust string cannot hold the byte. The number of these characters can also differ: Go writes one for each invalid byte, and `String::from_utf8_lossy` writes one for a whole truncated sequence. Rejected: a custom `serde_json` formatter (more code for the same bytes). |
-| **v2: the reader of a saved document takes a missing key and `null` as the empty value (#68, changed in #80)** | v1 does this, users edit documents with `jq`, and a document of an older version has fewer keys. An unknown key and a wrong value are errors, and they name the keys that lead to the problem. The structs have a `serde` default, and each enum has the value `Unknown`, which a template sees as `""`. The output stays strict: the schema requires every key and does not list `Unknown`. Three things are stricter than in v1, and no document that shipnotes wrote has them: an enum value that does not exist, a key in another letter case, and text that is not valid UTF-8 are errors. `src/render/json/reader.rs` handles `null` in one `serde` deserializer. Rejected: every key required, as #68 first decided (a breaking change that #59 does not list), and an attribute for `null` on each of about 80 fields, which would also miss a `null` inside a list or a map. |
-| **v2: a small validator in the tests checks the golden files against the schema (#68)** | It knows only the keywords that `schemars` generates here, and fails on any other one, so no rule is skipped in silence. Rejected: the `jsonschema` crate as a dev-dependency, which adds about 40 crates to every test build for one test. It is the next step if the schemas need many more keywords. |
-| **v2: GoReleaser with `cargo-zigbuild` builds the release (#67)** | It builds all six targets on one machine, with the archive names, contents and `checksums.txt` of v1, and it keeps the `--release-notes` flow. A build with `tokio`, `reqwest`, `serde_json`, `minijinja` and `regex`, C and assembly code included, proved it before any feature used them. The release job must run on macOS: the root certificates need Apple's Security framework, and a Linux machine without Apple's SDK fails to link it (tested). Rejected: `cargo-dist` (only the fallback if GoReleaser failed), and an unofficial copy of Apple's SDK on Linux. |
-| **v2: musl for Linux, `gnu` and `gnullvm` for Windows, macOS 13 or later (#67)** | The musl binaries are static, so they run on any distribution; `just snapshot` fails if one is not. Windows uses `x86_64-pc-windows-gnu` and `aarch64-pc-windows-gnullvm` (Rust has no `gnu` target for arm64). Both import only DLLs that are part of Windows 10 and later, and no MinGW or LLVM runtime. Without `MACOSX_DEPLOYMENT_TARGET`, the build machine picks the oldest supported macOS (it picked 15), so the config sets 13.0, as Go 1.27 does for v1. GoReleaser installs the targets, so CI jobs that do not release do not download them. The build removes the home path of the build machine from the binaries, as `-trimpath` does for v1, and `just snapshot` fails if one is left. Rejected: glibc (not static), `msvc` (needs the Windows SDK), and the targets in `rust-toolchain.toml`. |
-| **v2: `reqwest` uses `rustls` with `aws-lc-rs` and the certificates of the system (#67)** | The features are `rustls`, `http2`, `gzip` and `socks`. `json` and `query` are off, because the client uses `serde_json` and `url` itself and can then explain an answer that is not JSON. `rustls` brings the `aws-lc-rs` crypto provider and `rustls-platform-verifier`, so a company's own CA works when the system trusts it, as in v1. On Linux, `SSL_CERT_FILE` also works. A Linux system with no CA certificates cannot build the client at all, so build it only when Jira is on, and explain that error. `HTTPS_PROXY` with an HTTP proxy works without a feature. A SOCKS proxy, which v1 also supports, needs `socks` (it adds no dependency). With `socks5://`, Go sends the host name to the proxy, but `reqwest` resolves it locally, and sends it only with `socks5h://`. Also, `reqwest` reads `ALL_PROXY`, which v1 ignores, and it sends requests for `localhost` and loopback addresses to the proxy, which v1 never does. So `src/jira.rs` reads `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` itself and gives `reqwest` the result, with the behaviour of v1. Two forms of `NO_PROXY` still differ: `reqwest` ignores an entry with a port, and `*` does not cover a site that is an IP address. `system-proxy` is left out because v1 reads only the environment. `http2` and `gzip` keep what Go's client does by default. `deny.toml` then needs `ISC`, `BSD-3-Clause`, `Unicode-3.0` and `CDLA-Permissive-2.0`. Rejected: `ring` through `rustls-no-provider` (one more direct dependency and setup code, with no target that needs it), bundled `webpki` roots (they ignore a company's CA), and `native-tls` (OpenSSL on Linux). |
-| **v2: the release profile makes small binaries and keeps `panic = "unwind"` (#67)** | Full LTO, one codegen unit and `strip` give 6.3 MB instead of 10.6 MB on macOS arm64 with the dependencies above (v1: 9.0 MB). Rejected: `panic = "abort"` (5.5 MB), because a panic in a `tokio` task must reach the caller as an error, and an abort skips cleanup; `opt-level = "s"` (4.5 MB), which trades speed for a size nobody asked for. |
-| **v2: git runs with fixed options, and does not ask for a password in the terminal (#71)** | Every process starts in `src/git/command.rs`. The options undo user settings that would make patch comparisons wrong in silence: `color.diff`, `diff.context`, `diff.interHunkContext`, `diff.submodule` and `diff.ignoreSubmodules` hide copies, and `diff.suppressBlankEmpty` can give different changes the same patch id. `GIT_DIFF_OPTS` is removed for the same reason. v1 undoes only the colour. `GIT_TERMINAL_PROMPT=0` makes git fail with its reason instead of waiting, also for the lookup of the newest tag, where v1 could ask. Credential helpers, askpass programs and SSH still work, and the last two can still ask. Other environment variables such as `GIT_DIR` pass through, as in v1. A process ends when its caller stops waiting. Rejected: a trait for the process runner, because the tests use real repositories. |
-| **v2: `git log` separates commits with NUL bytes (#71)** | A commit message cannot have a NUL byte, so no message can look like the start of another commit. v1 splits at lines that start with `commit <hash>`, which a message can have. Rejected: the text format of v1. |
-| **v2: the notes builder is a pure function, and the caller loads the tickets (#72)** | `TicketPatterns::keys_of_all` gives the ticket keys of the range. The caller loads the tickets, and `notes::build` then gets commits, settings and tickets as plain values. The domain needs no trait and no async, the tests need no fake client, and the caller can load tickets and run the filter query at the same time. The price is that the ticket patterns run twice over each commit. Rejected: ports for Jira and GitHub inside the builder, as in v1. |
-| **v2: the link preprocessors change the finished notes (#72)** | They rewrite `topic` and `body` of the kept commits after `notes::build` and before the renderer. The rules have then seen the raw text, a skipped commit causes no lookup on GitHub, and each ticket already has its URL. Rejected: a second builder step or a callback between the routing and the model. |
-| **v2: a small parser reads the creation time of a ticket (#72)** | The notes order tickets by a time that has its own UTC offset, and the standard library cannot read one. `issue::Timestamp` reads the two forms that exist here, RFC 3339 and the one of Jira. Rejected: `chrono`, `time` or `jiff`, a new dependency for one comparison. |
-| **v2: `minijinja` runs with few features and the whitespace rules of its docs (#73)** | The features are `builtins`, `debug` (an error then names the undefined key), `macros` and `serde`. A template is one text: without a loader and without `multi_template`, it cannot include another one or read a file. No filter or function is added. `trim_blocks` and `lstrip_blocks` stay off, so the `minijinja` docs are true for our templates, and `{%-` in the text shows where a blank line goes away. `keep_trailing_newline` is on, because the notes are a text file, as in v1. A template cannot read the `$schema` key, which v1 allowed, because `$` is not valid in a `minijinja` name. Rejected: a second name for `$schema` (the template would then read a key that the JSON does not have, and the notes have no use for the URL), and `trim_blocks` with `lstrip_blocks` (shorter templates, but a rule that the text does not show). |
-| **v2: every gate checks the syntax of the template, and the render checks the rest (#73)** | A wrong template then stops the run before git and Jira. The problem names the source of the value and the line inside the template. v1 gave the line in the file, but a TOML string with escapes or joined lines has no fixed relation between the two. The message can quote a name from the template, because it must be useful there. `minijinja` looks up filters and keys only when it reaches them, so an unknown filter, which v1 found in the check, now fails the render. Rejected: the unstable syntax tree of `minijinja`, and a trial render of invented notes (it misses the branches it does not enter, and it can refuse a valid template). |
-| **v2: a Go template is found by what fails, not by a pattern alone (#73)** | `{{ run .range_end }}` is valid `minijinja` and looks like Go, so a pattern never refuses a template. The pattern skips `{# #}`, `{% %}` and `{% raw %}`, where a user can keep the old template. It only adds the explanation when `minijinja` fails, or when the template reads a variable `end`: `{{ if .ungrouped }}x{{ end }}` is valid `minijinja`, and its `{{ end }}` is what a block in Go cannot do without. |
-| **v2: the Jira client follows redirects itself, and only on the same site (#75)** | The API token goes only to the site in `jira.base_url`, or to its `https` version when the config says `http`. A redirect to any other site stops with an error that names it, so a move or a login page is clear at once. v1 follows such a redirect. It keeps the token for a subdomain and for another port of the same host, so a config that depends on this works in v1 and stops here on purpose: the user must set `jira.base_url` to the final address. To any other host v1 sends no token, and then fails on the login page. `reqwest` also follows without the token, and it drops the token from `http` to `https` on one host, where v1 keeps it. Rejected: the redirects of `reqwest`, and following none, which breaks a config that works in v1. |
-| **v2: the Jira client prints nothing (#75)** | `jira::Client` returns tickets, keys or an error, as `git::Repository` does. The caller shows the progress, and warns when no ticket loads or the filter query matches nothing. So requests can run at the same time later (#58) without mixed messages. Rejected: a reporter inside the client, as in v1. |
-| **v2: `clap` reads the arguments, and the config overrides come out first (#74)** | `cli::args::parse` takes each `--<dotted.key>=` out with `config::Override::from_flag`, as v1 does, because `clap` cannot know the keys. A config flag without `=` gets its own error. `clap` exits with 2 for wrong arguments, but 2 means a failed gate here, so its error becomes our exit code 1. `init` and `render` are `clap` commands and win over a ref with the same name; `shipnotes -- render` reads the branch. Differences from v1: a long option needs two dashes (Go also took `-format`), and an empty `--format` is an error. Rejected: an option for each config key (a second list of keys), and the `color` feature of `clap` (the console already has colours). |
-| **v2: the current folder decides which repository is read, not `PWD` (#74)** | v1 looked at the variable `PWD` first. A program that starts another one in a folder, such as `make -C`, does not always update it, so v1 could read the wrong repository in silence. `--repo-dir` and `SHIPNOTES_REPO_DIR` still come first. |
-| **v2: `generated_at` is in UTC (#74)** | v1 wrote local time with its offset. The standard library does not know the offset, and UTC is the same moment in the same RFC 3339 form. `src/cli/clock.rs` computes it from `SystemTime`. Rejected: `chrono` or `time`, a new dependency for one line. |
-| **v2: a signal drops the run, and that kills its git processes (#74)** | `cli::run` waits for the command and for Ctrl-C or `SIGTERM` at the same time (on Windows only Ctrl-C). The exit code is 1, as in v1. The template and the writes run on their own thread, so a run that loops in a template or waits for a reader such as `less` stops too, which v1 did not do. The signal goes first when both are ready: Ctrl-C in a terminal also ends git, and a killed `git patch-id` looks like missing evidence, so v1 wrote notes without it. Rejected: a handler that calls `exit`, which leaves the git processes alone. |
-| **v2: the operating system reads the output path as written (#74)** | v1 removed each `..` and the folder before it as text. That names another file than the shell does when the folder is a link. So `-o new/../notes.md` creates `new` here. The message still shows the real path, without `..` and links in the folders, except on Windows, where Rust gives it a `\\?\` prefix that many programs cannot read. Rejected: a copy of Go's path cleaning. |
-| **v2: a reader that closes stdout early is no error (#74)** | `shipnotes -o - \| head` ends with the normal exit code, so a failed gate still gives 2. v1 died from `SIGPIPE`. Any other error on stdout is exit code 1. A message that cannot go to stderr is dropped, because the notes matter more. |
-| **v2: one call loads the tickets with their configured fields (#77)** | `Client::load` gets the ticket keys of the commits, `jira.fields` and the filter query (since #58), and returns the tickets, the keys that the query matched, the usable aliases and the field problems. So the caller cannot read the list of Jira fields twice, or read it when there is nothing to load, and each problem comes once. A failed request for that list is only a field problem. When the load itself fails, its error `Failed` has the problems found so far, so the user sees them, as in v1. Rejected: a separate step that finds the fields first, because the caller must then know when to call it and must join the problems of both steps. |
-| **v2: the values of ticket fields are read from their raw JSON (#77)** | The `raw_value` feature of `serde_json` keeps each value as Jira sent it. A long number keeps its digits as in v1, and a value that cannot be parsed makes one field blank, not the whole answer an error. A text with half of a surrogate pair is blank with a warning, where v1 showed U+FFFD. So is a value with more than 128 levels, because reading it could use up the stack. Rejected: `serde_json::Value` (it rounds a long number, and refuses `1e400` together with the whole answer), and the `arbitrary_precision` feature (it changes numbers in the whole crate). |
-| **v2: `init` writes a template that repeats no default (#81)** | A copied default stays in the repository when a new version changes it, so a test compares each template with `templates/default.toml`. The `conventional` template therefore sets no `markdown.template`: in v1 it had a copy of the built-in one. Only the Jira templates have their own Markdown, because they list the commits below their tickets. Rejected: a copy of the built-in template as a start for changes, because the default config is linked in each template and has it. |
-| **v2: `init` works beside a config of version 1 (#81)** | It writes `.shipnotes.toml`, leaves `.shipnotes.yml` as it is, and warns that this version does not read it. Both versions can then run in one repository, as this one does until #85. A local file of version 1 (`.shipnotes.local.yml`) is different: every run refuses it until `.shipnotes.local.toml` exists, so that its settings are not lost in silence, and `init` warns about that too. Only an existing `.shipnotes.toml` stops `init`, also when it is a link to nothing. Rejected: a refusal, as v1 did for its two spellings, because the user would have to remove the old rules before the new file exists. |
-| **v2: the link preprocessors keep the text rules of v1, with ASCII word boundaries (#78)** | The passes run in a fixed order (pull requests, hashes, ticket keys), and each one skips Markdown links and URLs, also those of the pass before. Only this rule for `\b` is not the Unicode default of #59: the patterns are ours and not from the config, and a key that the regex of the user found inside a text without spaces, such as Chinese, must get its link. Rejected: one regex for all three kinds, because a user can find keys such as `123` in `(#123)`, so the order must decide. |
-| **v2: `render` accepts the documents of 1.x and 2.x (#80)** | v2 writes `$schema` with its own tag, so major 2. Between 1.0 and 1.1 the document only got new keys, and 2.0 has the keys of 1.1 with the same meaning. Every golden file of the tags `v1.0.0` and `v1.1.0` renders to the Markdown that its own version wrote. A template that reads a newer key gets the empty value for a 1.0 document, as in v1.1. Any other major version is refused, also by a development build, which now knows its own version. A document without `$schema`, or with a branch in the URL, is accepted, as in v1. Look at `READABLE_MAJORS` in `src/render/json/reader.rs` before a new major version. Rejected: only major 2, as the rule of v1 says, which would refuse good documents for no reason, and any version, because another major version can give a key a new meaning. |
-| **v2: `render --template -` reads the template from stdin (#80)** | `-` means stdin for both inputs, and both at once is an error. v1 looked for a file with the name `-`. The two inputs are read on their own thread, so Ctrl-C also works while `render` waits for stdin. |
-| **v2: the filter query runs beside the tickets of the commits (#76)** | `Client::load` asks for both at the same time. As soon as the query is answered, it loads the tickets that the query returned and no commit carries. v1 ran the query first and then loaded all tickets together, so it waited longer. A run with missing tickets can send one request more. The console names each ticket that Jira did not return, where v1 was silent unless Jira returned none. Rejected: the order of v1, which needs one request less only in that case. |
-| **v2: one loop in the Jira client runs all requests, at most five for tickets at a time (#58)** | `Client::load` starts each request as soon as it has what the request needs: the filter query and the list of fields at once, a batch of 50 tickets when the fields are known. The filter query adds one request to the five. Jira Free allows 25 requests a second for one endpoint, so if an answer takes about 0.2 seconds (an assumption, to be measured in #83), five requests come close to that limit and a higher number would mostly wait. The search for keys asks for 5000 results a page, which the Jira API reference gives as the maximum for a search for only `id` or `key`; Jira can return fewer, and the client then reads the next page. Each batch has a number, so the result does not depend on which answer comes first. It uses a `JoinSet` of `tokio`, and dropping it stops its requests. Rejected: two calls of the caller, one for the commits and one for the missing tickets (it must then share the fields and their problems between them), a config key for the limit (no user needs it), and the `futures` crate. |
-| **v2: a rate limit pauses all requests of the run (#58)** | On status 429, and on 503 with `Retry-After`, no request starts until the pause is over. The pause is as long as `Retry-After` says, but at least 1 second, doubled for each retry of a request, so a missing or useless header also works. After 4 retries, the number that Atlassian recommends, or when Jira asks for more than 60 seconds, the run fails with an error that says which: the hourly quota can need most of an hour, and a CI job must not hang. The client still prints nothing. `Client::paused` ends at the first pause, and the caller runs it beside `load` and prints one message. Rejected: a pause for each request alone (the others go on and are refused too), an HTTP date in `Retry-After` (Atlassian documents only seconds), random extra time (one run has at most six requests), and a callback for messages. |
-
-## 10. Quality requirements
-
-- **Correctness gate:** `go build`, `go vet`, `go test ./...`, and `golangci-lint run ./...` must all pass with zero issues before any task is considered complete.
-- **Readability:** code understandable by people who have never written Go (§1).
-- **Exit codes:** `0` success, `1` any error, `2` the release gate failed after the notes were written (§1, goal 3). `cli.controller_test.go` checks `2` and `0`; changing a code breaks every CI that reads it.
-- **Output stability:** golden tests must pass; intentional changes regenerate goldens (`go test ./internal/infrastructure/markdown ./internal/infrastructure/jsonoutput ./internal/cli -update`) and review the diff. Each `testdata/cases/*.json` fixture (a model, links included, with its run record, rules, routing steps and shipped evidence; `routing_provenance` covers skips, named rules and every evidence method; `no_groups` the flat list with no group; `gate_failures` a fail action and a missing-ticket check) has a Markdown `*.golden` (built-in template) and a JSON `*.json.golden`; each config template's Markdown has a `template_<name>.golden` for the `tickets_across_groups` case.
-
-## 11. Risks and technical debt
-
-- **Dependence on the external `git` CLI** — behavior/format differences across git versions are a latent risk; mitigated by parsing a stable `git log` format.
-- **Jira REST API coupling** — API/auth changes can break issue loading; isolated to `infrastructure/jira`.
-- **Init templates that copy the built-in template drift from it** — `conventional` and the Jira templates carry their own `markdown.template`, which no test ties to the default config's any more, so a change to the built-in layout (such as the flat list without groups) does not reach repositories created from them.
-- **Golden tests are strict** — any unintended whitespace/template change fails the build (this is by design, but means template edits need care).
-- **The JSON Schema is kept in step by hand** — `schema_sync_test.go` checks only key sets. A change to a value rule (regex shape, action forms, required keys) needs a matching schema edit, or editors flag valid configs or miss invalid ones.
-- **A short-hash shipped-ref trailer never matches** — the release-branch scan compares full hashes, so a `cherry picked from commit <short hash>` trailer flags nothing. The commit then has no `shipped_ref_trailer` evidence in the JSON output, which at least makes the gap visible.
-- **No `GIT_TERMINAL_PROMPT=0` on `git ls-remote`** — finding the default range start against an authenticated network remote can prompt for credentials. Pass `<ref>` or set `git.last_ref` to avoid the lookup.
-
-## 12. Keeping this document in sync
-
-This file is **not** auto-generated; it is maintained by whoever (human or AI) changes the code. The contract: **when a change crosses one of the boundaries below, update the named section in the same commit/PR.**
-
-| If you change… | Update section(s) |
-|----------------|-------------------|
-| A package: add / remove / rename, or move responsibility between packages | §5 Building block view (and the `README.md` of the layer folder that holds the package) |
-| A file or sub-folder under `internal/`: add / remove / rename / change its role | That folder's `README.md` File map (`readme_sync_test.go` checks it) |
-| A **port** (a `*.port.go` interface in `domain/*` or `application/`) or its adapter | §5 (Level 2 port/adapter tables) |
-| The end-to-end flow / order of steps in `application/generate_notes.service.go`, `cli/cli.controller.go` or `cli/app.module.go`, or a component on the sequence diagram | §6 Runtime view, including its sequence diagram |
-| Runtime requirements, build command, or configuration (env vars, `.env`, inference) | §2 Constraints, §7 Deployment, §8 Crosscutting |
-| Add or remove a dependency (`go.mod`) | §1 (goal 2), §2 Constraints, §9 Decisions |
-| A significant design decision or trade-off (an ADR), wherever it was made | §9 Architecture decisions |
-| The output contract (template / golden files) | §1 (goal 3), §10, §11 |
-| The Rust version: a module, the layering rule, a check in the `justfile`, a dependency in `Cargo.toml` | §13, and §9 for a decision |
-
-If a change makes a statement here false, fix the statement — a drifted architecture doc is worse than none. Keep edits surgical: change the affected rows/sections, not the whole document.
-
-## 13. The Rust version (v2, in progress)
-
-This section describes the Rust rewrite on the `v2-rust` branch. Sections 1 to 8, 10 and 11 describe the released Go version, which is the reference for behavior until the Go code is deleted. The decisions are the "v2" rows in §9.
-
-### Structure
-
-One crate, `shipnotes`, beside the Go code: `src/main.rs` is a thin command, `src/lib.rs` lists the modules, and `tests/` holds the integration tests. The modules below arrive with their tickets.
-
-| Module | Holds | Layer |
-|--------|-------|-------|
-| `commit` | A commit, its shipped evidence and the trailer rules | domain |
-| `issue` | A loaded Jira ticket | domain |
-| `routing` | Regex literals, conditions, rules and the classification of a commit | domain |
-| `notes` | The release notes model, its builder, the links and the release gate | domain |
-| `config` | Config layers, overrides, `.env` files, validation and the typed config | outer |
-| `git` | The adapter for the `git` command | outer |
-| `jira` | The Jira REST client | outer |
-| `render` | JSON and Markdown output | outer |
-| `cli` | Arguments, wiring and the commands | outer |
-
-### Layering
 
 ```mermaid
 flowchart LR
@@ -430,72 +66,25 @@ flowchart LR
     Adapters --> Domain
 ```
 
-The outer modules are independent, except that `config` uses the template check of `render::markdown`.
+| Module | Holds | Layer |
+|--------|-------|-------|
+| `commit` | A commit, its shipped evidence and the trailer rules | domain |
+| `issue` | A loaded Jira ticket | domain |
+| `routing` | Regex literals, conditions, rules and the classification of a commit | domain |
+| `notes` | The model of the notes, its builder, the links and the release gate | domain |
+| `config` | The layers, overrides, env files, validation and the typed config | outer |
+| `git` | The adapter for the `git` command | outer |
+| `jira` | The Jira REST client | outer |
+| `render` | The JSON and Markdown output, and the reader of saved notes | outer |
+| `cli` | The arguments, the wiring and the commands | outer |
 
-A domain module uses no outer module, no `tokio` or `reqwest`, and no `std::env`, `std::fs`, `std::net` or `std::process`. `tests/layering.rs` checks this, also for the tests inside a domain module. A module is domain unless `OUTER_MODULES` in that test names it.
+A domain module uses no outer module, no `tokio` or `reqwest`, and no `std::env`, `std::fs`, `std::net`, `std::process` or terminal stream. `tests/layering.rs` checks this, also for the tests inside a domain module. A module is domain unless `OUTER_MODULES` in that test names it.
 
-### JSON output
-
-`notes::model` holds the types of the `--format=json` document, and `render::json` writes them. The JSON Schema in `schema/v2/` is generated from the same types, and its descriptions are their doc comments. `tests/schema.rs` fails when the committed file is out of date. To write it again, run `UPDATE_SCHEMAS=1 cargo test --test schema`. `tests/json_output.rs` compares the output with the golden files that the Go version wrote, and checks each golden file against the schema.
-
-`render::json::read` in `src/render/json/reader.rs` reads a saved document back for `shipnotes render`. It takes a missing key and `null` as the empty value, and refuses an unknown key and a `$schema` of an unknown major version.
-
-### Building the notes
-
-`notes::build` makes the model from the commits, the `Settings` and, with Jira on, a `Jira` value that holds the ticket settings and everything loaded. It does no I/O. One run has these steps:
-
-1. Read the commits, and find their ticket keys with `TicketPatterns::keys_of_all`.
-2. Load those tickets and the tickets that the filter query returns.
-3. Call `notes::build`. It routes all commits first, because shipped evidence can name any of them, and then adds them to the model.
-4. Run the link preprocessors on the finished notes with `notes::Linker`, then the renderer. For the GitHub links, the linker lists the pull requests and hashes in the texts, the caller asks `git::GithubIndex` which of them exist, and the linker then changes the texts.
-
-The caller warns when the filter query matched nothing, because the domain prints no messages. The gate failures are in the model, and the caller turns them into the exit code.
-
-### Markdown output
-
-`render::markdown::render` runs the template of `markdown.template` on the value that `render::json` writes, so the two cannot differ. `render::markdown::check` finds syntax errors and Go templates, and `config` calls it at each gate. The built-in template is in `templates/default.toml`, and the comment above it explains the language to users. The tests in `src/render/markdown/tests.rs` compare its output with the golden files that the Go version wrote. The errors name the line in the template, and the caller adds where the template is from.
-
-### Command line
-
-`main.rs` starts the `tokio` runtime, prints the error with its causes, and turns the result into the exit code. `cli::run` does the rest. The notes, `--help` and `--version` go to stdout, and every message goes to the `Console`, which is stderr.
-
-| File in `src/cli` | Holds |
-|--------|-------|
-| `args.rs` | The arguments, the help text and the config overrides. A new command is one entry of `Command`, and one arm in `cli::run`. |
-| `generate.rs` | The command without a name: load the config, read git, load the tickets, build, run the preprocessors, render, write, and report the release gate |
-| `init.rs` | `shipnotes init`: the list of templates, and the write of `.shipnotes.toml`. A new template is a file in `templates/`, one entry of `Template` and a golden file. |
-| `render.rs` | The command `render`: load the config, read the template and the saved notes, render and write. It calls no git and no Jira. |
-| `inputs.rs` | The environment, the loading of the config, and the choice of the repository folder, the GitHub repository, the shipped ref and the range, with the notices for what git had to guess |
-| `tickets.rs` | The Jira requests of a run, and the warnings for a rate limit, for configured fields with a problem, for tickets that Jira did not return and for a query that matched nothing |
-| `output.rs` | The writes to stdout and to a file. A file is written in place, so links and permissions stay. |
-| `console.rs` | The messages and their colours. Colours need a terminal and no `NO_COLOR`. |
-| `clock.rs` | The time of the run in RFC 3339 |
-
-`generate::run` reports the gate only after the notes are written. `tests/cli.rs` runs the real binary on temporary repositories, without the git settings, the home folder and the `SHIPNOTES_*` variables of the developer. Each run has a time limit that kills it, and on Unix also a limit of processor time that works when the test itself is gone. `tests/cli/jira.rs` does the same with a local Jira server, and checks that the API token is in no output and no file.
-
-### Reading git
-
-`git::Repository` is the one way to the `git` command. `Repository::log` reads the range, the cherry-pick trailers on the shipped ref and the patch ids at the same time. `git::GithubIndex` tells which pull requests and commits exist on GitHub.
-
-- **A name is checked before git gets it.** `src/git/refs.rs` accepts no name that starts with `-`, so git cannot read a ref or a remote as an option. `src/git/remote.rs` does the same for a host before `ssh -G` gets it.
-- **Missing evidence is not an error.** Only the read of the range can make `Repository::log` fail. The caller must show which shipped ref it uses, because a wrong one finds nothing in silence.
-- **The tests use real repositories** in temporary folders. `isolate` in `src/git/tests.rs` hides the git and SSH settings of the developer and the variables of a git process around the tests.
-
-### Reading Jira
-
-`jira::Client` is the one way to the Jira REST API. One call of `Client::load` for each run returns the tickets with the given keys and those that the filter query matches, with the configured fields as text, and the keys that the query matches. The result goes into the `Jira` value of `notes::build` as it is: `Loaded::aliases` is its `fields`.
-
-- **A missing ticket is not an error.** Jira leaves out a ticket that the account cannot see, so wrong access can look like an empty result. The caller must warn when it asked for keys and got no ticket.
-- **One bad key can fail the run.** When Jira answers a batch with status 400, the error shows its reason and the first keys, as in v1.
-- **A moved ticket comes back under its new key,** so the old key in a commit stays without a title, as in v1.
-- **A configured field never stops the run.** `src/jira/fields.rs` finds each entry of `jira.fields` by its ID, then by its exact name, and makes one text of each value. A field that cannot be loaded is blank. The caller must print `Loaded::field_problems` as one warning with one line for each, also when there are no tickets to load, and `Failed::field_problems` when the load fails.
-- **A rate limit is a pause for all requests.** `src/jira/pause.rs` decides how long it is and when to give up. The caller runs `Client::paused` beside `Client::load` to tell the user.
-- **Messages are safe to print.** They hold no token, no password of `jira.base_url` and no web page. `src/jira/error.rs` has all the texts.
-- **The tests use a local server** (`wiremock`) and no real network.
+The outer modules know each other in two places only: `config` calls the template check of `render::markdown`, and `jira` takes its connection and fields from `config`. Only `cli` connects the rest.
 
 ### Config
 
-`config::Layers::read` parses and merges `templates/default.toml`, `.shipnotes.toml` and `.shipnotes.local.toml`, and `Layers::finalize` adds the env files, the variables and the flags. Each step checks the merged tree with the same decoder. Only the last check requires values and refuses what needs Jira while Jira is off.
+`config::Layers::read` parses and merges the defaults, `.shipnotes.toml` and `.shipnotes.local.toml`. `Layers::finalize` adds the env files, the variables and the flags. All layers merge into one tree in which each value keeps its source, and one decoder reads that tree.
 
 | File in `src/config` | Holds |
 |--------|-------|
@@ -506,11 +95,297 @@ The caller warns when the filter query matched nothing, because the domain print
 | `model.rs` | The typed config. Its doc comments are the descriptions in the schema. |
 | `schema.rs` | The JSON Schema, and the list of keys that an override can set |
 
-`tests/schema.rs` fails when `schema/v2/shipnotes.schema.json` is out of date. To write it again, run `UPDATE_SCHEMAS=1 cargo test --test schema`. In `templates/default.toml`, a line that starts with `#` and no space is an example: a test turns all of them on and loads the result, and another test checks that every key is there.
+`templates/default.toml` holds the defaults and describes every key. There, a line that starts with `#` and no space is an example: a test turns all of them on and loads the result, and another test checks that every key is there.
 
-### Checks
+### Git
 
-`just check` runs every check, and `just --list` shows them. The first lines of the `justfile` name the tools to install.
+`git::Repository` is the one way to the `git` command. `Repository::log` reads the range, the cherry-pick trailers on the shipped ref and the patch ids at the same time. `git::GithubIndex` tells which pull requests and commits exist on GitHub.
+
+- **A name is checked before git gets it.** `src/git/refs.rs` accepts no name that starts with `-`, so git cannot read a ref or a remote as an option. `src/git/remote.rs` does the same for a host before `ssh -G` gets it.
+- **Missing evidence is not an error.** Only the read of the range can make `Repository::log` fail. The caller must show which shipped ref it uses, because a wrong one finds nothing in silence.
+- **The tests hide the developer's setup.** `isolate` in `src/git/tests.rs` removes the git and SSH settings and the variables of a git process around the tests.
+
+### Jira
+
+`jira::Client` is the one way to the Jira REST API. One call of `Client::load` for each run returns the tickets with the given keys and those that the filter query matches, with the configured fields as text.
+
+- **A missing ticket is not an error.** Jira leaves out a ticket that the account cannot see, so wrong access can look like an empty result. The caller must warn.
+- **One bad key can fail the run.** When Jira answers a batch with status 400, the error shows its reason and the first keys.
+- **A moved ticket comes back under its new key,** so the old key in a commit stays without a title.
+- **A configured field never stops the run.** `src/jira/fields.rs` finds each entry of `jira.fields` by its ID, then by its exact name, and makes one text of each value. The caller prints the problems as one warning, also when the load fails.
+- **A rate limit is a pause for all requests.** `src/jira/pause.rs` decides how long it is and when to give up. The caller runs `Client::paused` beside `Client::load` to tell the user.
+- **Messages are safe to print.** They hold no token, no password of `jira.base_url` and no web page. `src/jira/error.rs` has all the texts.
+
+### Notes
+
+`notes::build` is a pure function from the commits, the `Settings` and, with Jira on, a `Jira` value with everything loaded. It routes all commits first, because shipped evidence can name any of them, and then fills the model. The gate failures are part of the model.
+
+`notes::Linker` changes references into links after that, on the finished notes. For GitHub it lists the candidates, the caller asks `git::GithubIndex` which of them exist, and the linker then changes the texts.
+
+### Render
+
+`render::json::render` writes the model, and `render::markdown::render` runs the template on the same value, so the two cannot differ. `render::markdown::check` finds syntax errors and Go templates before any work. The errors name the line in the template, and the caller adds where the template is from. `render::json::read` reads a saved document.
+
+### Command line
+
+`main.rs` starts the `tokio` runtime, prints the error with its causes, and turns the result into the exit code. `cli::run` does the rest.
+
+| File in `src/cli` | Holds |
+|--------|-------|
+| `args.rs` | The arguments, the help text and the config overrides. A new command is one entry of `Command`, and one arm in `cli::run`. |
+| `generate.rs` | The command without a name, from the config to the release gate |
+| `init.rs` | `shipnotes init`. A new template is a file in `templates/`, one entry of `Template` and a golden file. |
+| `render.rs` | `shipnotes render`, without git and Jira |
+| `inputs.rs` | The repository folder, the config, the GitHub repository, the shipped ref and the range, with a notice for what git had to guess |
+| `tickets.rs` | The Jira requests of a run, and the warnings about them |
+| `output.rs` | The writes to stdout and to a file. A file is written in place, so links and permissions stay. |
+| `console.rs` | The messages and their colours. Colours need a terminal and no `NO_COLOR`. |
+| `clock.rs` | The time of the run in RFC 3339 |
+
+## 6. Runtime view
+
+Start to read at `run` in `src/cli/generate.rs`.
+
+```mermaid
+flowchart LR
+    A[arguments] --> B["config<br/>(3 validation gates)"] --> C["range and<br/>shipped ref"] --> D["git log with<br/>shipped evidence"]
+    D --> E["Jira tickets,<br/>when enabled"] --> F["build the notes:<br/>route, order, gate"] --> G[preprocessors]
+    G --> H["render Markdown<br/>or JSON"] --> I["write a file<br/>or stdout"] --> J["report the gate,<br/>exit code"]
+```
+
+The same run by module. Keep this diagram at one participant for each component and one arrow for each action.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User
+    box outer
+        participant Cli as cli::generate
+        participant Inputs as cli::inputs
+        participant Config as config::Layers
+        participant Git as git::Repository
+        participant Jira as jira::Client
+        participant Render as render
+        participant Output as cli::output
+    end
+    box domain
+        participant Notes as notes
+        participant Routing as routing::classify
+    end
+
+    User->>Cli: shipnotes [ref] [options] [--key=value]
+    Cli->>Inputs: load_config
+    Inputs->>Config: read, finalize (gates 1 to 3)
+    Config-->>Cli: Config with built rules
+    Cli->>Inputs: repository_url, run_record
+    Inputs->>Git: remote, default branch, newest reachable tag, hashes
+    Inputs-->>User: a notice for each guess (stderr)
+    Inputs-->>Cli: the run record
+    Cli->>Git: log (range, shipped-ref trailers, patch ids)
+    Git-->>Cli: commits with shipped evidence
+    opt jira.enabled
+        Cli->>Jira: load (ticket keys, jira.fields, jira.filter.jql), through cli::tickets
+        Jira-->>Cli: tickets, keys that the query matched, field problems
+    end
+    Cli->>Notes: build(commits, settings, jira)
+    loop each commit
+        Notes->>Routing: classify(rules, commit)
+        Routing-->>Notes: groups, tags, failures, skip, steps
+    end
+    Notes-->>Cli: ReleaseNotes with gate failures
+    opt github_markdown_links
+        Cli->>Notes: Linker: candidates
+        Cli->>Git: GithubIndex: which of them exist
+        Cli->>Notes: Linker: link_github
+    end
+    opt jira_markdown_links
+        Cli->>Notes: Linker: link_tickets
+    end
+    Cli->>Render: JSON, or the template on the same value
+    Render-->>Cli: text
+    Cli->>Output: write a file, or stdout for -o -
+    Cli-->>User: the path, then each gate failure (stderr). Exit code 0, 1 or 2
+```
+
+`shipnotes render` uses the same config and renderer:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User
+    participant Cli as cli::render
+    participant Config as config::Layers
+    participant Render as render
+    participant Output as cli::output
+
+    User->>Cli: shipnotes render notes.json [--template FILE] [-o FILE]
+    Cli->>Config: read, finalize (all 3 gates)
+    Config-->>Cli: markdown.template, unless --template names a file
+    Cli->>Render: json::read (strict, checks the major version of $schema)
+    Render-->>Cli: ReleaseNotes
+    Cli->>Render: markdown::render
+    Render-->>Cli: Markdown
+    Cli->>Output: write a file, or stdout for -o -
+    Cli-->>User: the path (stderr). Exit code 0 or 1
+```
+
+- **The notes are written before the gate is reported,** so exit code 2 always leaves complete notes.
+- **A signal stops the run at any point.** `cli::run` waits for the command and for the signal at the same time, and drops the command when the signal comes. That kills the git processes. Work that can take long without an `await` (a template, reading stdin, a write) runs on its own thread.
+
+## 7. Deployment view
+
+- **Runtime:** one binary for Linux (static), macOS 13 or later, and Windows 10 or later, each on amd64 and arm64. It needs `git` on the `PATH`. The defaults, the templates of `init` and the built-in Markdown template are in it.
+- **Version:** it is in `Cargo.toml`. A version that ends in `-dev` has no tag, so its schema URLs point at `master`.
+- **Release:** the owner pushes a `v*` tag, and nothing else publishes. GoReleaser builds six archives with `checksums.txt` for the GitHub release, and shipnotes writes the text of the release itself.
+- **State of the release setup:** `just snapshot` builds the archives on macOS with `.goreleaser.v2.yaml` and publishes nothing. Issue #86 connects the release workflow and crates.io to it. The names of the archives in a snapshot have the version of the last tag, not the one in `Cargo.toml`.
+- **CI:** `.github/workflows/rust.yml` runs on every push to `master` and `v2-rust`, and on every pull request (§10).
+
+## 8. Crosscutting concepts
+
+- **Layers of the config,** from the lowest to the highest: `templates/default.toml`, `.shipnotes.toml`, `.shipnotes.local.toml`, variable, flag. An env file adds variables, and a real variable wins over it. The config is checked at three gates: the main file over the defaults, with the local file, and with everything. Only the last gate requires values and refuses what needs Jira while Jira is off.
+- **Guesses are printed.** The GitHub repository, the shipped ref and the range start come from git when the config does not set them. A wrong guess is valid and finds nothing, so the console names the ref and the tag, and the JSON output records them with their source.
+- **Evidence, not opinion.** Already-shipped detection reads only what git recorded: trailers and patch ids. It gives each commit its evidence, and a rule decides what that means. It finds nothing when a team never lands a change twice.
+- **Errors:** one `thiserror` enum for each module, and `anyhow` only in `main.rs`. A message tells the user what to do. A config problem names the key and its source.
+- **Secrets:** a config problem never shows a value, the token has no debug output, and an error message shows no credentials from a URL. `tests/cli/jira.rs` checks that the token is in no output and in no file.
+- **Text of other people is data.** A commit message can hold anything, so it is never template code, and never the end of a record. Only a commit hash from it becomes an argument of a command (`github_markdown_links`), and `is_hash` in `src/git/refs.rs` checks it first.
+- **Concurrency:** one thread runs the async code. Git reads run at the same time, and so do Jira requests. The results have a fixed order that does not depend on which answer came first. The pure code interprets them after all are there.
+- **Output:** renderers compute nothing. A value that a template needs goes into `notes::model`. `CLAUDE.md` has the rules for the model and for templates.
+
+## 9. Architecture decisions
+
+A number such as (#59) is the GitHub issue with the discussion. "Version 1" is the Go program that shipnotes was before 2.0.
+
+### Product and contract
+
+| Decision | Rationale |
+|----------|-----------|
+| **Version 2 is a rewrite in Rust (#59)** | Claude Code owns the code, so strict automatic checks must catch what the compiler cannot. The work happens on one branch, `v2-rust`, which reaches `master` through one final PR. Rejected: one PR per ticket into `master`, which would mix two unfinished versions there. |
+| **The contract of version 1 stays, except four parts (#59)** | Config key names and nesting, flags, variables, the JSON output and the exit codes do not change. The format of the config file, the template language, the regex engine and the wording of messages do. |
+| **An old config or template stops the run with an error (#59, #70)** | A repository with only a YAML config, or with a Go template, never gets wrong notes. This is also true for a lone `.shipnotes.local.yml`, which can hold the token. A YAML file beside its TOML file is ignored, so both versions can run in one repository. Rejected: a converter and a migration guide. |
+| **Every decision of a run is data in the JSON output (#34)** | "Found nothing" looked the same as "configured wrong" (see `docs/solutions/logic-errors/`). So the output has `run` (the range, the shipped ref, and where each came from), `rules`, `routed_by` and `shipped_evidence` of each commit, and `skipped_commits`. Rejected: an `explain` command in the same change. It can come later and read this data. |
+| **A skipped commit has its own map, which is always written (#34)** | `commits` keeps its meaning, so a template over it does not change. The skipped commits have raw text and no tickets or groups. Each hash is in exactly one of the two maps. Rejected: a `skipped` flag inside `commits`, which breaks user templates. |
+| **The release gate is a `fail` action plus a `fail_on` list (#35)** | A rule sees one commit, so `fail` covers what a commit shows, and `fail_on` covers the whole run (`missing_tickets`, `ungrouped`). Rejected: only one of the two (`fail` cannot express missing tickets, and `fail_on` would be a second condition language), a separate flag, and a warn-only mode (`--fail_on=[]` does it). |
+| **A commit that fails the gate is never dropped by `skip` (#35)** | The commit that blocks a release must be visible, and every `gate_failures[].commit` must be a key of `commits`. `fail` stops no rule. Actions run in order, so a `fail` after a `skip` has no effect. Rejected: `fail` that stops like `skip`, which could hide groups. |
+| **Exit code 2 means "gate failed, notes written" (#35)** | CI can tell a blocked release from a broken tool. The notes are written first. Rejected: exit code 1 for both, and failures only on the console. |
+| **The notes go to the output, and every message to stderr** | `-o -` then works in a pipe, with one code path for messages. `--help` and `--version` go to stdout, because the user asked for them. Rejected: a `--stdout` flag, finding a pipe automatically, and silence with `-o -`. |
+
+### Config files and overrides
+
+| Decision | Rationale |
+|----------|-----------|
+| **TOML only (#59)** | `.shipnotes.toml` and `.shipnotes.local.toml`. People edit the file by hand, so it needs comments and multi-line strings. Rejected: YAML (`serde_yaml` is deprecated), and JSON and JSONC (no multi-line strings for templates). |
+| **An embedded default config is always the lowest layer (#45)** | `templates/default.toml` is the one source of the defaults and the reference of all keys. Code holds no default. Rejected: loading it only when no config exists, which would keep defaults in code for every other run. |
+| **The defaults have no groups and no rules (#45)** | A repository without a config gets one list of all commits, and a notice that names `shipnotes init`. Rejected: the `conventional` rules as defaults, which would be an opinion about commit types. |
+| **One tree with the source of each value, read by one hand-written decoder (#70)** | A problem in a merged value still names its line, variable or flag. The decoder goes on after a problem, so one run shows all of them, and it builds the rules and regexes directly. Problems are sorted by layer and line. Rejected: `serde` on the merged TOML, which stops at the first error and loses the source. |
+| **Three validation gates with the same rules (#70)** | A bad shared config fails for everybody with its own line. The local file and the overrides are checked after it, so the user knows which layer to fix. |
+| **A config problem never shows the value (#70)** | A token in the wrong key must not reach a CI log. For the same reason a TOML syntax error shows only its message and line. Rejected: hiding only the values of overrides, because a `${NAME}` reference brings a variable into a file value. |
+| **Every key is also a variable and a dotted flag, and the list of keys comes from the schema (#70, #74)** | A new key gets both with no list to edit. `+=` and `^=` extend a list, but only whole rules, because an override into a tree of conditions is hard to read. `cli::args::parse` takes these flags out before `clap` reads the rest, because `clap` cannot know them. Rejected: a hand-kept list of keys, and an option for each key. |
+| **`""` and `[]` clear a value of a lower layer (#70)** | TOML has no `null`. An empty string counts as "not set" for every optional key, and an empty table changes nothing. A Bool override is `true` or `false` in any case. An empty one means false, because CI systems pass a missing setting as an empty variable. |
+| **Env files are read into a map, not into the process environment (#70)** | `std::env::set_var` is unsafe in Rust 2024, and the crate forbids unsafe code. The environment is an argument of the config loader, so its tests are pure. The price: git and the HTTP client do not see these variables, such as `HTTPS_PROXY`. A `${NAME}` reference in `env_files` is an error, because these files are read before references expand. |
+| **Jira is opt-in, and its credentials come from the environment** | Many repositories want groups without Jira. A token in the committed file gives a warning, and a `${NAME}` reference does not. Rejected: config keys with a command that prints the secret, because a committed config could then run any command. |
+| **`init` writes a template that repeats no default (#81)** | A copied default would stay in the repository when a new version changes it, so a test compares each template with the defaults. `default` itself is not a template, for the same reason. Rejected: a copy of the built-in Markdown template as a start for changes. |
+| **`init` never replaces a config, and works beside one of version 1 (#81)** | It writes `.shipnotes.toml`, leaves the YAML file, and warns that this version does not read it. Only an existing `.shipnotes.toml` stops it, also when that is a link to nothing. It never edits `.gitignore`. |
+| **The GitHub repository is optional and inferred from the git remote** | Links then need no setting. `github.repo` takes a URL, an SSH remote or `org/repo`. Without a repository the run warns and leaves each URL empty. A value that cannot be parsed is an error, because the user named it. |
+
+### Routing
+
+| Decision | Rationale |
+|----------|-----------|
+| **Ordered rules with a tree of conditions and a list of actions** | Teams want their own sections, and one mechanism does all sorting. Rejected: a flat list of conditions with a negated twin for each, where every "or" needs a second rule. |
+| **One table defines every condition (#69)** | An entry of `DEFINITIONS` in `src/routing/condition.rs` holds the key, the description, the need for Jira, and the value type with its test function. The validation, the schema and the evaluation read the same entry, so the compiler rejects an incomplete condition. `and`, `or` and `not` are grammar, not entries. Rejected: a trait object per condition (a file for one line of logic), and an enum variant per condition (a second list of keys). |
+| **Regexes are `/pattern/flags` with the Rust defaults (#59)** | One notation for all regexes, with the flags `i`, `m` and `s`. `\w`, `\d`, `\s` and `\b` know Unicode, where Go knew only ASCII. Some patterns change their meaning without an error: in a class, `&&`, `--` and `~~` are operators and a plain `[` starts a nested class, and `\<`, `\>` and `\b{start}` are word boundaries. The tests of `src/routing/regex_literal.rs` list the differences. There is no lookahead, and its error message says so: `not` does that work. |
+| **The id of a rule is its `name`, else `routing[<index>]` (#34)** | `rules` and `routed_by` need a stable key. A name cannot look like an index, and it is unique. Rejected: a required name, only positions (they move when a rule is added), and a hash of the content. |
+| **A `tag` action labels commits, shown as `<kbd>` (#44)** | Groups put a commit in a section, and tags mark what many sections share. Each ticket has the tags of all its commits. A tag has only lowercase letters, digits, `_` and `-`, because templates write it into HTML without escaping. Rejected: free text, a top-level index of tags (no template needs it yet), and tags on skipped commits. |
+| **Tickets outside `jira.filter.jql` stay in the notes, and a rule routes them** | Each ticket has `match_filter`, and `ticket_filter_match = false` finds its commits. Without a query every ticket counts as returned, so the rule does nothing. Rejected: dropping these tickets (a template then has gaps), and a config key for their group (a second way to route). |
+
+### Git and shipped work
+
+| Decision | Rationale |
+|----------|-----------|
+| **Call the `git` command (#59)** | It respects the user's SSH and credential setup. Rejected: `git2` and `gix`. |
+| **Git runs with fixed options, and never asks for a password in the terminal (#71)** | Every process starts in `src/git/command.rs`. The options undo user settings that make patch comparisons wrong in silence: some hide copies, and `diff.suppressBlankEmpty` can give different changes one patch id. `GIT_TERMINAL_PROMPT=0` makes git fail with its reason. Credential helpers, askpass programs and SSH still work, and the last two can still ask. Other variables such as `GIT_DIR` pass through. Rejected: a trait for the process runner, because the tests use real repositories. |
+| **`git log` separates commits with NUL bytes (#71)** | A message cannot have a NUL byte, so no message can look like the start of another commit. Rejected: the text format of `git log`. |
+| **Read the cherry-pick link from the release branch** | Git writes the `cherry picked from commit` trailer on the *copy*, naming the original. A fix that was picked to a release branch arrives in the range as the original, with no trailer. So the only record is on the release branch, and one `git log --grep` over all of `git.shipped_ref` collects it. A copy can be older than the range, so any cutoff could miss one. Limits: a pick without `-x`, a trailer with a short hash, and an original that was rewritten are not found. |
+| **Pair up duplicate commits inside the range** | When a fix goes to the release branch first and the development branch is merged later, both copies are in the range. A trailer inside the range survives a pick that changed around a conflict, and an equal `git patch-id` finds a pick without a trailer. Both copies get the flag, because each is listed on its own. A group with a commit that the range reverts is left alone: that is a change that came back. Not found: a copy before the range start without a trailer, which would need the patch ids of the whole history. `git cherry` cannot help, because the range start is an ancestor of `HEAD`. |
+| **The evidence is on the commit, and the flag comes from it (#34)** | The two cannot disagree. Each entry has the method and the hash of the other commit. Rejected: a Bool with a side table. |
+| **Pairs of a revert and its commit are not in the notes** | Reverts only stop the patch-id pairs. A template cannot show "reverted by" yet. That needs its own ticket. |
+
+### Jira requests
+
+| Decision | Rationale |
+|----------|-----------|
+| **The config has the regexes that find ticket keys** | `jira.commit_subject_regex` has a default, and `jira.commit_body_regex` has none, because the body of a squashed pull request names many tickets. |
+| **`jira.filter.jql` is the one source of the release's tickets** | JQL covers a list of keys and a version alike, and it works without a person. A query with no result is a warning, not an error. Rejected: a flag with ids, and a prompt. |
+| **One call loads everything, and the requests run at the same time (#58, #76, #77)** | `Client::load` gets the keys of the commits, `jira.fields` and the query. The query asks only for keys, 5000 a page, which is the maximum that Jira documents for such a search. The tickets that only the query knows are loaded after it. At most five requests for tickets run at a time: Jira Free allows 25 a second for one endpoint, so with about 0.2 seconds for an answer (an assumption) more would mostly wait. Rejected: one query with `OR` (nothing tells which tickets the filter matched) or with `AND` (it drops the others), a config key for the limit, two calls of the caller, and the `futures` crate. |
+| **A rate limit pauses all requests of the run (#58)** | On status 429, and on 503 with `Retry-After`, no request starts until the pause is over. It lasts as long as the header says, but at least 1 second, doubled for each retry. After 4 retries, or when Jira asks for more than 60 seconds, the run fails and says which: a CI job must not hang for the hourly quota. Rejected: a pause for one request alone, an HTTP date in the header (Atlassian documents only seconds), and random extra time. |
+| **The client prints nothing (#75)** | It returns tickets or an error, and the caller shows progress and warnings. So requests at the same time cannot mix their messages. Rejected: a reporter inside the client. |
+| **The client follows redirects itself, and only on the same site (#75)** | The token goes only to the site in `jira.base_url`, or to its `https` version. Any other redirect is an error that names the new site, so a move or a login page is clear at once. Rejected: the redirects of `reqwest`, and following none, which breaks a config that works. |
+| **An error explains its HTTP status with Jira's own detail** | Status 400 points at the query, 401 at the credentials, 403 at the permissions. Generic advice sent users to the wrong place. |
+| **Configured fields become one text each, and a problem only warns (#43, #77)** | Teams give fields such as "Flagged" their own meaning, so shipnotes gives them none. `jira.fields` is a list, because the order is part of the output. Values are read from their raw JSON, so a long number keeps its digits, and a value that cannot be parsed blanks one field and not the whole answer. Rejected: lists as values (every template would loop), a hard-coded flag, `serde_json::Value` (it rounds long numbers), and the `arbitrary_precision` feature (it changes numbers in the whole crate). Not yet there: rich text, and conditions on these fields. |
+| **`reqwest` with `rustls`, `aws-lc-rs` and the certificates of the system (#67)** | A company's own CA works when the system trusts it. A Linux system without CA certificates cannot build the client at all, so it is built only when Jira is on. Rejected: `ring` (one more dependency and setup code), bundled roots (they ignore a company's CA), and `native-tls` (OpenSSL on Linux). |
+| **`src/jira.rs` reads the proxy variables itself (#67)** | `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` work as in version 1. `reqwest` alone would also read `ALL_PROXY` and send loopback addresses to the proxy. Known differences: `NO_PROXY` ignores an entry with a port, and `*` does not cover an IP address. The code turns `socks5://` into `socks5h://`, because `reqwest` alone would look up the host on this machine, and maybe only the proxy knows it. |
+
+### Notes and output
+
+| Decision | Rationale |
+|----------|-----------|
+| **The builder is a pure function, and the caller loads the tickets (#72)** | The domain needs no trait and no async, and the tests no fake client. The price is that the ticket patterns run twice over each commit. Rejected: ports for Jira and GitHub inside the builder. |
+| **The template reads the JSON document, and nothing else** | There is one contract for templates, `jq` and other tools, and the model holds every link, order and grouping. Rejected: a separate view for the template, which would be a second contract. |
+| **Templates use `minijinja` with few features (#59, #73)** | An undefined key is an error, so a typo leaves no gap. The features are `builtins`, `debug` (it names the undefined key), `macros` and `serde`. A template is one text: it cannot load another one or read a file. No filter is added. `trim_blocks` and `lstrip_blocks` are off, so the text of the template shows where a blank line goes away. The last line break stays. A template cannot read `$schema`, because `$` is not valid in a name. |
+| **Every gate checks the syntax of the template, and the render checks the rest (#73)** | A wrong template stops the run before git and Jira. The line is the one inside the template, because a TOML string has no fixed relation to the lines of the file. An unknown filter or key fails only in the render. Rejected: the unstable syntax tree of `minijinja`, and a trial render of invented notes (it misses branches, and can refuse a valid template). |
+| **A Go template is found by what fails, not by a pattern alone (#73)** | `{{ run .range_end }}` is valid `minijinja` and looks like Go, so a pattern never refuses a template. It only adds the explanation when `minijinja` fails, or when the template reads a variable `end`. |
+| **The built-in template opens with `## Changelog`, with no title or date** | The notes are usually pasted into a GitHub release that has its own title. Without groups, the commits are one list with no "Ungrouped" heading. "Missing tickets" is its own section, because it lists no changes. |
+| **The JSON output keeps the bytes of version 1 (#68)** | A diff of two saved documents shows only real changes, and the golden files stay valid. The renderer therefore also escapes U+2028 and U+2029. Rejected: an own `serde_json` formatter. |
+| **Link preprocessors change the finished notes, and routing sees the raw text (#72)** | Every template then has the links with no work. A skipped commit causes no lookup on GitHub. Rejected: a template function for links, which puts link logic into every template. |
+| **GitHub links are checked with git alone** | GitHub publishes each pull request as `refs/pull/<N>/head`, and a commit counts when a fetched branch of the remote has it. So no API token is necessary. The preprocessor promises links, so a repository that is not on `github.com` is then an error. Ticket keys are not checked: they come from the user's own regex. |
+| **The links are made in a fixed order, with ASCII word boundaries (#78)** | Pull requests, then hashes, then ticket keys, and each pass skips links and URLs. These patterns are ours, and a key inside a text without spaces, such as Chinese, must get its link. Rejected: one regex for all three, because a user's regex can find `123` in `(#123)`. |
+| **`generated_at` is in UTC, and small parsers read times (#72, #74)** | The standard library knows neither the local offset nor a date with one. Version 1 wrote local time with its offset. `src/cli/clock.rs` writes the time, and `issue::Timestamp` reads the two forms that Jira tickets need for their order. Rejected: `chrono`, `time` or `jiff` for these few lines. |
+
+### Commands and streams
+
+| Decision | Rationale |
+|----------|-----------|
+| **`clap` reads the arguments, and wrong ones give exit code 1 (#74)** | `clap` would exit with 2, which means a failed gate here. `init` and `render` win over a ref with the same name, and `shipnotes -- render` reads the branch. Rejected: the `color` feature of `clap`, because the console has its own colours. |
+| **`shipnotes render` is its own command, and computes nothing (#36, #80)** | A change of a template then needs no new run of git and Jira, and `jq` or a person can edit the facts first. It has other arguments than a run, so it is not a flag. It loads the config with all gates, so with Jira on it needs the credentials. Rejected: a second, lighter way to load the config, and a config list of outputs (a loop in the shell does it). |
+| **`render` refuses an unknown key, and takes a missing key as empty (#68, #80)** | A key that `jq` added must not disappear in silence, and an older document has fewer keys. The structs have a `serde` default, and each enum has the value `Unknown`, which a template sees as `""`. The output itself stays strict: the schema requires every key. Rejected: every key required, and checking that each reference has its target (the template fails there anyway). |
+| **`render` accepts documents of 1.x and 2.x (#80)** | 2.0 has the keys of 1.1 with the same meaning. A document without `$schema`, or with a branch in its URL, is accepted. Look at `READABLE_MAJORS` in `src/render/json/reader.rs` before a new major version. Rejected: any version, because a new one can give a key another meaning. |
+| **Every relative path starts at the repository folder** | This is true for `-o`, `--template` and the input of `render`, so `render SHIPNOTES.json` finds what the run wrote, from any folder. `-` is stdin or stdout, and both inputs cannot be stdin. |
+| **The current folder decides which repository is read, not `PWD` (#74)** | A program such as `make -C` does not always update `PWD`, so version 1 could read the wrong repository. `--repo-dir` and `SHIPNOTES_REPO_DIR` come first. |
+| **The operating system reads the output path as written (#74)** | Removing `..` as text names another file than the shell does when a folder is a link. The message shows the real path, except on Windows, where Rust gives it a `\\?\` prefix that many programs cannot read. |
+| **A signal drops the run, and that kills its git processes (#74)** | The signal wins when both are ready: Ctrl-C in a terminal also ends git, and a killed `git patch-id` looks like missing evidence. Rejected: a handler that calls `exit`, which leaves the git processes alone. |
+| **A reader that closes stdout early is no error (#74)** | `shipnotes -o - \| head` ends with the normal exit code, so a failed gate still gives 2. A message that cannot go to stderr is dropped, because the notes matter more. |
+
+### Code and checks
+
+| Decision | Rationale |
+|----------|-----------|
+| **One crate with modules by feature (#59)** | A thin `main.rs`, a `lib.rs`, and a trait only at a real I/O boundary (git, Jira) that needs one. None does so far, because the tests use real repositories and a local server. Rejected: a Cargo workspace, which adds manifests to enforce what one test can. |
+| **No role suffixes, no one-type-per-file rule, no README per folder (#59)** | Docs on every module and item carry that information, and lints check that they exist. |
+| **A fixed list of dependencies (#59)** | Runtime: `tokio`, `reqwest`, `clap`, `serde`, `serde_json`, `toml`, `minijinja`, `regex`, `url`, `schemars`, `thiserror`, and `anyhow` only in `main.rs`. Tests: `wiremock`, `tempfile`, `proptest`. Also agreed, and not in use: `indexmap`, `insta`, `assert_cmd`. Any other one needs a row here. Rejected: `dotenvy` (no release since 2023), so the small parser for env files is ours. |
+| **Edition 2024, pinned to one stable compiler (#59)** | People, Claude Code and CI get the same compiler and lints, so an update is a deliberate commit. There is no promise for older compilers. |
+| **The JSON Schemas are generated from the Rust types (#59)** | A test fails when a committed schema is out of date, so the two cannot drift. The schema of a routing rule is written by hand, because a rule holds built conditions, so tests feed each of its keys to the decoder. Rejected: hand-written schemas. |
+| **A small validator in the tests checks the golden files against the schema (#68)** | It fails on a keyword that it does not know, so no rule is skipped in silence. Rejected: the `jsonschema` crate, which adds about 40 crates for one test. It is the next step if the schemas need many more keywords. |
+| **`just check` is the one check command, and CI reads its list (#64, #65)** | A green local run means a green CI run, and a new recipe gets its CI job with no second list. The coverage run is the test run. CI never cancels the run of a branch push, because `just mutants` tests only the lines of its own push. Tools and actions are pinned. Rejected: a CI job written out for each recipe. |
+| **A line coverage floor that can only go up (#59)** | It started at 92%, the total of version 1. The number is `coverage_floor` in the `justfile`. |
+| **Lints by group, plus named `restriction` and `nursery` lints (#64)** | `Cargo.toml` turns on `pedantic` and `cargo`, and names each lint against panics, direct printing, dropped errors and missing docs. Rejected: all of `restriction` (its lints contradict each other) and all of `nursery` (too many false positives). |
+| **The layering test reads path tokens, and treats an unlisted module as domain (#64)** | A new or renamed module is checked by default. Rejected: `syn`, a new dependency for one test, and a list of domain modules, which a rename would empty in silence. |
+| **The owner approves an edit that can weaken a check (#66)** | Claude Code owns the code and the checks, so a hook stops it from loosening a check in silence. In a permission mode without prompts it denies the edit. For `Cargo.toml` and the `justfile` it compares only the lints and the checks, so a new dependency or recipe stays free. Rejected: guarding the whole of both files (false alarms), and matching shell commands (no simple pattern is reliable), so review the diff for those. |
+
+### Release and work process
+
+| Decision | Rationale |
+|----------|-----------|
+| **A hand-pushed `v*` tag releases, and the version comes from `Cargo.toml` (#59)** | The owner decides when to release, so a merge can be left to an agent. The release fails when the tag and the version differ. Rejected: the tag as the one source, because Cargo needs a version in the manifest, and a release for each merge that changes the version. |
+| **GoReleaser with `cargo-zigbuild` builds the release (#67)** | It builds all six targets on one machine, and it keeps the archive names, `checksums.txt` and the `--release-notes` flow of version 1. The machine must run macOS, because the root certificates need Apple's Security framework. Rejected: `cargo-dist`, and an unofficial copy of Apple's SDK on Linux. |
+| **musl for Linux, `gnu` and `gnullvm` for Windows, macOS 13 or later (#67)** | The musl binaries are static, so they run on any distribution. The Windows ones import only DLLs of Windows 10 and later. The config sets the macOS version, or the build machine picks a newer one. The home path of the build machine is not in the binaries. `just snapshot` checks the static Linux binaries and the home path. Rejected: glibc (not static), `msvc` (needs the Windows SDK), and the targets in `rust-toolchain.toml` (every CI job would download them). |
+| **The release profile makes small binaries and keeps `panic = "unwind"` (#67)** | Full LTO, one codegen unit and `strip` give 6.3 MB instead of 10.6 MB on macOS arm64. Rejected: `panic = "abort"`, because a panic in a task must reach the caller as an error, and `opt-level = "s"`, which trades speed for a size nobody asked for. |
+| **shipnotes writes its own release notes** | What ships is what writes the notes, and a bug stops the release before anything is public. The range start is given explicitly, because the tag that was just pushed would win. `.shipnotes.toml` has a group for each commit type in use. Rejected: a pinned older binary, and hiding docs, test and CI commits (most of this history). |
+| **Pull requests merge into `master` with a merge commit** | It keeps every commit, and every commit subject is release copy. Rejected: squash (it loses the subjects) and rebase (the ruleset on `master` allows only merge commits). The config skips merge commits. |
+| **`/afg` merges its own PRs after a review and green CI (#50)** | Nothing shipped without the owner before. A run opens its PR ready for review only after a `ce-code-review` receipt with no open P0 or P1 finding, waits for CI, and merges with a merge commit. Red or unfinished CI parks the PR. A conflict is resolved by merging `master` into the branch. The files in `autonomous_judges` (`.compound-engineering/config.yaml`) stay with the owner, so a run cannot weaken those checks: today the CI workflows and the Markdown lint settings. The Rust check files (`Cargo.toml`, `clippy.toml`, `deny.toml`, `justfile`, `.claude/hooks/`) are not in the list yet. Rejected: rebasing (it needs a force-push), and merging PRs of people or of other skills. |
+
+## 10. Quality requirements
+
+`just check` passes before every commit, and `just --list` shows its recipes. The first lines of the `justfile` name the tools to install.
 
 | Recipe | Fails when |
 |--------|------------|
@@ -526,11 +401,22 @@ The caller warns when the filter query matched nothing, because the domain print
 
 `just check-fast` runs only the first three. `just mutants <base>` plants bugs in the lines changed since `<base>`, and fails when the tests do not notice one. It is slow, so it is not part of `just check`.
 
-`.github/workflows/rust.yml` runs each recipe that `just check` names as its own job, and `just mutants` on the lines of the push or the pull request. The job `Rust checks` passes only when all the others pass, so a branch ruleset needs only that name.
+CI runs `just check-fast` (the first three) as one job and each other recipe as its own job, and `just mutants` on the lines of the push or the pull request. The job `Rust checks` passes only when all the others pass, so a branch ruleset needs only that name.
+
+**What the tests lock:**
+
+| Contract | Test |
+|----------|------|
+| The JSON output, byte for byte, and its schema | `tests/json_output.rs` with `testdata/cases/` and `testdata/golden/*.json.golden` |
+| The built-in Markdown template | `src/render/markdown/tests.rs` with `testdata/golden/*.golden` |
+| The templates of `init` | `src/cli/init/tests.rs` with `testdata/golden/template_*.golden` |
+| The committed schemas | `tests/schema.rs`. To write them again, run `UPDATE_SCHEMAS=1 cargo test --test schema`. |
+| The binary: exit codes, streams, signals and files | `tests/cli.rs` and `tests/cli/`, on temporary repositories and without the settings of the developer. Each run has a time limit. |
+| The config examples in the README | `tests/cli/readme.rs` |
 
 Put the unit tests of a module in a `tests.rs` file beside it. `cargo-llvm-cov` leaves that file out of the coverage, but it counts a test written inside the module as covered code, which makes the total look better than it is.
 
-Claude Code gets some of this earlier, from the hooks in `.claude/hooks` that `.claude/settings.json` turns on:
+**Hooks:** Claude Code gets some checks earlier, from `.claude/hooks`, which `.claude/settings.json` turns on:
 
 | Hook | When | What it does |
 |------|------|--------------|
@@ -539,6 +425,28 @@ Claude Code gets some of this earlier, from the hooks in `.claude/hooks` that `.
 | `check-before-stop.sh` | Before Claude finishes | Runs `just check-fast` when Rust, Cargo or lint files have uncommitted changes. |
 | `guard-checks.sh` | Before an edit | Asks the owner before a change to the lint settings, the Cargo, nextest or toolchain settings, a `justfile` variable, a recipe that `just check` runs, a CI workflow, a hook, the Claude Code settings or an existing golden file. It denies the edit when nobody can answer. |
 
-### Release builds
+## 11. Risks and technical debt
 
-`just snapshot` runs GoReleaser with `.goreleaser.v2.yaml` on macOS. It writes the six archives and `checksums.txt` to `dist/`, and it publishes nothing. `.goreleaser.yaml` and `release.yml` still release the Go version. The archive names of a snapshot carry the version of the last tag, not the one in `Cargo.toml`.
+- **The output of `git` can change** between versions, and new user settings can change it too. The fixed options in `src/git/command.rs` and `src/git/log.rs` cover those that are known.
+- **The Jira API can change.** Only `src/jira/` knows it.
+- **A wrong shipped ref finds nothing.** The run only prints which one it used. See `docs/solutions/logic-errors/cherry-picked-work-still-listed-as-new.md`.
+- **The Jira templates have their own copy of the commit line** of the built-in Markdown template. A change of the built-in one does not reach them.
+- **A shell command can go around `guard-checks.sh`.** Look at the lint settings, the checks and each `#[expect]` in the diff.
+- **No lint finds an error dropped with `_ = f()` or `drop(f())`.** Look for both in review.
+
+## 12. Keeping this document in sync
+
+When a change crosses one of these boundaries, update the section in the same commit. Keep the edit small. A wrong statement here is worse than none.
+
+| If you change | Update |
+|---------------|--------|
+| A module in `src/`: add, remove, rename, or move a responsibility | §5 |
+| `OUTER_MODULES` or the paths in `tests/layering.rs` | §5 |
+| A file in `src/config` or `src/cli` | The table in §5 |
+| The order of the steps in `src/cli/generate.rs` or `src/cli/render.rs`, or a component on a diagram | §6, with its sequence diagram |
+| What the program reads or writes, or a layer of the config | §3, §8 |
+| The build, the release or the supported systems | §7 |
+| A dependency in `Cargo.toml`, or the compiler | §2 for a new constraint, and the row in §9 |
+| A recipe of `just check`, a CI job, a hook, or a test that locks a contract | §10 |
+| The output, the exit codes or another part of the contract | §1, §10, and a row in §9 |
+| A decision that shapes structure, a contract or a trade-off | A row in §9, with the rejected options |
