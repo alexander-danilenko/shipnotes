@@ -348,6 +348,13 @@ Step by step:
 | **v2: a Go template is found by what fails, not by a pattern alone (#73)** | `{{ run .range_end }}` is valid `minijinja` and looks like Go, so a pattern never refuses a template. The pattern skips `{# #}`, `{% %}` and `{% raw %}`, where a user can keep the old template. It only adds the explanation when `minijinja` fails, or when the template reads a variable `end`: `{{ if .ungrouped }}x{{ end }}` is valid `minijinja`, and its `{{ end }}` is what a block in Go cannot do without. |
 | **v2: the Jira client follows redirects itself, and only on the same site (#75)** | The API token goes only to the site in `jira.base_url`, or to its `https` version when the config says `http`. A redirect to any other site stops with an error that names it, so a move or a login page is clear at once. v1 follows such a redirect. It keeps the token for a subdomain and for another port of the same host, so a config that depends on this works in v1 and stops here on purpose: the user must set `jira.base_url` to the final address. To any other host v1 sends no token, and then fails on the login page. `reqwest` also follows without the token, and it drops the token from `http` to `https` on one host, where v1 keeps it. Rejected: the redirects of `reqwest`, and following none, which breaks a config that works in v1. |
 | **v2: the Jira client prints nothing (#75)** | `jira::Client` returns tickets, keys or an error, as `git::Repository` does. The caller shows the progress, and warns when no ticket loads or the filter query matches nothing. So requests can run at the same time later (#58) without mixed messages. Rejected: a reporter inside the client, as in v1. |
+| **v2: `clap` reads the arguments, and the config overrides come out first (#74)** | `cli::args::parse` takes each `--<dotted.key>=` out with `config::Override::from_flag`, as v1 does, because `clap` cannot know the keys. A config flag without `=` gets its own error. `clap` exits with 2 for wrong arguments, but 2 means a failed gate here, so its error becomes our exit code 1. `init` and `render` are `clap` commands and win over a ref with the same name; `shipnotes -- render` reads the branch. Differences from v1: a long option needs two dashes (Go also took `-format`), and an empty `--format` is an error. Rejected: an option for each config key (a second list of keys), and the `color` feature of `clap` (the console already has colours). |
+| **v2: the current folder decides which repository is read, not `PWD` (#74)** | v1 looked at the variable `PWD` first. A program that starts another one in a folder, such as `make -C`, does not always update it, so v1 could read the wrong repository in silence. `--repo-dir` and `SHIPNOTES_REPO_DIR` still come first. |
+| **v2: `generated_at` is in UTC (#74)** | v1 wrote local time with its offset. The standard library does not know the offset, and UTC is the same moment in the same RFC 3339 form. `src/cli/clock.rs` computes it from `SystemTime`. Rejected: `chrono` or `time`, a new dependency for one line. |
+| **v2: a signal drops the run, and that kills its git processes (#74)** | `cli::run` waits for the command and for Ctrl-C or `SIGTERM` at the same time (on Windows only Ctrl-C). The exit code is 1, as in v1. The template and the writes run on their own thread, so a run that loops in a template or waits for a reader such as `less` stops too, which v1 did not do. The signal goes first when both are ready: Ctrl-C in a terminal also ends git, and a killed `git patch-id` looks like missing evidence, so v1 wrote notes without it. Rejected: a handler that calls `exit`, which leaves the git processes alone. |
+| **v2: the operating system reads the output path as written (#74)** | v1 removed each `..` and the folder before it as text. That names another file than the shell does when the folder is a link. So `-o new/../notes.md` creates `new` here. The message still shows the real path, without `..` and links in the folders, except on Windows, where Rust gives it a `\\?\` prefix that many programs cannot read. Rejected: a copy of Go's path cleaning. |
+| **v2: a reader that closes stdout early is no error (#74)** | `shipnotes -o - \| head` ends with the normal exit code, so a failed gate still gives 2. v1 died from `SIGPIPE`. Any other error on stdout is exit code 1. A message that cannot go to stderr is dropped, because the notes matter more. |
+| **v2: a configured feature that is not there yet stops the run (#74)** | Jira, the preprocessors, `init` and `render` give an error that says so, until their tickets land. Notes that ignore a part of the config would be wrong in silence. |
 
 ## 10. Quality requirements
 
@@ -436,6 +443,21 @@ The caller warns when the filter query matched nothing, because the domain print
 ### Markdown output
 
 `render::markdown::render` runs the template of `markdown.template` on the value that `render::json` writes, so the two cannot differ. `render::markdown::check` finds syntax errors and Go templates, and `config` calls it at each gate. The built-in template is in `templates/default.toml`, and the comment above it explains the language to users. The tests in `src/render/markdown/tests.rs` compare its output with the golden files that the Go version wrote. The errors name the line in the template, and the caller adds where the template is from.
+
+### Command line
+
+`main.rs` starts the `tokio` runtime, prints the error with its causes, and turns the result into the exit code. `cli::run` does the rest. The notes, `--help` and `--version` go to stdout, and every message goes to the `Console`, which is stderr.
+
+| File in `src/cli` | Holds |
+|--------|-------|
+| `args.rs` | The arguments, the help text and the config overrides. A new command is one entry of `Command`, and one arm in `cli::run`. |
+| `generate.rs` | The command without a name: load the config, read git, build, render, write, and report the release gate |
+| `inputs.rs` | The choice of the repository folder, the GitHub repository, the shipped ref and the range, with the notices for what git had to guess |
+| `output.rs` | The writes to stdout and to a file. A file is written in place, so links and permissions stay. |
+| `console.rs` | The messages and their colours. Colours need a terminal and no `NO_COLOR`. |
+| `clock.rs` | The time of the run in RFC 3339 |
+
+`generate::run` reports the gate only after the notes are written. The tickets load between `Repository::log` and `notes::build`. `tests/cli.rs` runs the real binary on temporary repositories, without the git settings, the home folder and the `SHIPNOTES_*` variables of the developer. Each run has a time limit that kills it, and on Unix also a limit of processor time that works when the test itself is gone.
 
 ### Reading git
 

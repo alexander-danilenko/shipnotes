@@ -1,0 +1,147 @@
+//! Generates the release notes: the command without a name.
+
+use std::env;
+use std::path::Path;
+
+use super::args::{Format, RunOptions};
+use super::{Console, Error, Outcome, clock, inputs, on_own_thread, output};
+use crate::config::{Config, Environment, FailCheck, Layers, Override};
+use crate::git::Repository;
+use crate::notes::model::{GateCheck, GateFailure, ReleaseNotes};
+use crate::notes::{self, Settings};
+use crate::render;
+
+#[cfg(test)]
+mod tests;
+
+/// Reads the config and git, writes the notes, and then reports the release gate.
+pub(super) async fn run(
+    options: RunOptions,
+    overrides: &[Override],
+    console: &mut Console<'_>,
+) -> Result<Outcome, Error> {
+    let environment = env::vars_os()
+        .map(|(name, value)| {
+            (
+                name.to_string_lossy().into_owned(),
+                value.to_string_lossy().into_owned(),
+            )
+        })
+        .collect();
+    let dir = inputs::repository_dir(options.repo_dir(), &environment)?;
+    console.header();
+    let config = load_config(&dir, &environment, overrides, console)?;
+    refuse_missing_features(&config)?;
+
+    let repository = Repository::new(&dir);
+    let settings = Settings {
+        generated_at: clock::now(),
+        repository_url: inputs::repository_url(&repository, &config.github, console).await?,
+        run: inputs::run_record(&repository, &config.git, options.reference(), console).await?,
+        groups: config.groups.into_iter().map(|group| group.name).collect(),
+        rules: config.routing,
+        fail_on: config.fail_on.into_iter().map(gate_check).collect(),
+    };
+    let run = &settings.run;
+    let commits = repository
+        .log(&run.range_start.hash, Some(&run.shipped_ref.r#ref))
+        .await?;
+    // The tickets load here: `TicketPatterns::keys_of_all` finds their keys, and `build` takes what Jira returned.
+    let notes = notes::build(&commits, &settings, None);
+
+    let output_file = options.output();
+    // A template can loop for a long time.
+    let render = move || {
+        let schema_url = schema_url(env!("CARGO_PKG_VERSION"));
+        let text = match options.format {
+            Format::Markdown => render::markdown::render(&config.markdown.template, &notes, &schema_url)?,
+            Format::Json => render::json::render(&notes, &schema_url)?,
+        };
+        Ok::<_, Error>((notes, text))
+    };
+    let (notes, text) = on_own_thread(render).await??;
+    let written_to = if let Some(file) = output_file {
+        let path = dir.join(file);
+        let real_path = on_own_thread(move || output::write_file(&path, &text)).await??;
+        real_path.display().to_string()
+    } else {
+        output::write_stdout(text).await?;
+        "stdout".to_owned()
+    };
+    console.success(&format!("\n✨ Generated release notes for {} commits", commits.len()));
+    console.note(&format!("📄 Written to: {written_to}"));
+    Ok(report_gate(&notes, console))
+}
+
+/// Loads the config of the repository in `dir`, and says what the user should know about it.
+fn load_config(
+    dir: &Path,
+    environment: &Environment,
+    overrides: &[Override],
+    console: &mut Console<'_>,
+) -> Result<Config, Error> {
+    let layers = Layers::read(dir)?;
+    if !layers.has_main_file {
+        console.note("No .shipnotes.toml found, so the defaults apply: the notes are one list without groups.");
+    }
+    if let Some(warning) = &layers.committed_token_warning {
+        console.warn(warning);
+    }
+    Ok(layers.finalize(environment, overrides)?)
+}
+
+/// Stops the run when the config turns on something that this version cannot do. Notes without it would be wrong.
+fn refuse_missing_features(config: &Config) -> Result<(), Error> {
+    if config.jira.enabled {
+        return Err(Error::NotAvailable("Jira (jira.enabled)"));
+    }
+    if !config.preprocessors.is_empty() {
+        return Err(Error::NotAvailable("rewriting links (preprocessors)"));
+    }
+    Ok(())
+}
+
+/// Returns the check of the notes for a check of the config.
+fn gate_check(check: FailCheck) -> GateCheck {
+    match check {
+        FailCheck::MissingTickets => GateCheck::MissingTickets,
+        FailCheck::Ungrouped => GateCheck::Ungrouped,
+    }
+}
+
+/// Returns the URL of the JSON Schema for the output of `version`. A development version has no tag, so its URL has the
+/// main branch.
+fn schema_url(version: &str) -> String {
+    let git_ref = if version.ends_with("-dev") {
+        "master".to_owned()
+    } else {
+        format!("v{version}")
+    };
+    format!(
+        "https://raw.githubusercontent.com/alexander-danilenko/shipnotes/{git_ref}/schema/shipnotes-output.schema.json"
+    )
+}
+
+/// Lists the gate failures of the written notes.
+fn report_gate(notes: &ReleaseNotes, console: &mut Console<'_>) -> Outcome {
+    if notes.gate_failures.is_empty() {
+        return Outcome::Success;
+    }
+    let lines: Vec<String> = notes
+        .gate_failures
+        .iter()
+        .map(|failure| format!("\n   {}", describe(notes, failure)))
+        .collect();
+    console.failure(&format!("\n🚫 Release gate failed ({}){}", lines.len(), lines.concat()));
+    Outcome::GateFailed
+}
+
+/// Describes a gate failure with the commit or the ticket that caused it.
+fn describe(notes: &ReleaseNotes, failure: &GateFailure) -> String {
+    let commit = notes.commits.get(&failure.commit);
+    let ticket = notes.tickets.get(&failure.ticket);
+    let cause = commit
+        .map(|commit| format!("{} {}", commit.short_hash, commit.topic))
+        .or_else(|| ticket.map(|ticket| format!("{} {}", ticket.key, ticket.title)));
+    format!("{}: {}", failure.reason, cause.unwrap_or_default())
+}

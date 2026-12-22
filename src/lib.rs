@@ -3,6 +3,7 @@
 //! This is the Rust version of shipnotes, in progress beside the released Go version. `ARCHITECTURE.md` lists the
 //! modules this crate gets and the layering rule that `tests/layering.rs` checks.
 
+pub mod cli;
 pub mod commit;
 pub mod config;
 pub mod git;
