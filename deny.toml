@@ -4,7 +4,8 @@ yanked = "deny"
 
 [licenses]
 # Permissive licenses only. A new entry is a decision, so add one only when a dependency needs it.
-allow = ["Apache-2.0", "MIT"]
+# The owner approved this list on 2026-12-22 for the dependencies of epic #59.
+allow = ["Apache-2.0", "BSD-3-Clause", "CDLA-Permissive-2.0", "ISC", "MIT", "Unicode-3.0", "Zlib"]
 unused-allowed-license = "allow"
 
 [bans]
