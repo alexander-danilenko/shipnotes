@@ -204,7 +204,7 @@ pub struct Secret(String);
 
 impl Secret {
     /// Hides `text`.
-    pub(super) fn new(text: impl Into<String>) -> Self {
+    pub(crate) fn new(text: impl Into<String>) -> Self {
         Self(text.into())
     }
 
