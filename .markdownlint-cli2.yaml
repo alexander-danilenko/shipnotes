@@ -39,4 +39,5 @@ ignores:
   - "node_modules"
   - ".remember"
   - "target"
+  - ".claude/worktrees"
   - "testdata"
