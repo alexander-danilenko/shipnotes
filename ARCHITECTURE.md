@@ -325,6 +325,9 @@ Step by step:
 | **v2: lints are picked by group, plus named `restriction` and `nursery` lints (#64)** | `Cargo.toml` turns on Clippy's `pedantic` and `cargo` groups, and names each lint against panics, direct printing, errors dropped with `let _ =` or `.ok();`, missing docs and silenced lints without a reason. Rejected: all of `restriction` (its lints contradict each other) and all of `nursery` (too many false positives). |
 | **v2: the layering test reads path tokens, and treats an unlisted module as domain (#64)** | `tests/layering.rs` expands `use` groups and `super` without a parser. It names the modules that may do I/O, so a new or renamed module is checked by default. Rejected: `syn`, a new dependency for one test, and a list of domain modules, which a rename would empty in silence. |
 | **v2: the owner approves an edit that can weaken a check (#66)** | Claude Code owns the code and the checks, so a hook stops it from loosening a check in silence. For `Cargo.toml` and the `justfile`, the hook compares the lints and the checks before and after the edit, so a new dependency or recipe stays free. A new `justfile` variable is not free, because an exported `RUSTFLAGS` can turn off every lint. In a permission mode without prompts it denies the edit, because nobody can approve it. Rejected: guarding the whole of both files (false alarms), and matching shell commands that write to these files (no simple pattern is reliable), so review the diff for those. |
+| **v2: the JSON output keeps the bytes of the Go version (#68)** | A diff of two saved documents then shows only real changes. `serde_json` already gives the same indent, key order and escapes, except that Go also escapes U+2028 and U+2029, so the renderer does that too. `testdata/cases/escaping.json` fixes the rules for both versions. One difference stays: for a byte that is not valid UTF-8, Go writes the escape `\ufffd`, and v2 writes the character U+FFFD itself, because a Rust string cannot hold the byte. Both read back as the same text. Rejected: a custom `serde_json` formatter (more code for the same bytes). |
+| **v2: every key of the JSON document is required when it is read (#68)** | The model refuses an unknown key, as Go does, and also a missing key and `null`, which Go took for an empty value. A missing list would otherwise disappear from the notes in silence, and an enum has no empty value. A key added in a later 2.x version needs a `serde` default, so that documents of older 2.x versions still load. Rejected: a default for every key. |
+| **v2: a small validator in the tests checks the golden files against the schema (#68)** | It knows only the keywords that `schemars` generates here, and fails on any other one, so no rule is skipped in silence. Rejected: the `jsonschema` crate as a dev-dependency, which adds about 40 crates to every test build for one test. It is the next step if the schemas need many more keywords. |
 
 ## 10. Quality requirements
 
@@ -392,6 +395,10 @@ flowchart LR
 ```
 
 A domain module uses no outer module, no `tokio` or `reqwest`, and no `std::env`, `std::fs`, `std::net` or `std::process`. `tests/layering.rs` checks this, also for the tests inside a domain module. A module is domain unless `OUTER_MODULES` in that test names it.
+
+### JSON output
+
+`notes::model` holds the types of the `--format=json` document, and `render::json` writes them. The JSON Schema in `schema/v2/` is generated from the same types, and its descriptions are their doc comments. `tests/schema.rs` fails when the committed file is out of date. To write it again, run `UPDATE_SCHEMAS=1 cargo test --test schema`. `tests/json_output.rs` compares the output with the golden files that the Go version wrote, and checks each golden file against the schema.
 
 ### Checks
 

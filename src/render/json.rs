@@ -1,0 +1,62 @@
+//! The `--format=json` output and its JSON Schema.
+
+use schemars::generate::SchemaSettings;
+use schemars::transform::RecursiveTransform;
+use schemars::{JsonSchema, Schema};
+use serde::Serialize;
+use serde_json::Value;
+
+use crate::notes::model::ReleaseNotes;
+
+/// The release notes that shipnotes writes with `--format=json`. A Markdown template (`markdown.template`) reads
+/// exactly this data, and `shipnotes render` takes it as input and rejects a key that this schema does not list. Each
+/// kind of item is a map keyed by hash, name or key, with an `*_order` list beside it, and items refer to each other
+/// by key. Every list and map is present, so an empty one is `[]` or `{}`, never `null`.
+#[derive(Serialize, JsonSchema)]
+#[schemars(title = "shipnotes JSON output", deny_unknown_fields)]
+struct Document<'a> {
+    /// The URL of this schema, pinned to the shipnotes version that wrote the file. It is optional for
+    /// `shipnotes render`. When it is present, its major version must match the shipnotes that reads the file.
+    #[serde(rename = "$schema")]
+    schema: &'a str,
+    /// The keys of the model, beside `$schema` in the same object.
+    #[serde(flatten)]
+    notes: &'a ReleaseNotes,
+}
+
+/// Writes the notes as JSON with a final newline, after a `$schema` key that holds `schema_url`.
+///
+/// The bytes are those of the Go version, which used `encoding/json` without HTML escaping: two-space indent, keys in
+/// field order, map keys sorted by byte.
+///
+/// # Errors
+///
+/// Fails only when `serde_json` cannot write the model.
+pub fn render(notes: &ReleaseNotes, schema_url: &str) -> serde_json::Result<String> {
+    let document = Document {
+        schema: schema_url,
+        notes,
+    };
+    // Go always escapes these two, because JavaScript once took them for line ends. They can only be inside a string.
+    let json = serde_json::to_string_pretty(&document)?
+        .replace('\u{2028}', r"\u2028")
+        .replace('\u{2029}', r"\u2029");
+    Ok(json + "\n")
+}
+
+/// Generates the JSON Schema of what [`render`] writes. The committed copy is in `schema/v2/`.
+#[must_use]
+pub fn schema() -> Schema {
+    SchemaSettings::draft2020_12()
+        .for_serialize()
+        .with_transform(RecursiveTransform(join_description_lines))
+        .into_generator()
+        .into_root_schema_for::<Document<'_>>()
+}
+
+/// Turns a wrapped doc comment into one line, so that the schema does not show where the source wraps.
+fn join_description_lines(schema: &mut Schema) {
+    if let Some(Value::String(description)) = schema.get_mut("description") {
+        *description = description.replace('\n', " ");
+    }
+}
