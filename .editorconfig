@@ -1,6 +1,5 @@
 # EditorConfig — https://editorconfig.org
-# Editor hints only. The real arbiters of Go style remain gofmt/gofumpt and
-# golangci-lint; nothing here reformats Go code.
+# Editor hints only. `just check` decides what is correct.
 root = true
 
 [*]
@@ -10,13 +9,6 @@ insert_final_newline = true
 trim_trailing_whitespace = true
 indent_style = space
 indent_size = 2
-
-# Go is tab-indented (gofmt's choice — do not switch to spaces, it would fight
-# gofmt). The 120 ruler matches the `lll` linter in .golangci.yml.
-[*.go]
-indent_style = tab
-indent_size = 4
-max_line_length = 120
 
 # rustfmt decides the Rust style (rustfmt.toml).
 [*.rs]

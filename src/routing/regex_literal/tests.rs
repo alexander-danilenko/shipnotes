@@ -90,47 +90,47 @@ fn a_valid_pattern_that_only_looks_like_lookaround_is_accepted() {
     assert!(matches("/[(?=]/", "="));
 }
 
-/// The known difference from v1, where these classes match ASCII only: there, every answer is the opposite.
+/// In version 1 these classes match ASCII only, so every answer there is the opposite.
 #[test]
 fn word_digit_space_and_boundary_classes_know_unicode() {
-    for (literal, text, in_v2) in [
+    for (literal, text, expected) in [
         (r"/^\w+$/", "größe", true),
         (r"/^\d+$/", "٤٢", true),
         (r"/^a\sb$/", "a\u{a0}b", true),
         (r"/\bfix/", "éfix", false),
     ] {
-        assert_eq!(matches(literal, text), in_v2, "{literal} on {text:?}");
+        assert_eq!(matches(literal, text), expected, "{literal} on {text:?}");
     }
     // An ASCII class still matches ASCII only.
     assert!(!matches("/^[0-9]+$/", "٤٢"));
     assert!(!matches(r"/^(?-u:\w)+$/", "größe"));
 }
 
-/// v1 also accepts these patterns, but there every answer is the opposite.
+/// Version 1 also accepts these patterns, but reads them as plain characters, so every answer there is the opposite.
 #[test]
-fn syntax_that_means_something_else_than_in_v1() {
-    for (literal, text, in_v2) in [
-        // In Go, a set operator in a class is plain characters.
+fn class_operators_nested_classes_and_word_boundaries_are_syntax() {
+    for (literal, text, expected) in [
+        // A set operator in a class.
         ("/^[a-z&&[^b]]$/", "c", true),
         ("/^[a-z--b]$/", "b", false),
         ("/^[a-z~~b]$/", "b", false),
-        // In Go, a bracket in a class is a plain character. Here it starts a nested class.
+        // A bracket in a class starts a nested class.
         ("/^[[A-Z]+]/", "[ABC] x", false),
         ("/^[[a]]$/", "a", true),
-        // In Go, the braces after a word boundary are plain characters.
+        // Braces after a word boundary name its kind.
         (r"/\b{start}/", "a", true),
         (r"/\b{end}/", "a", true),
         (r"/\b{start-half}/", "a", true),
         (r"/\b{end-half}/", "a", true),
-        // In Go, an escaped angle bracket is the character itself.
+        // An escaped angle bracket is a word boundary.
         (r"/\<tag\>/", "tag", true),
     ] {
-        assert_eq!(matches(literal, text), in_v2, "{literal} on {text:?}");
+        assert_eq!(matches(literal, text), expected, "{literal} on {text:?}");
     }
 }
 
 #[test]
-fn syntax_that_only_v1_accepts_is_an_error() {
+fn syntax_of_other_regex_engines_is_an_error() {
     for literal in [
         r"/\Qa.b\E/",
         r"/\101/",
@@ -145,14 +145,14 @@ fn syntax_that_only_v1_accepts_is_an_error() {
 }
 
 #[test]
-fn syntax_that_only_v2_accepts() {
+fn large_counts_repeated_stars_and_the_x_flag_are_accepted() {
     assert!(matches("/^a{1001}$/", &"a".repeat(1001)));
     assert!(matches("/^a**$/", "aa"));
     assert!(matches("/(?x) a b # comment/", "ab"));
 }
 
 #[test]
-fn syntax_that_both_versions_read_the_same() {
+fn common_syntax_keeps_its_usual_meaning() {
     for (literal, text, expected) in [
         (r"/a\z/", "a", true),
         (r"/a\z/", "a\n", false),

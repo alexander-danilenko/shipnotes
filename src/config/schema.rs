@@ -53,7 +53,7 @@ fn collect_keys(schema: &Json, path: &str, keys: &mut BTreeMap<String, Kind>) {
 }
 
 /// Generates the JSON Schema of the config files, with the defaults of the built-in config. The committed copy is in
-/// `schema/v2/`.
+/// `schema/`.
 ///
 /// # Errors
 ///

@@ -1,7 +1,7 @@
 //! The JSON of the Jira API, reduced to what the notes use. Jira can send `null` for a value that it does not have.
 //!
-//! A text with one half of a surrogate pair (`"\ud83d"`) is an error here. Version 1 put U+FFFD in its place.
-//! In a configured field it is no error: that field is blank.
+//! A text with one half of a surrogate pair (`"\ud83d"`) is an error here, except in a configured field:
+//! that field is blank.
 
 use std::collections::BTreeMap;
 

@@ -1,4 +1,4 @@
-//! What each template does with commits, and that its Markdown is that of the Go version.
+//! What each template does with commits, and that its Markdown is that of its golden file.
 
 use std::fs;
 use std::path::Path;

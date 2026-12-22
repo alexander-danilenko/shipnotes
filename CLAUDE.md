@@ -36,13 +36,13 @@ Write every shipped or documented `minijinja` template for a reader who has neve
 - **Errors:** one `thiserror` enum per module, and `anyhow` only in `main.rs`. Write messages as prose that tells the user what to do. A config problem names the key and its source.
 - **Dropped errors:** no lint finds `_ = f()` or `drop(f())` on a `Result`. Look for both in review.
 - **Docs:** say what an item is for or why it is so, not what the code does.
-- **Tests:** the name states the behavior. Port the cases of the Go test. Put unit tests in a `tests.rs` file beside the module. Prove a bug fix with a test that failed first.
+- **Tests:** the name states the behavior. Put unit tests in a `tests.rs` file beside the module. Prove a bug fix with a test that failed first.
 - **Dependencies:** only those in the "fixed list of dependencies" row of §9. Another one needs its own row first.
 - **Checks:** never weaken a check to make it pass. If a check is wrong, tell the owner.
 
 ### Golden files
 
-`testdata/cases/` holds the inputs and `testdata/golden/` the exact output. An existing golden file is the contract with v1: change the code, not the file. A new golden file is free. If the owner approves a change of the output, the commit message says why it changed.
+`testdata/cases/` holds the inputs and `testdata/golden/` the exact output. An existing golden file is the output contract: change the code, not the file. A new golden file is free. If the owner approves a change of the output, the commit message says why it changed.
 
 ### RustRover
 
@@ -53,14 +53,6 @@ RustRover has an MCP server. Pass the main checkout as the project path.
 - Lint the files you edited with `lint_files`.
 
 It does not index other worktrees: a result for a file there proves nothing, and a rename changes the main checkout. There, or when the IDE does not run, use `rg` and the compiler.
-
-## The Go code
-
-Until #85 deletes it, the Go code (`main.go`, `internal/`, `templates/*.yml`, `schema/*.json`) is the frozen reference for v1. When a ticket does not say otherwise, v2 behaves as the Go code does.
-
-- Change nothing in it, except for a bug fix that also goes to `master`.
-- Its tests read `templates/`, `schema/`, `testdata/` and the READMEs under `internal/`. After a change there, run `go build ./... && go vet ./... && go test ./... && golangci-lint run ./...`.
-- **File naming** (`<subject>.<role>.go`) and **Package READMEs:** `readme_sync_test.go` lists the roles and checks the READMEs.
 
 ## Keep ARCHITECTURE.md in sync
 

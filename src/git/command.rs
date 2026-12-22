@@ -77,7 +77,7 @@ pub(super) async fn pipe(mut producer: Command, mut consumer: Command) -> Result
     Ok(printed)
 }
 
-/// Decodes UTF-8 with one replacement character for each invalid byte, as version 1 does.
+/// Decodes UTF-8 with one replacement character for each invalid byte, which is part of the output contract.
 /// `String::from_utf8_lossy` writes fewer of them.
 fn text(bytes: &[u8]) -> String {
     let mut text = String::with_capacity(bytes.len());

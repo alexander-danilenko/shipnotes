@@ -35,7 +35,7 @@ pub enum ReadError {
 
 /// Reads the notes from the text of a document that [`render`](super::render) or shipnotes 1 wrote.
 ///
-/// A missing key and `null` give the empty value, as in shipnotes 1, so that a user can edit the document with `jq`.
+/// A missing key and `null` give the empty value, so that a user can edit the document with `jq`.
 ///
 /// # Errors
 ///

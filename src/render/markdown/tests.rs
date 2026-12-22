@@ -1,4 +1,4 @@
-//! The built-in template against the golden files of the Go version, and what a user's template can and cannot do.
+//! The built-in template against the golden files, and what a user's template can and cannot do.
 
 use std::fs;
 use std::path::Path;

@@ -119,7 +119,7 @@ impl Linker {
     }
 }
 
-/// Compiles `pattern` so that it matches only whole words. The boundaries are ASCII, as in v1: a key between letters of
+/// Compiles `pattern` so that it matches only whole words. The boundaries are ASCII, so a key between letters of
 /// a language without spaces is still found.
 fn whole_word(pattern: &str) -> Result<Regex, regex::Error> {
     Regex::new(&format!(r"(?-u:\b)(?:{pattern})(?-u:\b)"))

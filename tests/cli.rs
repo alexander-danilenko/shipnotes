@@ -38,8 +38,8 @@ routing = [
 ///
 /// The limit is 60 seconds of processor time, so a binary that loops stops also when a signal ended the test before it
 /// could kill the binary. Perl then unblocks every signal: a process gets the blocked signals of its parent, so when
-/// the program that started the tests blocks SIGINT, the binary would never see the signal that a test sends. This goes
-/// around a known difference from version 1, which unblocked the signals itself (ARCHITECTURE.md, section 9).
+/// the program that started the tests blocks SIGINT, the binary would never see the signal that a test sends.
+/// Section 9 of ARCHITECTURE.md tells why the binary does not unblock them itself.
 const START: &str = r#"
 ulimit -t 60 && exec /usr/bin/perl -MPOSIX -e '
     sigprocmask(SIG_SETMASK, POSIX::SigSet->new) && exec { $ARGV[0] } @ARGV;
@@ -716,7 +716,7 @@ fn a_relative_output_starts_at_the_repository_and_gets_its_folders() -> Fallible
     assert_eq!(run.code, Some(0), "{}", run.stderr);
     assert!(fixture.read("docs/new/notes.md")?.starts_with("## Changelog"));
 
-    // Version 1 takes these names too.
+    // A name can start with a dash.
     assert_eq!(fixture.run(&["-o", "-notes.md"])?.code, Some(0));
     assert!(fixture.read("-notes.md")?.starts_with("## Changelog"));
 

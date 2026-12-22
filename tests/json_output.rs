@@ -1,4 +1,4 @@
-//! Checks the JSON output against the golden files that the Go version wrote, and the golden files against the schema.
+//! Checks the JSON output against the golden files, and the golden files against the schema.
 
 use std::error::Error;
 use std::fs;
@@ -48,7 +48,7 @@ fn every_golden_file_is_valid_against_the_generated_schema() -> Result<(), Box<d
     Ok(())
 }
 
-/// Each edit breaks one rule of the contract. The schema must refuse it, or it is weaker than the hand-written one.
+/// Each edit breaks one rule of the contract. The schema and the reader must refuse it.
 #[test]
 fn the_schema_and_the_reader_refuse_a_broken_document() -> Result<(), Box<dyn Error>> {
     let edits = [

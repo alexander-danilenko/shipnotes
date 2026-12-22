@@ -38,21 +38,20 @@ pub(super) fn document<'a>(notes: &'a ReleaseNotes, schema_url: &'a str) -> impl
 
 /// Writes the notes as JSON with a final newline, after a `$schema` key that holds `schema_url`.
 ///
-/// The bytes are those of the Go version, which used `encoding/json` without HTML escaping: two-space indent, keys in
-/// field order, map keys sorted by byte.
+/// The bytes are part of the output contract: two-space indent, keys in field order, map keys sorted by byte.
 ///
 /// # Errors
 ///
 /// Fails only when `serde_json` cannot write the model.
 pub fn render(notes: &ReleaseNotes, schema_url: &str) -> serde_json::Result<String> {
-    // Go always escapes these two, because JavaScript once took them for line ends. They can only be inside a string.
+    // The contract escapes these two: JavaScript once took them for line ends. They can only be inside a string.
     let json = serde_json::to_string_pretty(&document(notes, schema_url))?
         .replace('\u{2028}', r"\u2028")
         .replace('\u{2029}', r"\u2029");
     Ok(json + "\n")
 }
 
-/// Generates the JSON Schema of what [`render`] writes. The committed copy is in `schema/v2/`.
+/// Generates the JSON Schema of what [`render`] writes. The committed copy is in `schema/`.
 #[must_use]
 pub fn schema() -> Schema {
     SchemaSettings::draft2020_12()

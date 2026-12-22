@@ -8,6 +8,8 @@ repository = "https://github.com/alexander-danilenko/shipnotes"
 readme = "README.md"
 keywords = ["changelog", "cli", "git", "jira", "release-notes"]
 categories = ["command-line-utilities", "development-tools"]
+# What the crate needs to build, plus its docs. Cargo adds the manifest and the lock file.
+include = ["/src", "/templates/*.toml", "/README.md", "/LICENSE"]
 publish = false
 
 # Smaller binaries for a slower release build: 6.3 MB, not 10.6 MB, with the planned dependencies on macOS arm64.

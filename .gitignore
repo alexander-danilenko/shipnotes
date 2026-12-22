@@ -10,9 +10,6 @@
 # GoReleaser build output (local `goreleaser build/release` runs).
 dist/
 
-# Built binary (produced by `go build -o shipnotes .`).
-/shipnotes
-
 # Rust build output, and the reports of `just mutants`.
 /target
 /mutants.out*
@@ -21,4 +18,3 @@ dist/
 .idea/
 .vscode/
 .DS_Store
-coverage.out

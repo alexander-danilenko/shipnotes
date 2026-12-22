@@ -22,7 +22,7 @@ fn the_committed_output_schema_is_current() -> Result<(), Box<dyn Error>> {
 
 /// Fails when the committed schema file differs from `schema`. With `UPDATE_SCHEMAS` set, it writes the file first.
 fn assert_current(file: &str, schema: &Schema) -> Result<(), Box<dyn Error>> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("schema/v2").join(file);
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("schema").join(file);
     let generated = serde_json::to_string_pretty(schema)? + "\n";
     if env::var_os("UPDATE_SCHEMAS").is_some() {
         fs::write(&path, &generated)?;

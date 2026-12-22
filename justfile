@@ -1,4 +1,4 @@
-# Checks for the Rust version. `just check` is the one command for people, Claude Code and CI.
+# The checks. `just check` is the one command for people, Claude Code and CI.
 #
 # Tools: rustup, just, cargo-nextest, cargo-llvm-cov, cargo-deny, cargo-machete and, for `just mutants`, cargo-mutants.
 # `just snapshot` also needs goreleaser, cargo-zigbuild, zig and macOS.

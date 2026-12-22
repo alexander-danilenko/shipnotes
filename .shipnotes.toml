@@ -3,9 +3,6 @@
 # The config for the release notes of shipnotes itself. Every commit subject in
 # this repository is release copy. Every key and its default is in
 # templates/default.toml.
-#
-# Version 1 still writes the notes of each release, and it reads .shipnotes.yml.
-# Until issue #85 deletes that file, change the groups and rules in both.
 
 # One group for each Conventional Commit type that this repository uses. A type
 # without a rule below (revert, style) is under "Ungrouped". When that happens,

@@ -329,8 +329,8 @@ fn text_of(headers: &HeaderMap, name: HeaderName) -> Option<&str> {
     headers.get(name)?.to_str().ok()
 }
 
-/// Returns the proxies that the environment names for requests to `site`. A site on this machine has none, as in
-/// version 1: a proxy cannot reach it, and must not see its token.
+/// Returns the proxies that the environment names for requests to `site`. A site on this machine has none:
+/// a proxy cannot reach it, and must not see its token.
 ///
 /// There is one for each scheme, because the site can redirect from `http` to `https`.
 fn proxies(site: &Url, variable: impl Fn(&str) -> Option<String>) -> reqwest::Result<Vec<Proxy>> {
@@ -360,7 +360,7 @@ fn proxies(site: &Url, variable: impl Fn(&str) -> Option<String>) -> reqwest::Re
 /// Returns the proxy that the environment names for the URLs of a `scheme`.
 ///
 /// With `socks5`, reqwest looks up the host name on this machine. Maybe only the proxy knows an internal host, so it
-/// must get the name, as in version 1. That is what `socks5h` means.
+/// must get the name. That is what `socks5h` means.
 fn proxy_for(scheme: &str, variable: impl Fn(&str) -> Option<String>) -> Option<String> {
     let proxy = first_set(&format!("{scheme}_proxy"), variable)?;
     Some(match proxy.strip_prefix("socks5://") {
