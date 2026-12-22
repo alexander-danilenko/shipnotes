@@ -13,6 +13,8 @@ pub(super) fn git(dir: &Path, arguments: &[&str]) -> Command {
     // Nobody may be there to type a password, so git does not ask in the terminal. Credential helpers, askpass programs
     // and SSH still work, and the last two can ask.
     command.current_dir(dir).env("GIT_TERMINAL_PROMPT", "0");
+    // It wins over the `--unified` option, so it would change the patches that are compared.
+    command.env_remove("GIT_DIFF_OPTS");
     command
 }
 

@@ -43,6 +43,13 @@ async fn git_does_not_ask_for_a_password_in_the_terminal() {
     assert_eq!(output(git(dir.path(), &show)).await.unwrap(), "0\n");
 }
 
+#[test]
+fn git_does_not_inherit_the_diff_options_of_the_environment() {
+    let command = git(Path::new("."), &["log"]);
+    let removed = (std::ffi::OsStr::new("GIT_DIFF_OPTS"), None);
+    assert!(command.as_std().get_envs().any(|variable| variable == removed));
+}
+
 #[tokio::test]
 async fn a_pipe_passes_more_data_than_its_buffer_holds() {
     let repository = TestRepository::new();

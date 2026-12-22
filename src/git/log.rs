@@ -11,6 +11,21 @@ const LOG: [&str; 4] = ["log", "--no-color", "--no-show-signature", "--encoding=
 /// One commit per record, which `-z` ends with a NUL byte. No message can have one, so no message can fake a commit.
 const RECORDS: [&str; 2] = ["-z", "--format=%H%n%an%n%B"];
 
+/// Undoes the one user setting that has no option. Without the space of an empty context line, `git patch-id` can end a
+/// patch too early, and different changes get the same id.
+const PATCH_CONFIG: [&str; 2] = ["-c", "diff.suppressBlankEmpty=false"];
+
+/// One patch per commit, for `git patch-id`. Context lines are part of the id, and it reads only the short form of a
+/// submodule update, so the settings of the user for these would hide copies.
+const PATCHES: [&str; 6] = [
+    "--patch",
+    "--unified=3",
+    "--inter-hunk-context=0",
+    "--submodule=short",
+    "--ignore-submodules=none",
+    "--format=commit %H",
+];
+
 impl Repository {
     /// Lists the commits after `range_start` up to `HEAD`, oldest first, with their shipped evidence.
     ///
@@ -61,9 +76,7 @@ impl Repository {
     /// Groups the hashes of the commits in `range` that make the same change. A merge or an empty commit has no patch,
     /// so it is in no group.
     async fn same_patches(&self, range: &str) -> Vec<Vec<String>> {
-        // The lines of context are part of the patch id, so a larger `diff.context` of the user would hide copies.
-        let options = ["--patch", "--unified=3", "--format=commit %H", range, "--"];
-        let patches = [&LOG[..], &options].concat();
+        let patches = [&PATCH_CONFIG[..], &LOG, &PATCHES, &[range, "--"]].concat();
         let printed = command::pipe(
             command::git(&self.dir, &patches),
             command::git(&self.dir, &["patch-id", "--stable"]),

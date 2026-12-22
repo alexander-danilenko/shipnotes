@@ -206,29 +206,96 @@ async fn both_copies_of_a_change_in_the_range_are_already_shipped() {
     }
 }
 
-/// With more lines of context, the patch of the fix has the line that only `master` changed.
-#[tokio::test]
-async fn a_larger_diff_context_of_the_user_does_not_hide_a_copy() {
-    let repository = TestRepository::new();
-    let lines = |first: &str, last: &str| format!("{first}\n{}{last}\n", "same\n".repeat(20));
-    let start = repository.commit("a.txt", lines("old", "old"), "Base commit");
-    repository.git(&["config", "diff.context", "30"]);
+/// Commits a fix on `develop` and `nearby` on `master`, copies the fix to `master` without a trailer, and merges
+/// `develop`. Asserts that both copies are found with each of the git `settings`.
+async fn assert_copies_are_found(
+    repository: &TestRepository,
+    fix: impl FnOnce() -> String,
+    nearby: impl FnOnce() -> String,
+    settings: &[(&str, &str)],
+) {
+    let start = repository.hash_of("HEAD");
     repository.git(&["checkout", "--quiet", "-b", "develop"]);
-    let original = repository.commit("a.txt", lines("old", "new"), "AB-1: urgent fix");
+    let original = fix();
     repository.git(&["checkout", "--quiet", "master"]);
-    repository.commit("a.txt", lines("new", "old"), "AB-2: nearby change");
+    nearby();
     repository.git(&["cherry-pick", &original]);
     let copy = repository.hash_of("HEAD");
     repository.git(&["merge", "--quiet", "--no-ff", "-m", "Merge develop", "develop"]);
 
+    for (key, value) in settings {
+        repository.git(&["config", key, value]);
+        let commits = repository.open().log(&start, None).await.unwrap();
+        assert_eq!(
+            evidence_in(&commits),
+            BTreeMap::from([
+                (original.as_str(), &[by(EvidenceMethod::PatchId, &copy)][..]),
+                (copy.as_str(), &[by(EvidenceMethod::PatchId, &original)][..]),
+            ]),
+            "{key}={value}"
+        );
+        repository.git(&["config", "--unset", key]);
+    }
+}
+
+/// With each setting, the patch of the fix has the line between its two parts, which only `master` changed.
+#[tokio::test]
+async fn a_larger_diff_context_of_the_user_does_not_hide_a_copy() {
+    let repository = TestRepository::new();
+    let same = "same\n".repeat(10);
+    let lines = |fixed: &str, between: &str| format!("{fixed}\n{same}{between}\n{same}{fixed}\n");
+    repository.commit("a.txt", lines("old", "old"), "Base commit");
+    assert_copies_are_found(
+        &repository,
+        || repository.commit("a.txt", lines("new", "old"), "AB-1: urgent fix"),
+        || repository.commit("a.txt", lines("old", "new"), "AB-2: nearby change"),
+        &[("diff.context", "30"), ("diff.interHunkContext", "30")],
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn submodule_settings_of_the_user_do_not_hide_a_copy() {
+    let repository = TestRepository::new();
+    let update_submodule = |digit: &str, message: &str| {
+        let entry = format!("160000,{},library", digit.repeat(40));
+        repository.git(&["update-index", "--add", "--cacheinfo", &entry]);
+        repository.git(&["commit", "--quiet", "-m", message]);
+        repository.hash_of("HEAD")
+    };
+    update_submodule("1", "Base commit");
+    assert_copies_are_found(
+        &repository,
+        || update_submodule("2", "AB-1: update the library"),
+        || repository.commit("a.txt", "a", "AB-2: other change"),
+        &[
+            ("diff.submodule", "log"),
+            ("diff.submodule", "diff"),
+            ("diff.ignoreSubmodules", "all"),
+        ],
+    )
+    .await;
+}
+
+/// With this setting, `git patch-id` miscounts the empty lines of the first part. It ends the patch in the second part,
+/// and does not see `b.txt`.
+#[tokio::test]
+async fn changes_that_differ_only_after_empty_lines_are_not_copies() {
+    let repository = TestRepository::new();
+    let lines = |text: &str| format!("{text}\n\n\n{}{text}\n", "same\n".repeat(10));
+    repository.git(&["config", "diff.suppressBlankEmpty", "true"]);
+    let start = repository.commit("a.txt", lines("old"), "Base commit");
+    for (branch, content) in [("develop", "one"), ("master", "two")] {
+        repository.git(&["checkout", "--quiet", "-B", branch, &start]);
+        fs::write(repository.dir.path().join("b.txt"), content).unwrap();
+        repository.git(&["add", "b.txt"]);
+        repository.commit("a.txt", lines("new"), content);
+    }
+    repository.git(&["merge", "--quiet", "-s", "ours", "-m", "Merge develop", "develop"]);
+
     let commits = repository.open().log(&start, None).await.unwrap();
-    assert_eq!(
-        evidence_in(&commits),
-        BTreeMap::from([
-            (original.as_str(), &[by(EvidenceMethod::PatchId, &copy)][..]),
-            (copy.as_str(), &[by(EvidenceMethod::PatchId, &original)][..]),
-        ])
-    );
+    assert_eq!(commits.len(), 3);
+    assert_eq!(evidence_in(&commits), BTreeMap::new());
 }
 
 #[tokio::test]
