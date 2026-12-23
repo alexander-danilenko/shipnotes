@@ -34,10 +34,12 @@ impl Pause {
 
     /// Waits until no pause is left. Another request can make the pause longer in the meantime.
     pub(super) async fn over(&self) {
+        let mut waited = None;
         while let Some(until) = self.end()
-            && until > Instant::now()
+            && waited != Some(until)
         {
             sleep_until(until).await;
+            waited = Some(until);
         }
     }
 

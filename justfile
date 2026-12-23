@@ -65,7 +65,8 @@ mutants base="origin/v2-rust":
     mkdir -p target
     @# The options undo user settings that change the diff into one cargo-mutants cannot read.
     git diff --default-prefix --no-ext-diff --no-color --merge-base {{ quote(base) }} -- '*.rs' > target/mutants.diff
-    cargo mutants --in-diff target/mutants.diff --test-tool nextest
+    @# Three at a time fit a GitHub runner, whose jobs end after six hours.
+    cargo mutants --in-diff target/mutants.diff --test-tool nextest --jobs 3
 
 # Build the archives of all six release targets into dist/, and publish nothing. It is slow, so `check` leaves it out.
 snapshot:

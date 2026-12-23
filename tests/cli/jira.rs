@@ -383,9 +383,14 @@ fn ctrl_c_stops_a_run_that_waits_for_both_first_requests() -> Fallible {
     jira.mount(Mock::given(any()).respond_with(late));
     let fixture = fixture(&["FE-1: a"])?;
 
-    let run = Running::start(&mut jira.shipnotes(&fixture, &[&filter()]))?;
+    let mut run = Running::start(&mut jira.shipnotes(&fixture, &[&filter()]))?;
     // The query does not wait for the tickets of the commits.
-    wait_until("both requests wait", || Ok(jira.queries()?.len() == 2))?;
+    wait_until("both requests wait", || {
+        if let Some(status) = run.0.try_wait()? {
+            return Err(format!("the run ended before both requests: {status}").into());
+        }
+        Ok(jira.queries()?.len() == 2)
+    })?;
     let start = Instant::now();
     unix::signal(&run, "-INT")?;
 

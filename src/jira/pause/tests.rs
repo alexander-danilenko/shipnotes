@@ -1,4 +1,5 @@
 use serde_json::json;
+use tokio::time::timeout;
 use wiremock::matchers::any;
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -18,7 +19,11 @@ async fn limited_jira(refusal: ResponseTemplate, times: u64) -> MockServer {
 
 /// Asks for `A-1`. Returns how many tickets came, or the error, and how many requests that took.
 async fn ask(client: &Client, server: &MockServer) -> (Result<usize, Error>, usize) {
-    let loaded = client.load(&keys(&["A-1"]), &[], None).await;
+    let asked = keys(&["A-1"]);
+    let load = client.load(&asked, &[], None);
+    let loaded = timeout(Duration::from_secs(10), load)
+        .await
+        .expect("no test waits this long");
     let requests = server.received_requests().await.unwrap().len();
     let loaded = loaded.map(|loaded| loaded.issues.len());
     (loaded.map_err(|failed| failed.error), requests)
