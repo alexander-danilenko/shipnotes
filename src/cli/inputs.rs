@@ -127,6 +127,8 @@ pub(super) async fn run_record(
             .filter(|remote| git::is_ref_name(remote))
             .unwrap_or_default(),
         jira_filter_jql: config.jira.filter_query().unwrap_or_default().to_owned(),
+        // `notes::build` sets it, because it knows the Jira site.
+        jira_filter_url: String::new(),
     })
 }
 

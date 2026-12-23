@@ -2,6 +2,7 @@
   "$schema": "https://example.com/shipnotes-output.schema.json",
   "generated_at": "2026-12-08T10:30:00Z",
   "repository_url": "https://github.com/acme/widgets",
+  "jira_url": "",
   "run": {
     "range_start": {
       "ref": "v1.0.0",
@@ -17,7 +18,8 @@
       "source": "default_branch"
     },
     "remote": "",
-    "jira_filter_jql": ""
+    "jira_filter_jql": "",
+    "jira_filter_url": ""
   },
   "commits": {
     "1111111ddddddddddddddddddddddddddddddddd": {

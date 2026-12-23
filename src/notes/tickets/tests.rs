@@ -76,26 +76,53 @@ fn a_key_names_its_project() {
     }
 }
 
+/// A Jira at this address that returned no tickets.
+fn jira(site: &str) -> Jira {
+    Jira {
+        patterns: patterns("/x/", None),
+        projects: Vec::new(),
+        fields: Vec::new(),
+        site: Url::parse(site).unwrap(),
+        issues: Vec::new(),
+        filter_keys: None,
+    }
+}
+
 #[test]
-fn a_ticket_url_has_only_the_origin_of_the_site() {
+fn every_jira_link_has_only_the_origin_of_the_site() {
     let cases = [
-        ("https://acme.atlassian.net", "https://acme.atlassian.net/browse/FE-1"),
-        (
-            "https://acme.atlassian.net/jira/",
-            "https://acme.atlassian.net/browse/FE-1",
-        ),
-        ("http://jira.test:8080/x?y#z", "http://jira.test:8080/browse/FE-1"),
-        ("https://user:secret@jira.test", "https://jira.test/browse/FE-1"),
+        ("https://acme.atlassian.net", "https://acme.atlassian.net"),
+        ("https://acme.atlassian.net/jira/", "https://acme.atlassian.net"),
+        ("http://jira.test:8080/x?y#z", "http://jira.test:8080"),
+        ("https://user:secret@jira.test", "https://jira.test"),
     ];
-    for (site, expected) in cases {
-        let jira = Jira {
-            patterns: patterns("/x/", None),
-            projects: Vec::new(),
-            fields: Vec::new(),
-            site: Url::parse(site).unwrap(),
-            issues: Vec::new(),
-            filter_keys: None,
-        };
-        assert_eq!(jira.resolve(&BTreeSet::from(["FE-1"]))[0].ticket.url, expected);
+    for (site, root) in cases {
+        let jira = jira(site);
+        assert_eq!(jira.site_root(), root);
+        assert_eq!(
+            jira.resolve(&BTreeSet::from(["FE-1"]))[0].ticket.url,
+            format!("{root}/browse/FE-1")
+        );
+        assert_eq!(jira.filter_url("x"), format!("{root}/issues/?jql=x"));
+    }
+}
+
+#[test]
+fn a_server_decodes_the_filter_url_to_the_original_query() {
+    let queries = [
+        r#"project = "My App" AND status != 'Done'"#,
+        "a&b=c#d+e%20f?g/h",
+        "summary ~ \"вход 修复 é 🚀\"",
+        "project = FE\r\n  ORDER BY created\n",
+        "(x) [y] <z>",
+    ];
+    for query in queries {
+        let url = jira("https://acme.atlassian.net").filter_url(query);
+        // These would end the link in Markdown.
+        assert!(!url.contains([' ', '\n', '(', ')', '<', '>']), "{url}");
+        let url = Url::parse(&url).unwrap();
+        assert_eq!((url.path(), url.fragment()), ("/issues/", None));
+        let pairs: Vec<_> = url.query_pairs().into_owned().collect();
+        assert_eq!(pairs, [("jql".to_owned(), query.to_owned())]);
     }
 }

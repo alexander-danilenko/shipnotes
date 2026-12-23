@@ -300,6 +300,7 @@ fn the_json_records_how_the_run_chose_its_inputs() -> Fallible {
     assert_eq!(topics(&notes), ["feat: a", "fix: b", "chore: c"]);
     assert_eq!(notes["groups_order"], json!(["Features", "Fixes", "Chores"]));
     assert_eq!(notes["repository_url"], "https://github.com/acme/widgets");
+    assert_eq!(notes["jira_url"], "");
     assert_eq!(
         notes["$schema"],
         "https://raw.githubusercontent.com/alexander-danilenko/shipnotes/master/schema/shipnotes-output.schema.json"
@@ -313,6 +314,7 @@ fn the_json_records_how_the_run_chose_its_inputs() -> Fallible {
             "shipped_ref": { "ref": "origin/main", "source": "default_branch" },
             "remote": "",
             "jira_filter_jql": "",
+            "jira_filter_url": "",
         })
     );
 
@@ -328,6 +330,7 @@ fn the_json_records_how_the_run_chose_its_inputs() -> Fallible {
             "shipped_ref": { "ref": "origin/main", "source": "config" },
             "remote": "origin",
             "jira_filter_jql": "",
+            "jira_filter_url": "",
         })
     );
 

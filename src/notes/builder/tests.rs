@@ -75,6 +75,7 @@ pub(in crate::notes) fn settings<const N: usize>(rules: [Rule; N]) -> Settings {
             },
             remote: "origin".into(),
             jira_filter_jql: String::new(),
+            jira_filter_url: String::new(),
         },
         groups: Vec::new(),
         rules: rules.into(),
@@ -793,6 +794,22 @@ fn the_github_links_are_empty_without_a_repository() {
         url: String::new(),
     };
     assert_eq!(notes.commits["a1"].pull_requests, [pull_request]);
+}
+
+#[test]
+fn the_jira_links_are_empty_without_jira_and_without_a_query() {
+    let mut settings = settings([]);
+    let links = |settings: &Settings, jira: Option<&Jira>| {
+        let notes = build(&[], settings, jira);
+        (notes.jira_url, notes.run.jira_filter_url)
+    };
+    let site = "https://acme.atlassian.net".to_owned();
+    assert_eq!(links(&settings, Some(&jira([]))), (site.clone(), String::new()));
+
+    settings.run.jira_filter_jql = "project=FE".into();
+    let filter = format!("{site}/issues/?jql=project%3DFE");
+    assert_eq!(links(&settings, Some(&jira([]))), (site, filter));
+    assert_eq!(links(&settings, None), (String::new(), String::new()));
 }
 
 /// The settings and the tickets of the two gate tests.

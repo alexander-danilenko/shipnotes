@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use regex::Regex;
-use url::Url;
+use url::{Url, form_urlencoded};
 
 use super::model::Ticket;
 use crate::commit::Commit;
@@ -80,6 +80,20 @@ pub struct ProjectName {
 }
 
 impl Jira {
+    /// Returns the root of the Jira site, without a slash at the end. A path or a password in `site` is not in it.
+    pub(super) fn site_root(&self) -> String {
+        self.site.origin().ascii_serialization()
+    }
+
+    /// Returns the page of the tickets that `jql` finds, or `""` when there is no query.
+    pub(super) fn filter_url(&self, jql: &str) -> String {
+        if jql.is_empty() {
+            return String::new();
+        }
+        let query: String = form_urlencoded::byte_serialize(jql.as_bytes()).collect();
+        format!("{}/issues/?jql={query}", self.site_root())
+    }
+
     /// Works out what the notes say about each ticket that a commit carries or the filter returned, oldest first.
     ///
     /// Tickets with an unknown creation time come last. The key decides between equal times, with its number compared
@@ -128,7 +142,7 @@ impl Jira {
                     .created
                     .as_ref()
                     .map_or_else(String::new, |created| created.as_str().to_owned()),
-                url: format!("{}/browse/{key}", self.site.origin().ascii_serialization()),
+                url: format!("{}/browse/{key}", self.site_root()),
                 match_filter: self.filter_keys.as_ref().is_none_or(|keys| keys.contains(key)),
                 missing_in_range: !is_carried,
                 commits: Vec::new(),

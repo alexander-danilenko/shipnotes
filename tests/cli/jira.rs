@@ -151,6 +151,9 @@ fn the_filter_marks_the_tickets_of_the_release_and_finds_the_missing_ones() -> F
     assert_eq!(notes["groups"]["Release"]["tickets_order"], json!(["FE-1"]));
     assert_eq!(notes["groups"]["Outside"]["tickets_order"], json!(["FE-2"]));
     assert_eq!(notes["run"]["jira_filter_jql"], QUERY);
+    assert_eq!(notes["jira_url"], jira.server.uri());
+    let filter_url = format!("{}/issues/?jql=fixVersion+%3D+2", jira.server.uri());
+    assert_eq!(notes["run"]["jira_filter_url"], filter_url);
     assert_eq!(
         jira.queries()?,
         [QUERY, r#"key IN ("FE-1","FE-2")"#, r#"key IN ("FE-3")"#]
@@ -206,7 +209,7 @@ fn a_run_with_nothing_to_ask_sends_no_request() -> Fallible {
     assert_eq!(run.code, Some(0), "{}", run.stderr);
     assert!(!run.stderr.contains("tickets"), "{}", run.stderr);
 
-    // With Jira off, the query is not in the notes either.
+    // With Jira off, the query and the links to Jira are not in the notes either.
     let arguments = [
         &filter(),
         "--jira.enabled=false",
@@ -220,6 +223,8 @@ fn a_run_with_nothing_to_ask_sends_no_request() -> Fallible {
     assert!(!run.stderr.contains("jira.filter.jql"), "{}", run.stderr);
     let notes: Value = serde_json::from_str(&run.stdout)?;
     assert_eq!(notes["run"]["jira_filter_jql"], "");
+    assert_eq!(notes["run"]["jira_filter_url"], "");
+    assert_eq!(notes["jira_url"], "");
     assert_eq!(notes["tickets"], json!({}));
 
     assert_eq!(jira.queries()?, [""; 0]);

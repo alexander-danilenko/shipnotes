@@ -93,6 +93,27 @@ fn the_reader_accepts_an_empty_value_that_the_schema_refuses() -> Result<(), Box
     Ok(())
 }
 
+/// Version 1 and the first builds of version 2 did not write the links to Jira.
+#[test]
+fn the_reader_accepts_a_document_without_the_links_to_jira() -> Result<(), Box<dyn Error>> {
+    for case in cases()? {
+        let mut document: Value = serde_json::from_str(&case.golden)?;
+        let mut remove = |pointer, key| document.pointer_mut(pointer)?.as_object_mut()?.remove(key);
+        assert!(remove("", "jira_url").is_some() && remove("/run", "jira_filter_url").is_some());
+
+        let mut expected: ReleaseNotes = serde_json::from_value(case.notes)?;
+        expected.jira_url.clear();
+        expected.run.jira_filter_url.clear();
+        assert_eq!(
+            render::json::read(&document.to_string())?,
+            expected,
+            "{} is read wrong",
+            case.name
+        );
+    }
+    Ok(())
+}
+
 /// Puts `value` at `pointer` in a golden file, and checks that the schema refuses the result.
 fn refused_by_the_schema(pointer: &str, value: &Value) -> Result<String, Box<dyn Error>> {
     let schema = render::json::schema().to_value();

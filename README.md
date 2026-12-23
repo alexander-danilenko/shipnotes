@@ -314,6 +314,7 @@ template = '''
 
 - This example leaves out the commits without a group. They are in the list `ungrouped`.
 - Links are complete: `commit.url`, `ticket.url` and the `url` of each item in `commit.pull_requests`. A URL is empty when the site is not known.
+- With Jira on, `jira_url` is the address of the Jira site. `[All tickets]({{ run.jira_filter_url }})` links to the Jira page with the tickets of `jira.filter.jql`. Without a query, `run.jira_filter_url` is empty.
 - Each group has its own `tickets` and `tickets_order`, so "a ticket, then its commits" is a plain loop. [`templates/jira_simple.toml`](templates/jira_simple.toml) does this.
 - A key that the data does not have is an error, so a typo leaves no gap in the notes.
 - `{%-` and `-%}` remove the blank space before and after a tag.

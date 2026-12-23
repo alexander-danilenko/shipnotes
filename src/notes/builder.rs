@@ -21,7 +21,7 @@ pub struct Settings {
     pub generated_at: String,
     /// The web page of the GitHub repository, without a slash at the end. Without it, the GitHub links are empty.
     pub repository_url: Option<String>,
-    /// How the run chose its inputs. The notes show it as it is.
+    /// How the run chose its inputs. The notes show it as it is, except that [`build()`] sets `jira_filter_url`.
     pub run: Run,
     /// The names of the configured groups, in the order of the output.
     pub groups: Vec<String>,
@@ -313,7 +313,11 @@ fn empty_notes(settings: &Settings, jira: Option<&Jira>) -> ReleaseNotes {
     ReleaseNotes {
         generated_at: settings.generated_at.clone(),
         repository_url: settings.repository_url.clone().unwrap_or_default(),
-        run: settings.run.clone(),
+        jira_url: jira.map_or_else(String::new, Jira::site_root),
+        run: Run {
+            jira_filter_url: jira.map_or_else(String::new, |jira| jira.filter_url(&settings.run.jira_filter_jql)),
+            ..settings.run.clone()
+        },
         commits: BTreeMap::new(),
         commits_order: Vec::new(),
         skipped_commits: BTreeMap::new(),

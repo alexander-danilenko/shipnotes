@@ -29,6 +29,9 @@ pub struct ReleaseNotes {
     /// The web address of the GitHub repository. `""` when no repository resolved.
     #[schemars(example = "https://github.com/acme/widgets")]
     pub repository_url: String,
+    /// The web address of the Jira site, without a path. `""` when Jira is off.
+    #[schemars(example = "https://acme.atlassian.net")]
+    pub jira_url: String,
     /// How the run chose its inputs: the range start and end, the shipped ref, the remote and the Jira filter query.
     pub run: Run,
     /// The commits in the notes, keyed by full hash. A commit that a rule's `skip` dropped is in `skipped_commits`
@@ -89,6 +92,9 @@ pub struct Run {
     /// The `jira.filter.jql` query of the run. `""` when Jira is off or no query is set.
     #[schemars(example = "fixVersion = 1.2.0")]
     pub jira_filter_jql: String,
+    /// The Jira page that lists the tickets of `jira_filter_jql`. `""` when Jira is off or no query is set.
+    #[schemars(example = "https://acme.atlassian.net/issues/?jql=fixVersion+%3D+1.2.0")]
+    pub jira_filter_url: String,
 }
 
 /// The commit that the range starts after (exclusive).

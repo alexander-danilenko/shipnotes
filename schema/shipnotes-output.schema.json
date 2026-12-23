@@ -50,6 +50,13 @@
         "type": "string"
       }
     },
+    "jira_url": {
+      "description": "The web address of the Jira site, without a path. `\"\"` when Jira is off.",
+      "type": "string",
+      "examples": [
+        "https://acme.atlassian.net"
+      ]
+    },
     "missing_tickets": {
       "description": "Keys of the tickets that the `jira.filter.jql` query returned and no commit in the range carries, oldest first. Each is in `tickets` with `missing_in_range` true. `[]` without a filter.",
       "type": "array",
@@ -144,6 +151,7 @@
     "$schema",
     "generated_at",
     "repository_url",
+    "jira_url",
     "run",
     "commits",
     "commits_order",
@@ -690,6 +698,13 @@
             "fixVersion = 1.2.0"
           ]
         },
+        "jira_filter_url": {
+          "description": "The Jira page that lists the tickets of `jira_filter_jql`. `\"\"` when Jira is off or no query is set.",
+          "type": "string",
+          "examples": [
+            "https://acme.atlassian.net/issues/?jql=fixVersion+%3D+1.2.0"
+          ]
+        },
         "range_end": {
           "description": "The last commit of the range.",
           "$ref": "#/$defs/RangeEnd"
@@ -716,7 +731,8 @@
         "range_end",
         "shipped_ref",
         "remote",
-        "jira_filter_jql"
+        "jira_filter_jql",
+        "jira_filter_url"
       ]
     },
     "ShippedEvidence": {
