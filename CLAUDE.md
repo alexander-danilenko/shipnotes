@@ -83,6 +83,20 @@ A pushed `v*` tag is a release. The owner alone pushes tags. Agents never create
 - The next version follows the commits since the last tag: a breaking change (`!`) is major, a `feat` is minor, anything else is a patch.
 - shipnotes writes the release body itself with the committed config. A commit under "Ungrouped" there means that the config needs a rule for its type.
 
+The steps for the owner:
+
+1. Run `just snapshot` on macOS. It checks the binaries in ways that the workflow does not.
+2. Set `version` in `Cargo.toml` and run `cargo check`, which updates `Cargo.lock`. Commit both as `build: release 2.0.0`, and bring the commit to `master` through a PR.
+3. Tag the merge commit and push only the tag: `git tag v2.0.0 && git push origin v2.0.0`. The workflow does the rest.
+4. If a job fails, use "Re-run failed jobs". If the job for GitHub failed after it created the release, first run `gh release delete v2.0.0`, which keeps the tag. If the workflow says that the tag is not the version in `Cargo.toml`, nothing was published: delete the tag and push a correct one. If the crate came from the wrong commit, release the next patch version, because crates.io never accepts the same version twice.
+5. After the release, set `version` to the next one with `-dev`, such as `2.1.0-dev`, and run `cargo check`. Commit both files as `build: start 2.1.0-dev`, and bring the commit to `master` through a PR. Without this step, development builds call themselves 2.0.0 and link to its schemas.
+
+The first release on crates.io needs a token, because trusted publishing cannot create a crate:
+
+1. Before the tag, create a token on crates.io with the scope `publish-new`, only for the crate `shipnotes`, that expires soon. Run `gh secret set CARGO_REGISTRY_TOKEN` and paste it.
+2. After the release, open the settings of the crate on crates.io and add a trusted publisher: this repository, with the workflow `release.yml`.
+3. Run `gh secret delete CARGO_REGISTRY_TOKEN`, and revoke the token on crates.io.
+
 ## Tickets
 
 Work is tracked as GitHub issues on the project board linked to this repository. Find its number with `gh repo view --json projectsV2 -q '.projectsV2.Nodes[] | "\(.number) \(.title)"'`.

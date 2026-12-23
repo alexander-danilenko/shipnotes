@@ -1,50 +1,122 @@
-# Publishes a release when a v* tag is pushed: the author tags a commit on
-# master by hand (git tag v1.2.0 && git push origin v1.2.0), and this workflow
-# runs GoReleaser (.goreleaser.yaml) on that tag. The tag is the one source of
-# the version: Go embeds it in the binary, and `shipnotes --version` reports it.
-# The release notes are written by shipnotes itself, built from the tagged
-# commit and configured by .shipnotes.yml; if it fails, nothing is published.
-name: release
+# Publishes a release when the owner pushes a v* tag: the archives on GitHub, then the crate on crates.io. The steps
+# for the owner are in CLAUDE.md, section "Releases".
+#
+# A published crate version can never be deleted, so crates.io comes last, and nothing is published before every check
+# passed. When a job fails, use "Re-run failed jobs": the jobs that published something do not run again.
+name: Release
 
 on:
   push:
     tags: ["v*"]
 
 permissions:
-  contents: write # create the release and upload the binaries
+  contents: read
+
+env:
+  # The versions are those in rust.yml. Dependabot does not read this list, so raise them by hand, in both files.
+  TOOLS: just@1.60.0,cargo-nextest@0.9.154,cargo-llvm-cov@0.9.4,cargo-deny@0.22.3,cargo-machete@0.10.1
 
 jobs:
-  release:
-    name: Publish release
-    runs-on: ubuntu-latest
+  # No job restores a build cache: a release must not contain what another run left behind.
+  check:
+    name: Check the tag and the code
+    runs-on: macos-26 # rust.yml tests on Linux only
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      - name: Fail when the tag is not the version in Cargo.toml
+        run: |
+          version=$(cargo metadata --locked --no-deps --format-version 1 | jq --raw-output '.packages[0].version')
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but the version in Cargo.toml is $version. Nothing was published. Delete the tag, then tag the commit whose Cargo.toml has the version of the release."
+            exit 1
+          fi
+
+      - name: Install the compiler from rust-toolchain.toml
+        run: rustup toolchain install
+
+      - name: Install the tools
+        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        with:
+          tool: ${{ env.TOOLS }}
+          fallback: none
+
+      - name: Run every check
+        run: just check
+
+      # This also builds the packed crate, so the last job can upload it without a build.
+      - name: Try to publish the crate
+        run: cargo publish --dry-run --locked
+
+  github:
+    name: Publish the archives on GitHub
+    needs: check
+    runs-on: macos-26 # the macOS binaries link to Apple's Security framework
+    permissions:
+      contents: write # create the release and upload the archives
     steps:
       - name: Check out the repository
         uses: actions/checkout@v7
         with:
           fetch-depth: 0 # shipnotes reads the full history and the tags
 
-      - name: Set up Go
-        uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
+      - name: Install the compiler from rust-toolchain.toml
+        run: rustup toolchain install
 
-      # Never publish a commit whose tests fail.
-      - name: Run the tests
-        run: go test ./...
-
-      # The range starts at the v* tag before the pushed one: describing the
-      # tag's parent skips the pushed tag itself. The notes go to the runner's
-      # temp folder because GoReleaser refuses a dirty work tree.
-      - name: Write the release notes
+      # The range starts at the v* tag before the pushed one: the parent of the tagged commit does not see the pushed
+      # tag. The notes go to the temp folder of the runner, because GoReleaser refuses a changed work tree.
+      - name: Write the release notes with the shipnotes of this commit
         run: |
           previous_tag=$(git describe --tags --abbrev=0 --match 'v*' "$GITHUB_REF_NAME^")
-          go run . "$previous_tag" -o "$RUNNER_TEMP/release-notes.md"
+          cargo run --locked -- "$previous_tag" -o "$RUNNER_TEMP/release-notes.md"
 
-      - name: Run GoReleaser
-        uses: goreleaser/goreleaser-action@v7
+      - name: Install Zig, the linker for the other systems
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
         with:
-          version: "~> v2"
-          # --release-notes, not --release-notes-tmpl: a commit subject may contain "{{".
+          version: 0.17.1
+          use-cache: false
+
+      - name: Install cargo-zigbuild
+        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        with:
+          tool: cargo-zigbuild@0.25.1
+          fallback: none
+
+      - name: Build and publish the archives
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: v2.16.0
+          # Not --release-notes-tmpl: a commit subject can contain "{{".
           args: release --clean --release-notes=${{ runner.temp }}/release-notes.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  crate:
+    name: Publish the crate on crates.io
+    needs: github
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # prove to crates.io that this workflow runs in this repository
+    env:
+      HAS_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN != '' }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      - name: Install the compiler from rust-toolchain.toml
+        run: rustup toolchain install
+
+      # Trusted publishing: crates.io gives this run a token for 30 minutes. It cannot create a new crate, so the first
+      # release uses the secret CARGO_REGISTRY_TOKEN. The owner deletes the secret after that.
+      - name: Get a token from crates.io
+        id: auth
+        if: env.HAS_TOKEN == 'false'
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+
+      # --no-verify: the first job built this package, and here no build script of a dependency can read the token.
+      - name: Publish the crate
+        run: cargo publish --locked --no-verify
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN || steps.auth.outputs.token }}

@@ -69,7 +69,7 @@ mutants base="origin/v2-rust":
 
 # Build the archives of all six release targets into dist/, and publish nothing. It is slow, so `check` leaves it out.
 snapshot:
-    goreleaser release --snapshot --clean --config .goreleaser.v2.yaml
+    goreleaser release --snapshot --clean
     @# A new compiler can change the default of the musl targets to dynamic linking.
     file dist/*-linux-musl/shipnotes
     @test "$(file dist/*-linux-musl/shipnotes | grep -c 'static')" -eq 2 \

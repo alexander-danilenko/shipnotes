@@ -22,9 +22,6 @@ indent_size = 4
 indent_style = space
 indent_size = 2
 
-[Makefile]
-indent_style = tab
-
 # Output contract: the golden files are locked byte-for-byte by the golden
 # tests. Do not trim whitespace or touch final newlines here, or the goldens
 # drift and tests break.
