@@ -10,15 +10,14 @@ on:
 permissions:
   contents: read
 
-# A new push to a pull request cancels its older run. A branch push never cancels or waits: each run tests the mutants
-# of its own lines only, so no later run would do the work of a cancelled one.
+# A new push to a pull request cancels its older run. A branch push never cancels one, so every push has its result.
 concurrency:
   group: rust-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 env:
   # Dependabot does not read this list, so raise the versions by hand. rust-toolchain.toml sets the Rust version.
-  TOOLS: just@1.60.0,cargo-nextest@0.9.154,cargo-llvm-cov@0.9.4,cargo-mutants@27.1.0,cargo-deny@0.22.3,cargo-machete@0.10.1
+  TOOLS: just@1.60.0,cargo-nextest@0.9.154,cargo-llvm-cov@0.9.4,cargo-deny@0.22.3,cargo-machete@0.10.1
 
 jobs:
   # Reads the checks from the justfile, so a recipe added to `just check` cannot be forgotten here.
@@ -74,45 +73,10 @@ jobs:
       - name: Run the check
         run: just ${{ matrix.recipe }}
 
-  mutants:
-    name: just mutants
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check out the repository
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0 # the diff needs the commit before the push, or the base branch
-
-      - name: Install the compiler from rust-toolchain.toml
-        run: rustup toolchain install
-
-      - name: Restore the build cache
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          cache-bin: false # an old tool from the cache must not replace a pinned one
-
-      - name: Install the tools
-        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
-        with:
-          tool: ${{ env.TOOLS }}
-          fallback: none
-
-      # The base is the commit before the push. That commit is missing for a new branch (the hash is all zeros) and
-      # after some force-pushes: then the base is master. A pull request always uses its base branch, because its own `before`
-      # covers the last push only.
-      - name: Test the changed lines with mutants
-        env:
-          BEFORE: ${{ github.event_name == 'push' && github.event.before || '' }}
-        run: |
-          base="origin/${GITHUB_BASE_REF:-master}"
-          if git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then base=$BEFORE; fi
-          echo "Base: $base"
-          just mutants "$base"
-
   # The one name for a branch ruleset to require. It always runs, because GitHub accepts a skipped check as passed.
   result:
     name: Rust checks
-    needs: [list, check, mutants]
+    needs: [list, check]
     if: always()
     runs-on: ubuntu-latest
     steps:

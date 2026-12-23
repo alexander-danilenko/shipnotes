@@ -65,8 +65,11 @@ mutants base="origin/v2-rust":
     mkdir -p target
     @# The options undo user settings that change the diff into one cargo-mutants cannot read.
     git diff --default-prefix --no-ext-diff --no-color --merge-base {{ quote(base) }} -- '*.rs' > target/mutants.diff
-    @# Three at a time fit a GitHub runner, whose jobs end after six hours.
-    cargo mutants --in-diff target/mutants.diff --test-tool nextest --jobs 3
+    cargo mutants --in-diff target/mutants.diff --test-tool nextest --jobs 4
+
+# Run `just mutants` before each `git push`, on the lines that the push changes.
+install-git-hooks:
+    git config core.hooksPath .githooks
 
 # Build the archives of all six release targets into dist/, and publish nothing. It is slow, so `check` leaves it out.
 snapshot:

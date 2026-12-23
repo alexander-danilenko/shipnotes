@@ -370,7 +370,8 @@ A number such as (#59) is the GitHub issue with the discussion. "Version 1" is t
 | **Edition 2024, pinned to one stable compiler (#59)** | People, Claude Code and CI get the same compiler and lints, so an update is a deliberate commit. There is no promise for older compilers. |
 | **The JSON Schemas are generated from the Rust types (#59)** | A test fails when a committed schema is out of date, so the two cannot drift. The schema of a routing rule is written by hand, because a rule holds built conditions, so tests feed each of its keys to the decoder. Rejected: hand-written schemas. |
 | **A small validator in the tests checks the golden files against the schema (#68)** | It fails on a keyword that it does not know, so no rule is skipped in silence. Rejected: the `jsonschema` crate, which adds about 40 crates for one test. It is the next step if the schemas need many more keywords. |
-| **`just check` is the one check command, and CI reads its list (#64, #65)** | A green local run means a green CI run, and a new recipe gets its CI job with no second list. The coverage run is the test run. CI never cancels the run of a branch push, because `just mutants` tests only the lines of its own push. Tools and actions are pinned. Rejected: a CI job written out for each recipe. |
+| **`just check` is the one check command, and CI reads its list (#64, #65)** | A green local run means a green CI run, and a new recipe gets its CI job with no second list. The coverage run is the test run. CI never cancels the run of a branch push. Tools and actions are pinned. Rejected: a CI job written out for each recipe. |
+| **Mutants run before a push, not in CI (#82)** | They are slow, and a pull request tests all its lines again after each push: about 1,000 mutants for version 2. The git hook `.githooks/pre-push` runs `just mutants` on the lines of the push, on the machine of the developer. A clone without `just install-git-hooks`, or a push with `--no-verify`, skips it, and CI does not notice. Rejected: a CI job for each push, and one that is started by hand. |
 | **A line coverage floor that can only go up (#59)** | It started at 92%, the total of version 1. The number is `coverage_floor` in the `justfile`. |
 | **Lints by group, plus named `restriction` and `nursery` lints (#64)** | `Cargo.toml` turns on `pedantic` and `cargo`, and names each lint against panics, direct printing, dropped errors and missing docs. Rejected: all of `restriction` (its lints contradict each other) and all of `nursery` (too many false positives). |
 | **The layering test reads path tokens, and treats an unlisted module as domain (#64)** | A new or renamed module is checked by default. Rejected: `syn`, a new dependency for one test, and a list of domain modules, which a rename would empty in silence. |
@@ -406,9 +407,9 @@ A number such as (#59) is the GitHub issue with the discussion. "Version 1" is t
 | `machete` | A dependency is not used. |
 | `hooks` | A test of the Claude Code hooks fails. |
 
-`just check-fast` runs only the first three. `just mutants <base>` plants bugs in the lines changed since `<base>`, and fails when the tests do not notice one. It is slow, so it is not part of `just check`.
+`just check-fast` runs only the first three. `just mutants <base>` plants bugs in the lines changed since `<base>`, and fails when the tests do not notice one. It is slow, so it is not part of `just check`. After `just install-git-hooks`, `.githooks/pre-push` runs it before each push of a branch.
 
-CI runs `just check-fast` (the first three) as one job and each other recipe as its own job, and `just mutants` on the lines of the push or the pull request. The job `Rust checks` passes only when all the others pass, so a branch ruleset needs only that name.
+CI runs `just check-fast` (the first three) as one job and each other recipe as its own job. It runs no mutants. The job `Rust checks` passes only when all the others pass, so a branch ruleset needs only that name.
 
 **What the tests lock:**
 

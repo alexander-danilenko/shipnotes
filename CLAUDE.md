@@ -70,6 +70,7 @@ A change that crosses an architectural boundary updates `ARCHITECTURE.md` in the
 ## Git
 
 - **Commit messages** are `type(scope): description`. Every subject is release copy: it appears in the release notes.
+- **Run `just install-git-hooks` once in a clone.** Each `git push` then tests the changed lines with mutants. An agent never pushes with `--no-verify`.
 - **Stage files by name.** Never use `git add -A` or `git add .`.
 - **No AI or tool attribution** in commits, PRs or issues.
 - **Work on v2 is committed directly to `v2-rust`,** with no PR per ticket. Agents commit there without asking after `just check` passed once. They do not push: the owner decides when. Never force-push.
