@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 env:
-  # The versions are those in rust.yml. Dependabot does not read this list, so raise them by hand, in both files.
+  # The versions are those in checks.yml. Dependabot does not read this list, so raise them by hand, in both files.
   TOOLS: just@1.60.0,cargo-nextest@0.9.154,cargo-llvm-cov@0.9.4,cargo-deny@0.22.3,cargo-machete@0.10.1
 
 jobs:

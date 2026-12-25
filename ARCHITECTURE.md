@@ -240,7 +240,7 @@ sequenceDiagram
 - **Release:** the owner pushes a `v*` tag, and nothing else publishes. The GitHub release has six archives and `checksums.txt`, and shipnotes writes its text.
 - **Archives:** `just archive <target>` builds one, on every machine in the same way. `just snapshot` builds all six on macOS and publishes nothing.
 - **Workflow:** `.github/workflows/release.yml` checks the tag and the code, builds the archives in parallel, publishes them with the notes, and then the crate. The two release rows with (#86) in §9 have the reasons.
-- **CI:** `.github/workflows/rust.yml` runs on every push to `master` and on every pull request (§10).
+- **CI:** `.github/workflows/checks.yml` runs on every push to `master` and on every pull request (§10).
 
 ## 8. Crosscutting concepts
 
@@ -408,7 +408,7 @@ A number such as (#59) is the GitHub issue with the discussion. The rows describ
 
 `just check-fast` runs only the first three. `just mutants <base>` plants bugs in the lines changed since `<base>`, and fails when the tests do not notice one. It is slow, so it is not part of `just check`. After `just install-git-hooks`, `.githooks/pre-push` runs it before each push of a branch.
 
-CI runs `just check-fast` (the first three) as one job and each other recipe as its own job. It runs no mutants. The job `Rust checks` passes only when all the others pass, so a branch ruleset needs only that name.
+CI runs `just check-fast` (the first three) as one job and each other recipe as its own job. It runs no mutants. The job `All checks` passes only when all the others pass, so a branch ruleset needs only that name.
 
 **What the tests lock:**
 
