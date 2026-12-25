@@ -61,7 +61,7 @@ hooks:
     .claude/hooks/test.sh
 
 # Fail when a bug planted in a line changed since `base` passes the tests. Run `git add` on new files first.
-mutants base="origin/v2-rust":
+mutants base="origin/master":
     mkdir -p target
     @# The options undo user settings that change the diff into one cargo-mutants cannot read.
     git diff --default-prefix --no-ext-diff --no-color --merge-base {{ quote(base) }} -- '*.rs' > target/mutants.diff

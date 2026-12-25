@@ -1,10 +1,10 @@
-# Checks the Rust version on every push to v2-rust and master, and on every pull request. Each check is a recipe of
-# the justfile, so a check that passes here also passes on your machine. It publishes nothing.
+# Checks the code on every push to master and on every pull request. Each check is a recipe of the justfile, so a check
+# that passes here also passes on your machine. It publishes nothing.
 name: Rust
 
 on:
   push:
-    branches: [master, v2-rust]
+    branches: [master]
   pull_request:
 
 permissions:

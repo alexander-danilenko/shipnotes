@@ -137,8 +137,6 @@ jobs:
     permissions:
       contents: read
       id-token: write # prove to crates.io that this workflow runs in this repository
-    env:
-      HAS_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN != '' }}
     steps:
       - name: Check out the repository
         uses: actions/checkout@v7
@@ -146,15 +144,13 @@ jobs:
       - name: Install the compiler from rust-toolchain.toml
         run: rustup toolchain install
 
-      # Trusted publishing: crates.io gives this run a token for 30 minutes. It cannot create a new crate, so the first
-      # release uses the secret CARGO_REGISTRY_TOKEN. The owner deletes the secret after that.
+      # Trusted publishing: crates.io gives this run a token for 30 minutes, so the repository stores no secret for it.
       - name: Get a token from crates.io
         id: auth
-        if: env.HAS_TOKEN == 'false'
         uses: rust-lang/crates-io-auth-action@v1
 
       # --no-verify: the first job built this package, and here no build script of a dependency can read the token.
       - name: Publish the crate
         run: cargo publish --locked --no-verify
         env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN || steps.auth.outputs.token }}
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
