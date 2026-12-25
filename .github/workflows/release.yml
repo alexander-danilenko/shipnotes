@@ -37,7 +37,7 @@ jobs:
         run: rustup toolchain install
 
       - name: Install the tools
-        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        uses: taiki-e/install-action@v2
         with:
           tool: ${{ env.TOOLS }}
           fallback: none
@@ -72,19 +72,19 @@ jobs:
           cargo run --locked -- "$previous_tag" -o "$RUNNER_TEMP/release-notes.md"
 
       - name: Install Zig, the linker for the other systems
-        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        uses: mlugg/setup-zig@v2
         with:
           version: 0.17.1
           use-cache: false
 
       - name: Install cargo-zigbuild
-        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        uses: taiki-e/install-action@v2
         with:
           tool: cargo-zigbuild@0.25.1
           fallback: none
 
       - name: Build and publish the archives
-        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        uses: goreleaser/goreleaser-action@v7
         with:
           version: v2.16.0
           # Not --release-notes-tmpl: a commit subject can contain "{{".
@@ -113,7 +113,7 @@ jobs:
       - name: Get a token from crates.io
         id: auth
         if: env.HAS_TOKEN == 'false'
-        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        uses: rust-lang/crates-io-auth-action@v1
 
       # --no-verify: the first job built this package, and here no build script of a dependency can read the token.
       - name: Publish the crate
