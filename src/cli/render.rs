@@ -35,7 +35,7 @@ pub(super) async fn run(
     let notes = json::read(&text).map_err(|source| Error::SavedNotes { input, source })?;
 
     // A template can loop for a long time.
-    let render = move || markdown::render(&template, &notes, &generate::schema_url(env!("CARGO_PKG_VERSION")));
+    let render = move || markdown::render(&template, &notes, generate::SCHEMA_URL);
     let markdown = on_own_thread(render).await?.map_err(|source| match template_file {
         Some(file) => Error::TemplateFile { file, source },
         None => Error::Template(source),

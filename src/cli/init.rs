@@ -26,16 +26,14 @@ pub(super) enum Template {
 }
 
 impl Template {
-    /// Returns the config to write. Its links name the files of `version`, so that an editor checks the config with the
-    /// schema of the program that wrote it.
-    fn config(self, version: &str) -> String {
-        let text = match self {
+    /// Returns the config to write.
+    fn config(self) -> &'static str {
+        match self {
             Self::Conventional => include_str!("../../templates/conventional.yml"),
             Self::JiraSimple => include_str!("../../templates/jira_simple.yml"),
             Self::JiraConventional => include_str!("../../templates/jira_conventional.yml"),
             Self::Example => include_str!("../../templates/example.yml"),
-        };
-        text.replace("/master/", &format!("/v{version}/"))
+        }
     }
 }
 
@@ -49,9 +47,9 @@ pub(super) async fn run(options: InitOptions, console: &mut Console<'_>) -> Resu
     if other.symlink_metadata().is_ok() {
         return Err(Error::ConfigExists(other));
     }
-    let text = options.template.config(env!("CARGO_PKG_VERSION"));
+    let text = options.template.config();
     let new_file = path.clone();
-    on_own_thread(move || output::create_file(&new_file, &text)).await??;
+    on_own_thread(move || output::create_file(&new_file, text)).await??;
 
     console.success(&format!("✨ Wrote {}", path.display()));
     console.note("Next: change it to fit your repository, commit it, and run `shipnotes`.");

@@ -311,11 +311,7 @@ fn the_json_records_how_the_run_chose_its_inputs() -> Fallible {
     assert_eq!(notes["jira_url"], "");
     assert_eq!(
         notes["$schema"],
-        concat!(
-            "https://raw.githubusercontent.com/alexander-danilenko/shipnotes/v",
-            env!("CARGO_PKG_VERSION"),
-            "/schema/shipnotes-output.schema.json"
-        )
+        "https://raw.githubusercontent.com/alexander-danilenko/shipnotes/master/schema/shipnotes-output.schema.json"
     );
     let range_end = json!({ "ref": "HEAD", "hash": head });
     assert_eq!(

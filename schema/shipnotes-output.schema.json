@@ -5,7 +5,7 @@
   "type": "object",
   "properties": {
     "$schema": {
-      "description": "The URL of this schema, pinned to the shipnotes version that wrote the file. It is optional for `shipnotes render`. When it names a version, that must be 2.x.",
+      "description": "The URL of this schema. It is optional for `shipnotes render`. When it names a version, that must be 2.x.",
       "type": "string"
     },
     "commits": {

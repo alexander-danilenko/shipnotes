@@ -28,12 +28,3 @@ fn each_config_check_has_its_check_in_the_notes() {
     assert_eq!(gate_check(FailCheck::MissingTickets), GateCheck::MissingTickets);
     assert_eq!(gate_check(FailCheck::Ungrouped), GateCheck::Ungrouped);
 }
-
-#[test]
-fn the_schema_url_has_the_tag_of_the_version() {
-    assert_eq!(
-        schema_url("2.0.0-rc.1"),
-        "https://raw.githubusercontent.com/alexander-danilenko/shipnotes/v2.0.0-rc.1/\
-        schema/shipnotes-output.schema.json"
-    );
-}

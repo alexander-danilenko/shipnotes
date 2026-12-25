@@ -16,7 +16,7 @@ use crate::routing::{self, classify};
 /// Loads the config that `init` writes for a template, with the Jira account in the environment.
 fn load(template: Template) -> Config {
     let dir = tempfile::tempdir().unwrap();
-    fs::write(dir.path().join(".shipnotes.yml"), template.config("2.0.0")).unwrap();
+    fs::write(dir.path().join(".shipnotes.yml"), template.config()).unwrap();
     let environment = [
         ("HOME", "/nonexistent"),
         ("USERPROFILE", "/nonexistent"),
@@ -48,19 +48,19 @@ fn every_template_file_is_offered_but_not_the_default() {
     assert_eq!(offered, files);
     for template in Template::value_variants() {
         let title = format!("\n# The template \"{}\": ", name(*template));
-        assert!(template.config("2.0.0").contains(&title), "{title}");
+        assert!(template.config().contains(&title), "{title}");
     }
 }
 
 #[test]
-fn the_links_name_the_tag_of_the_version() {
+fn the_links_name_the_main_branch() {
     for template in Template::value_variants() {
-        let config = template.config("2.1.0");
+        let config = template.config();
 
         let schema = "# yaml-language-server: $schema=https://raw.githubusercontent.com/alexander-danilenko/shipnotes/\
-            v2.1.0/schema/shipnotes.schema.json\n";
+            master/schema/shipnotes.schema.json\n";
         assert!(config.starts_with(schema), "{config}");
-        let defaults = "/alexander-danilenko/shipnotes/blob/v2.1.0/templates/default.yml\n";
+        let defaults = "/alexander-danilenko/shipnotes/blob/master/templates/default.yml\n";
         assert!(config.contains(defaults), "{config}");
     }
 }

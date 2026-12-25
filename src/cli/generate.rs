@@ -13,6 +13,10 @@ use crate::render;
 #[cfg(test)]
 mod tests;
 
+/// Where the JSON Schema of the output is. It names the main branch, so the link works for every build.
+pub(super) const SCHEMA_URL: &str =
+    "https://raw.githubusercontent.com/alexander-danilenko/shipnotes/master/schema/shipnotes-output.schema.json";
+
 /// Reads the config, git and Jira, writes the notes, and then reports the release gate.
 pub(super) async fn run(
     options: RunOptions,
@@ -45,10 +49,9 @@ pub(super) async fn run(
     let output_file = options.output();
     // A template can loop for a long time.
     let render = move || {
-        let schema_url = schema_url(env!("CARGO_PKG_VERSION"));
         let text = match options.format {
-            Format::Markdown => render::markdown::render(&config.markdown.template, &notes, &schema_url)?,
-            Format::Json => render::json::render(&notes, &schema_url)?,
+            Format::Markdown => render::markdown::render(&config.markdown.template, &notes, SCHEMA_URL)?,
+            Format::Json => render::json::render(&notes, SCHEMA_URL)?,
         };
         Ok::<_, Error>((notes, text))
     };
@@ -103,13 +106,6 @@ fn gate_check(check: FailCheck) -> GateCheck {
         FailCheck::MissingTickets => GateCheck::MissingTickets,
         FailCheck::Ungrouped => GateCheck::Ungrouped,
     }
-}
-
-/// Returns the URL of the JSON Schema for the output of `version`.
-pub(super) fn schema_url(version: &str) -> String {
-    format!(
-        "https://raw.githubusercontent.com/alexander-danilenko/shipnotes/v{version}/schema/shipnotes-output.schema.json"
-    )
 }
 
 /// Lists the gate failures of the written notes.

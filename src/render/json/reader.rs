@@ -61,7 +61,7 @@ pub fn read(text: &str) -> Result<ReleaseNotes, ReadError> {
     Ok(ReleaseNotes::deserialize(root)?)
 }
 
-/// Returns the major version of the release tag in a schema URL. The URL of a development version has a branch there.
+/// Returns the major version of the release tag in a schema URL. A URL can also name a branch, which has none.
 fn pinned_major(url: &str) -> Option<&str> {
     let is_number = |text: &str| !text.is_empty() && text.bytes().all(|digit| digit.is_ascii_digit());
     url.split('/').find_map(|part| {
