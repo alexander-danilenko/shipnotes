@@ -72,7 +72,7 @@ Choose the template that is nearest to how your team writes commits:
 
 ## Install
 
-- **Binary:** download the archive for Linux, macOS or Windows, on amd64 or arm64, from the [latest release](https://github.com/alexander-danilenko/shipnotes/releases/latest). Extract it and put `shipnotes` on your `PATH`. To verify the download, use the `checksums.txt` file of the release.
+- **Binary:** download the archive for Linux, macOS or Windows, on x86_64 or arm64, from the [latest release](https://github.com/alexander-danilenko/shipnotes/releases/latest). Extract it and put `shipnotes` on your `PATH`. To verify the download, use the `checksums.txt` file of the release.
 - **With [Rust](https://rustup.rs/):** `cargo install shipnotes --locked`
 
 To see the installed version, run `shipnotes --version`.

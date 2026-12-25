@@ -234,7 +234,7 @@ sequenceDiagram
 
 ## 7. Deployment view
 
-- **Runtime:** one binary for Linux (static), macOS 13 or later, and Windows 10 or later, each on amd64 and arm64. It needs `git` on the `PATH`. The defaults, the templates of `init` and the built-in Markdown template are in it.
+- **Runtime:** one binary for Linux (static), macOS 13 or later, and Windows 10 or later, each on x86_64 and arm64. It needs `git` on the `PATH`. The defaults, the templates of `init` and the built-in Markdown template are in it.
 - **Version:** it is in `Cargo.toml`. A version that ends in `-dev` has no tag, so its schema URLs point at `master`.
 - **Crate:** `include` in `Cargo.toml` lists what the package holds: `src`, the templates, the README and the license. A file that the code embeds must be in that list.
 - **Release:** the owner pushes a `v*` tag, and nothing else publishes. GoReleaser builds six archives with `checksums.txt` for the GitHub release, and shipnotes writes the text of the release itself.
