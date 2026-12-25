@@ -3,7 +3,7 @@
 use clap::ValueEnum;
 
 use super::args::InitOptions;
-use super::{Console, Error, Outcome, generate, inputs, on_own_thread, output};
+use super::{Console, Error, Outcome, inputs, on_own_thread, output};
 
 #[cfg(test)]
 mod tests;
@@ -35,7 +35,7 @@ impl Template {
             Self::JiraConventional => include_str!("../../templates/jira_conventional.yml"),
             Self::Example => include_str!("../../templates/example.yml"),
         };
-        text.replace("/master/", &format!("/{}/", generate::git_ref(version)))
+        text.replace("/master/", &format!("/v{version}/"))
     }
 }
 

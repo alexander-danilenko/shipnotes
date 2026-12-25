@@ -114,7 +114,6 @@ release:
     version=$(cargo pkgid --locked | sed 's/.*[#@]//')
     tag=v$version
     commit=$(git rev-parse HEAD)
-    case $version in *-dev) fail "$version is a development version, so set the version of the release first" ;; esac
     git fetch --quiet --tags origin master
     [ "$commit" = "$(git rev-parse FETCH_HEAD)" ] || fail 'HEAD is not the newest commit of master on GitHub'
     [ -z "$(git status --porcelain)" ] || fail 'there are changes that are not committed'
@@ -122,7 +121,7 @@ release:
     for config in .shipnotes.local.yml .shipnotes.local.yaml; do
         [ ! -e "$config" ] || fail "move $config away during the release"
     done
-    [ -z "$(git ls-remote origin "refs/tags/$tag")" ] || fail "the tag $tag is already on GitHub"
+    [ -z "$(git ls-remote origin "refs/tags/$tag")" ] || fail "$tag is already released, so raise the version in Cargo.toml"
     cargo owner --list shipnotes >/dev/null || fail 'cargo has no token for crates.io'
 
     just check

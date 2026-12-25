@@ -81,7 +81,7 @@ A change that crosses an architectural boundary updates `ARCHITECTURE.md` in the
 
 `just release` publishes a release. The owner alone runs it. Agents never run it, never create a tag and never publish the crate, except when the owner asks for that release.
 
-- The version is in `Cargo.toml`, and `just release` makes the tag from it.
+- The version is in `Cargo.toml`, and `just release` makes the tag from it. There is no suffix such as `-dev` between releases.
 - The next version follows the commits since the last tag: a breaking change (`!`) is major, a `feat` is minor, anything else is a patch.
 - shipnotes writes the release body itself with the committed config. A commit under "Ungrouped" there means that the config needs a rule for its type.
 
@@ -90,7 +90,6 @@ The steps for the owner:
 1. Set `version` in `Cargo.toml` and run `cargo check`, which updates `Cargo.lock`. Commit both as `build: release 2.0.0`, and bring the commit to `master` through a PR.
 2. On a Mac, switch to the new `master` and run `just release`. It runs every check, builds the six archives, publishes them on GitHub with the notes and the tag, and then publishes the crate. The first time, log in with `gh auth login` and `cargo login`.
 3. If `just release` fails before the GitHub release exists, nothing is public: correct the problem and run it again. If only the crate failed, run `cargo publish --locked` on the same commit. If the crate came from the wrong commit, release the next patch version, because crates.io never accepts the same version twice.
-4. After the release, set `version` to the next patch with `-dev`, such as `2.0.1-dev`, and run `cargo check`. Commit both files as `build: start 2.0.1-dev`, and bring the commit to `master` through a PR. Without this step, development builds call themselves 2.0.0 and link to its schemas.
 
 ## Tickets
 

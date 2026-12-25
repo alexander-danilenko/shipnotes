@@ -30,16 +30,10 @@ fn each_config_check_has_its_check_in_the_notes() {
 }
 
 #[test]
-fn the_schema_url_has_the_tag_of_a_release_and_the_main_branch_for_a_development_version() {
-    let base = "https://raw.githubusercontent.com/alexander-danilenko/shipnotes";
-    for (version, git_ref) in [
-        ("2.0.0", "v2.0.0"),
-        ("2.0.0-rc.1", "v2.0.0-rc.1"),
-        ("2.0.0-dev", "master"),
-    ] {
-        assert_eq!(
-            schema_url(version),
-            format!("{base}/{git_ref}/schema/shipnotes-output.schema.json")
-        );
-    }
+fn the_schema_url_has_the_tag_of_the_version() {
+    assert_eq!(
+        schema_url("2.0.0-rc.1"),
+        "https://raw.githubusercontent.com/alexander-danilenko/shipnotes/v2.0.0-rc.1/\
+        schema/shipnotes-output.schema.json"
+    );
 }

@@ -309,18 +309,12 @@ fn the_json_records_how_the_run_chose_its_inputs() -> Fallible {
     assert_eq!(notes["groups_order"], json!(["Features", "Fixes", "Chores"]));
     assert_eq!(notes["repository_url"], "https://github.com/acme/widgets");
     assert_eq!(notes["jira_url"], "");
-    // The tests also run on the commit of a release, where the version has a tag.
-    let version = env!("CARGO_PKG_VERSION");
-    let git_ref = if version.ends_with("-dev") {
-        "master".to_owned()
-    } else {
-        format!("v{version}")
-    };
     assert_eq!(
         notes["$schema"],
-        format!(
-            "https://raw.githubusercontent.com/alexander-danilenko/shipnotes/{git_ref}/schema/\
-            shipnotes-output.schema.json"
+        concat!(
+            "https://raw.githubusercontent.com/alexander-danilenko/shipnotes/v",
+            env!("CARGO_PKG_VERSION"),
+            "/schema/shipnotes-output.schema.json"
         )
     );
     let range_end = json!({ "ref": "HEAD", "hash": head });

@@ -107,20 +107,9 @@ fn gate_check(check: FailCheck) -> GateCheck {
 
 /// Returns the URL of the JSON Schema for the output of `version`.
 pub(super) fn schema_url(version: &str) -> String {
-    let git_ref = git_ref(version);
     format!(
-        "https://raw.githubusercontent.com/alexander-danilenko/shipnotes/{git_ref}/schema/shipnotes-output.schema.json"
+        "https://raw.githubusercontent.com/alexander-danilenko/shipnotes/v{version}/schema/shipnotes-output.schema.json"
     )
-}
-
-/// Returns the git ref with the files of `version`: its tag, or the main branch for a development version, which has no
-/// tag.
-pub(super) fn git_ref(version: &str) -> String {
-    if version.ends_with("-dev") {
-        "master".to_owned()
-    } else {
-        format!("v{version}")
-    }
 }
 
 /// Lists the gate failures of the written notes.

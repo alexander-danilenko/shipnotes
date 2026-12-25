@@ -235,7 +235,7 @@ sequenceDiagram
 ## 7. Deployment view
 
 - **Runtime:** one binary for Linux (static), macOS 13 or later, and Windows 10 or later, each on x86_64 and arm64. It needs `git` on the `PATH`. The defaults, the templates of `init` and the built-in Markdown template are in it.
-- **Version:** it is in `Cargo.toml`. A version that ends in `-dev` has no tag, so its schema URLs point at `master`.
+- **Version:** it is in `Cargo.toml`. The schema URLs name the tag of that version, so they work from its release on.
 - **Crate:** `include` in `Cargo.toml` lists what the package holds: `src`, the templates, the README and the license. A file that the code embeds must be in that list.
 - **Release:** the owner runs `just release` on a Mac, and nothing else publishes. It creates the GitHub release with six archives and `checksums.txt`, and then publishes the crate. shipnotes writes the text. The release rows with (#86) in §9 have the reasons.
 - **Archives:** `just archive <target>` builds one, on every machine in the same way. `just snapshot` builds all six on macOS and publishes nothing.

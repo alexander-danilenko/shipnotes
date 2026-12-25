@@ -53,20 +53,15 @@ fn every_template_file_is_offered_but_not_the_default() {
 }
 
 #[test]
-fn the_links_name_the_tag_of_a_release_and_the_main_branch_for_a_development_version() {
-    for (version, git_ref) in [("2.1.0", "v2.1.0"), ("2.1.0-dev", "master")] {
-        for template in Template::value_variants() {
-            let config = template.config(version);
+fn the_links_name_the_tag_of_the_version() {
+    for template in Template::value_variants() {
+        let config = template.config("2.1.0");
 
-            let schema = format!(
-                "# yaml-language-server: $schema=https://raw.githubusercontent.com/alexander-danilenko/shipnotes/\
-                {git_ref}/schema/\
-                shipnotes.schema.json\n"
-            );
-            assert!(config.starts_with(&schema), "{config}");
-            let defaults = format!("/alexander-danilenko/shipnotes/blob/{git_ref}/templates/default.yml\n");
-            assert!(config.contains(&defaults), "{config}");
-        }
+        let schema = "# yaml-language-server: $schema=https://raw.githubusercontent.com/alexander-danilenko/shipnotes/\
+            v2.1.0/schema/shipnotes.schema.json\n";
+        assert!(config.starts_with(schema), "{config}");
+        let defaults = "/alexander-danilenko/shipnotes/blob/v2.1.0/templates/default.yml\n";
+        assert!(config.contains(defaults), "{config}");
     }
 }
 
