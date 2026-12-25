@@ -1,10 +1,5 @@
-# Codecov only shows the coverage. The gate is `coverage_floor` in the justfile.
-comment: false
+# Codecov only shows the coverage of master. The gate is `coverage_floor` in the justfile.
 coverage:
   status:
-    project:
-      default:
-        informational: true
-    patch:
-      default:
-        informational: true
+    project: off
+    patch: off

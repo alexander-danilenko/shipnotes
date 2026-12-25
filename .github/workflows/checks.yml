@@ -75,12 +75,12 @@ jobs:
 
       # The report comes from the test run above, so no test runs twice.
       - name: Write the coverage report for Codecov
-        if: matrix.recipe == 'coverage'
+        if: matrix.recipe == 'coverage' && github.ref == 'refs/heads/master'
         run: cargo llvm-cov report --codecov --output-path codecov.json
 
-      # `just coverage` is the gate. A problem at Codecov does not fail the check, and Dependabot cannot read the secret.
+      # `just coverage` is the gate, also for a pull request. A problem at Codecov does not fail the check.
       - name: Upload the coverage to Codecov
-        if: matrix.recipe == 'coverage'
+        if: matrix.recipe == 'coverage' && github.ref == 'refs/heads/master'
         uses: codecov/codecov-action@v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
