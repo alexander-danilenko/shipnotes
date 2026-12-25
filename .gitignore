@@ -7,7 +7,7 @@
 # Machine-local Compound Engineering settings (the shared config.yaml is tracked).
 .compound-engineering/*.local.yaml
 
-# GoReleaser build output (local `goreleaser build/release` runs).
+# The release archives of `just archive`.
 dist/
 
 # Rust build output, and the reports of `just mutants`.
