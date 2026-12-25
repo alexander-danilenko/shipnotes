@@ -24,6 +24,11 @@ routing:
   - subject: '/^merge (branch|pull request|remote-tracking branch)/i'
     actions: [skip, break]
 
+  # Version 2 had a TOML config for some days before its release. No user ever saw
+  # it. Remove this rule after the release of 2.0.0.
+  - subject: '/\bTOML\b/'
+    actions: [skip, break]
+
   # "feat!: ..." or a BREAKING CHANGE footer. There is no break, so the commit
   # also joins the group of its type below.
   - or:
