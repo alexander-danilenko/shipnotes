@@ -15,7 +15,7 @@ auto_babysit: false
 autonomous_profile: hands-off
 autonomous_motions: [main-red, bugs, backlog, stack]
 autonomous_landing: pull-request
-# required: afg merges only after a green hosted CI run (rust.yml).
+# required: afg merges only after a green hosted CI run (checks.yml).
 autonomous_ci: required
 autonomous_merge_method: merge
 autonomous_checks:

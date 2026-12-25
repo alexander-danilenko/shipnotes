@@ -1,6 +1,6 @@
 # Checks the code on every push to master and on every pull request. Each check is a recipe of the justfile, so a check
 # that passes here also passes on your machine. It publishes nothing.
-name: Rust
+name: Checks
 
 on:
   push:
@@ -12,7 +12,7 @@ permissions:
 
 # A new push to a pull request cancels its older run. A branch push never cancels one, so every push has its result.
 concurrency:
-  group: rust-${{ github.event.pull_request.number || github.run_id }}
+  group: checks-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 env:
@@ -75,7 +75,7 @@ jobs:
 
   # The one name for a branch ruleset to require. It always runs, because GitHub accepts a skipped check as passed.
   result:
-    name: Rust checks
+    name: All checks
     needs: [list, check]
     if: always()
     runs-on: ubuntu-latest

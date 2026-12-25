@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/alexander-danilenko/shipnotes/actions/workflows/rust.yml"><img src="https://img.shields.io/github/actions/workflow/status/alexander-danilenko/shipnotes/rust.yml?branch=master&label=CI&logo=github" alt="CI"></a>
+  <a href="https://github.com/alexander-danilenko/shipnotes/actions/workflows/checks.yml"><img src="https://img.shields.io/github/actions/workflow/status/alexander-danilenko/shipnotes/checks.yml?branch=master&label=CI&logo=github" alt="CI"></a>
   <a href="https://github.com/alexander-danilenko/shipnotes/releases/latest"><img src="https://img.shields.io/github/v/release/alexander-danilenko/shipnotes?label=release&logo=github&color=e05d44" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/alexander-danilenko/shipnotes?label=license&color=7cb342" alt="License: MIT"></a>
 </p>
