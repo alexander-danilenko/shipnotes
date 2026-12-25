@@ -7,14 +7,14 @@
 # Machine-local Compound Engineering settings (the shared config.yaml is tracked).
 .compound-engineering/*.local.yaml
 
-# GoReleaser build output (local `goreleaser build/release` runs).
+# The release archives of `just archive`.
 dist/
 
-# Built binary (produced by `go build -o shipnotes .`).
-/shipnotes
+# Rust build output, and the reports of `just mutants`.
+/target
+/mutants.out*
 
 # Editor / OS noise.
 .idea/
 .vscode/
 .DS_Store
-coverage.out

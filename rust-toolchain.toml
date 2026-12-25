@@ -1,0 +1,5 @@
+# The one compiler version for people, Claude Code and CI. rustup installs it on the first `cargo` call.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["rustfmt", "clippy", "llvm-tools"]

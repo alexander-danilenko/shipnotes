@@ -1,54 +1,74 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/alexander-danilenko/shipnotes/master/schema/shipnotes.schema.json
 
-# shipnotes' own release notes. .github/workflows/release.yml runs shipnotes
-# with this file on every release and publishes the Markdown as the GitHub
-# Release body, so every commit subject here is release copy.
-# Every key and its default is described in templates/default.config_template.yml.
+# The config for the release notes of shipnotes itself. Every commit subject in
+# this repository is release copy. Every key and its default is in
+# templates/default.yml.
 
-# One group per Conventional Commit type this repository uses. A type with no
-# rule below (perf, revert, style, build) lands under "Ungrouped": add a group
-# and a rule for it here when that happens.
+# One group for each Conventional Commit type that this repository uses. A type
+# without a rule below (revert, style) is under "Ungrouped". When that happens,
+# add a group and a rule for it here.
 groups:
   - name: Breaking Changes
   - name: Features
   - name: Fixes
+  - name: Performance
   - name: Refactoring
   - name: Documentation
   - name: Tests
+  - name: Build
   - name: CI
   - name: Chores
 
 routing:
-  # Merge commits say nothing new: leave them out.
-  - subject: /^merge (branch|pull request|remote-tracking branch)/i
+  # Merge commits say nothing new, so leave them out.
+  - subject: '/^merge (branch|pull request|remote-tracking branch)/i'
     actions: [skip, break]
 
-  # "feat!: ..." or a BREAKING CHANGE footer. No break, so the commit also
-  # lands in its type's group below.
+  # Version 2 had a TOML config for some days before its release. No user ever saw
+  # it. Remove this rule after the release of 2.0.0.
+  - subject: '/\bTOML\b/'
+    actions: [skip, break]
+
+  # "feat!: ..." or a BREAKING CHANGE footer. There is no break, so the commit
+  # also joins the group of its type below.
   - or:
       - subject: '/^[a-z]+(\([^)]*\))?!:/i'
-      - body: /^BREAKING[ -]CHANGE:/m
+      - body: '/^BREAKING[ -]CHANGE:/m'
     actions:
       - add_group: Breaking Changes
 
-  - subject: /^feat\b/i
+  - subject: '/^feat\b/i'
     actions:
       - add_group: Features
-  - subject: /^fix\b/i
+
+  - subject: '/^fix\b/i'
     actions:
       - add_group: Fixes
-  - subject: /^refactor\b/i
+
+  - subject: '/^perf\b/i'
+    actions:
+      - add_group: Performance
+
+  - subject: '/^refactor\b/i'
     actions:
       - add_group: Refactoring
-  - subject: /^docs\b/i
+
+  - subject: '/^docs\b/i'
     actions:
       - add_group: Documentation
-  - subject: /^test\b/i
+
+  - subject: '/^test\b/i'
     actions:
       - add_group: Tests
-  - subject: /^ci\b/i
+
+  - subject: '/^build\b/i'
+    actions:
+      - add_group: Build
+
+  - subject: '/^ci\b/i'
     actions:
       - add_group: CI
-  - subject: /^chore\b/i
+
+  - subject: '/^chore\b/i'
     actions:
       - add_group: Chores

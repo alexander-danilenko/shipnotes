@@ -2,6 +2,7 @@
   "notes": {
     "generated_at": "2026-12-08T10:30:00Z",
     "repository_url": "",
+    "jira_url": "https://acme.atlassian.net",
     "run": {
       "range_start": {
         "ref": "v1.0.0",
@@ -17,7 +18,8 @@
         "source": "none"
       },
       "remote": "",
-      "jira_filter_jql": ""
+      "jira_filter_jql": "",
+      "jira_filter_url": ""
     },
     "commits": {
       "1111111fffffffffffffffffffffffffffffffff": {

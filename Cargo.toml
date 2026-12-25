@@ -1,0 +1,92 @@
+[package]
+name = "shipnotes"
+version = "2.0.0-dev"
+edition = "2024"
+description = "Release notes from git history, as Markdown or JSON, with optional Jira ticket status"
+license = "MIT"
+repository = "https://github.com/alexander-danilenko/shipnotes"
+readme = "README.md"
+keywords = ["changelog", "cli", "git", "jira", "release-notes"]
+categories = ["command-line-utilities", "development-tools"]
+# What the crate needs to build, plus its docs. Cargo adds the manifest and the lock file.
+include = ["/src", "/templates/*.yml", "/README.md", "/LICENSE"]
+
+# Smaller binaries for a slower release build: 7.9 MB, not 13.2 MB, on macOS arm64.
+# `panic` stays "unwind", so a panic in a tokio task reaches the caller as an error and the run can clean up.
+[profile.release]
+codegen-units = 1
+lto = true
+strip = true
+
+# `minijinja` picks defaults with `debug_assertions`. With them off, the tests see the same error texts as a release.
+[profile.dev.package.minijinja]
+debug-assertions = false
+
+# Lints are warnings while you edit and errors in `just clippy`, which passes `-D warnings`. To silence one lint in
+# one place, write `#[expect(lint, reason = "...")]`: `allow_attributes` rejects `#[allow]`.
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+unreachable_pub = "warn"
+unused_lifetimes = "warn"
+unused_qualifications = "warn"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+cargo = { level = "warn", priority = -1 }
+# Two versions of a transitive dependency are not ours to fix.
+multiple_crate_versions = "allow"
+
+# Runtime code returns errors, it never panics.
+exit = "warn"
+expect_used = "warn"
+get_unwrap = "warn"
+indexing_slicing = "warn"
+panic = "warn"
+string_slice = "warn"
+todo = "warn"
+unimplemented = "warn"
+unreachable = "warn"
+unwrap_used = "warn"
+
+# Output goes through a writer that returns its errors. The last two find an error dropped with `let _ =` or `.ok();`.
+# No lint finds `_ = f()` or `drop(f())`, so look for those in review.
+dbg_macro = "warn"
+print_stderr = "warn"
+print_stdout = "warn"
+let_underscore_must_use = "warn"
+unused_result_ok = "warn"
+
+# Every item has docs, and every silenced lint has a reason.
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+missing_docs_in_private_items = "warn"
+
+# Picks from `nursery`. The whole group has too many false positives.
+branches_sharing_code = "warn"
+derive_partial_eq_without_eq = "warn"
+needless_collect = "warn"
+or_fun_call = "warn"
+redundant_clone = "warn"
+use_self = "warn"
+
+[dependencies]
+anyhow = "1.0.105"
+clap = { version = "4.6.10", default-features = false, features = ["derive", "error-context", "help", "std", "suggestions", "usage"] }
+minijinja = { version = "3.1.0", default-features = false, features = ["builtins", "debug", "macros", "serde"] }
+regex = "1.13.2"
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "http2", "gzip", "socks"] }
+saphyr-parser = "0.4.1"
+schemars = "1.2.3"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["raw_value"] }
+thiserror = "2.0.21"
+tokio = { version = "1.55", features = ["macros", "process", "rt", "signal", "sync", "time"] }
+url = "2.5"
+
+[dev-dependencies]
+proptest = "1.12.0"
+tempfile = "3.27"
+tokio = { version = "1.55", features = ["test-util"] }
+wiremock = "0.6.5"

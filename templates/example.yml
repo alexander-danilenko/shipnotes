@@ -1,0 +1,134 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/alexander-danilenko/shipnotes/master/schema/shipnotes.schema.json
+
+# The template "example": a demo with most keys filled in. It has env files,
+# groups, rules with many kinds of conditions, Jira, git and GitHub. The other
+# templates are shorter and better to start from.
+#
+# Every key and its default is in the built-in defaults, which this file goes
+# over: https://github.com/alexander-danilenko/shipnotes/blob/master/templates/default.yml
+
+env_files:
+  - .env.local
+  - .env
+  - ~/.env.local
+
+# Both steps are off here. To turn them on, remove the "#".
+#preprocessors:
+#  - github_markdown_links
+#  - jira_markdown_links
+
+groups:
+  - name: Breaking Changes
+  - name: Has Deployment Steps
+    description: Tickets that have deployment steps
+  - name: Features
+  - name: Fixes
+  - name: Chore
+  - name: Refactor
+  - name: Reverted
+  - name: Reapplied
+  - name: Already shipped
+  - name: Not done
+  - name: Outside Release
+
+routing:
+  - name: skip_merges
+    subject: '/^merge (branch|pull request|merge request|remote-tracking branch)/i'
+    actions: [skip, break]
+
+  # A rule with a tag has no break, so the commit still reaches the rules that
+  # group it. Put it above every rule that has one.
+  - subject: '/\b(security|cve-[0-9]+)\b/i'
+    actions:
+      - tag: security
+
+  - already_shipped: true
+    actions:
+      - add_group: Already shipped
+      - break
+
+  # The commits with a ticket that jira.filter.jql did not return. Without break,
+  # they join other groups too.
+  - ticket_filter_match: false
+    actions:
+      - add_group: Outside Release
+      - break
+
+  # or: at least one of the maps holds.
+  - or:
+      - subject: '/^[a-z]+(\([^)]*\))?!:/i'
+      - subject: '/breaking change(s)?/i'
+    actions:
+      - add_group: Breaking Changes
+
+  - body: '/^deployment steps:/im'
+    actions:
+      - add_group: Has Deployment Steps
+
+  - subject: '/^feat\b/i'
+    actions:
+      - add_group: Features
+
+  - subject: '/^fix\b/i'
+    actions:
+      - add_group: Fixes
+
+  - subject: '/^chore\b/i'
+    actions:
+      - add_group: Chore
+
+  - subject: '/^(ref|refactor)\b/i'
+    actions:
+      - add_group: Refactor
+
+  # A revert, by its subject or by the line that `git revert` writes in the body.
+  - or:
+      - subject: '/^revert\b/i'
+      - body: '/this reverts commit/i'
+    actions:
+      - add_group: Reverted
+
+  - subject: '/^reapply\b/i'
+    actions:
+      - add_group: Reapplied
+
+  # "Not done": at least one ticket has a status, and no ticket is done.
+  - ticket_status_label: '/./'
+    not:
+      ticket_status_label: '/^(ready for release|done)$/i'
+    actions:
+      - add_group: Not done
+
+jira:
+  enabled: true
+  base_url: https://acme.atlassian.net
+
+  # Keep the email and the token out of this file, because you commit it. Refer
+  # to variables from your env files, or put both keys in .shipnotes.local.yml.
+  #email: ${JIRA_EMAIL}
+  #token: ${JIRA_API_TOKEN}
+
+  # The default finds one ticket key, such as PROJ-123, at the start of the
+  # subject. This one finds a key anywhere in the message too.
+  #commit_body_regex: '/\b[A-Z]+-[0-9]+\b/'
+
+  projects:
+    - FE: Frontend
+    - INFRA: Infrastructure
+
+  # Jira fields that a template can show, as in {{ ticket.fields.flagged }}.
+  #fields:
+  #  - flagged: customfield_10002
+
+  filter:
+    jql: fixVersion = earliestUnreleasedVersion(PROJ)
+
+git:
+  remote: origin
+  #last_ref: v1.0.0
+  #shipped_ref: origin/main
+
+github:
+  repo: acme/widgets
+
+# markdown.template is not set, so the notes use the built-in template.

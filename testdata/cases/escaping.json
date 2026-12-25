@@ -1,0 +1,125 @@
+{
+  "notes": {
+    "generated_at": "2026-12-08T23:30:00-03:30",
+    "repository_url": "https://github.com/acme/widgets",
+    "run": {
+      "range_start": {
+        "ref": "v1.0.0",
+        "hash": "",
+        "source": "last_ref"
+      },
+      "range_end": {
+        "ref": "HEAD",
+        "hash": "0123456789abcdef0123456789abcdef01234567"
+      },
+      "shipped_ref": {
+        "ref": "",
+        "source": "none"
+      },
+      "remote": "",
+      "jira_filter_jql": ""
+    },
+    "commits": {
+      "0123456789abcdef0123456789abcdef01234567": {
+        "hash": "0123456789abcdef0123456789abcdef01234567",
+        "short_hash": "0123456",
+        "url": "https://github.com/acme/widgets/commit/0123456789abcdef0123456789abcdef01234567",
+        "topic": "feat: <T> && \"x\" \\n \u2028 \u2029 \\\u2028 \ufffd \ud83d\ude80 e\u0301",
+        "body": "feat: every control character \u0000\u0001\u0002\u0003\u0004\u0005\u0006\u0007\b\t\n\u000b\f\r\u000e\u000f\u0010\u0011\u0012\u0013\u0014\u0015\u0016\u0017\u0018\u0019\u001a\u001b\u001c\u001d\u001e\u001f\u007f\u0080\r\n\tend",
+        "authors": [
+          "Zo\u00eb \"Z\" O'Neil <zoe>"
+        ],
+        "groups": [
+          "Zebra",
+          "alpha",
+          "\u00e9t\u00e9",
+          "<b> & 'quotes' \"double\" \\ back/slash",
+          "line\u2028separator",
+          "\uff5e wide",
+          "\ud83d\ude80 rocket"
+        ],
+        "tags": [],
+        "tickets": [],
+        "pull_requests": [],
+        "routed_by": [],
+        "already_shipped": false,
+        "shipped_evidence": []
+      }
+    },
+    "commits_order": [
+      "0123456789abcdef0123456789abcdef01234567"
+    ],
+    "skipped_commits": {},
+    "skipped_commits_order": [],
+    "groups": {
+      "Zebra": {
+        "commits": [
+          "0123456789abcdef0123456789abcdef01234567"
+        ],
+        "tickets": {},
+        "tickets_order": []
+      },
+      "alpha": {
+        "commits": [
+          "0123456789abcdef0123456789abcdef01234567"
+        ],
+        "tickets": {},
+        "tickets_order": []
+      },
+      "\u00e9t\u00e9": {
+        "commits": [
+          "0123456789abcdef0123456789abcdef01234567"
+        ],
+        "tickets": {},
+        "tickets_order": []
+      },
+      "<b> & 'quotes' \"double\" \\ back/slash": {
+        "commits": [
+          "0123456789abcdef0123456789abcdef01234567"
+        ],
+        "tickets": {},
+        "tickets_order": []
+      },
+      "line\u2028separator": {
+        "commits": [
+          "0123456789abcdef0123456789abcdef01234567"
+        ],
+        "tickets": {},
+        "tickets_order": []
+      },
+      "\uff5e wide": {
+        "commits": [
+          "0123456789abcdef0123456789abcdef01234567"
+        ],
+        "tickets": {},
+        "tickets_order": []
+      },
+      "\ud83d\ude80 rocket": {
+        "commits": [
+          "0123456789abcdef0123456789abcdef01234567"
+        ],
+        "tickets": {},
+        "tickets_order": []
+      }
+    },
+    "groups_order": [
+      "Zebra",
+      "alpha",
+      "\u00e9t\u00e9",
+      "<b> & 'quotes' \"double\" \\ back/slash",
+      "line\u2028separator",
+      "\uff5e wide",
+      "\ud83d\ude80 rocket"
+    ],
+    "ungrouped": [],
+    "rules": {},
+    "rules_order": [],
+    "projects": {},
+    "projects_order": [],
+    "tickets": {},
+    "tickets_order": [],
+    "ticket_fields_order": [],
+    "missing_tickets": [],
+    "gate_failures": []
+  }
+}

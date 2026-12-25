@@ -1,0 +1,315 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/alexander-danilenko/shipnotes/master/schema/shipnotes.schema.json
+
+# The built-in defaults of shipnotes, and the reference for every config key.
+# This file is in the binary and is always the lowest layer. A key that is set
+# here is a default, and the same key in .shipnotes.yml replaces it.
+# A line that starts with "#" and no space is an example of a key that has no
+# default. To use it, remove the "#", also from the lines of its list below it.
+# `shipnotes init` does not write this file. Copy the keys that you need into
+# .shipnotes.yml, or start from a template with `shipnotes init <template>`.
+#
+# Where the config lives
+# - .shipnotes.yml (or .shipnotes.yaml, but not both), in the root of the
+#   repository. Commit it, so that your team shares it. Without it, these
+#   defaults apply: no groups, no rules, and one list of all commits.
+# - .shipnotes.local.yml, beside it, for the settings that you keep to yourself.
+#   It is optional and goes over .shipnotes.yml. Add it to .gitignore.
+#
+# Layers, from the lowest to the highest
+#   this file < .shipnotes.yml < .shipnotes.local.yml < variable < flag
+# - Maps merge key by key. Any other value replaces the one below it whole, and
+#   a list is such a value.
+# - Environment variable: SHIPNOTES_ and the key in upper case, with "_" for
+#   each dot. SHIPNOTES_JIRA_FILTER_JQL sets jira.filter.jql.
+# - Flag: the key with its dots, always with "=". For example:
+#   --jira.filter.jql="project = FE".
+# - A list takes a JSON array. "=" replaces the list, "+=" adds to its end and
+#   "^=" adds to its start. For a variable, the endings __APPEND and __PREPEND
+#   do the same, as in SHIPNOTES_ROUTING__PREPEND.
+# - To clear a value of a lower layer, set it to "" or null, or a list to [].
+#   A section without keys, such as a lone "git:", changes nothing.
+#
+# Checks
+# shipnotes checks the config three times: .shipnotes.yml over these defaults,
+# then with .shipnotes.local.yml, then with the variables and flags. Each
+# problem names the key and the place that set it, and never shows the value.
+#
+# Secrets
+# Keep the Jira email and token out of the committed file. Put them in an env
+# file (see env_files) or in .shipnotes.local.yml.
+#
+# References to environment variables
+# A string that is only $NAME or ${NAME} is replaced by that variable, after
+# the env files are read. Use it for a variable that your .env already has under
+# its own name, as in token: ${JIRA_API_TOKEN}. A longer text with a "$" in it,
+# such as a regex, stays as it is. A variable that is not set is an error.
+# In a config file, a reference works only for a key that takes any text: not
+# for a regex, a rule name, a tag, a preprocessor or a check in fail_on. It
+# never works in env_files, because those files are read first.
+#
+# Regexes
+# Write a regex as '/pattern/flags', in single quotes. Without them, YAML ends
+# the text at a ": " or a " #", and in double quotes it changes each backslash.
+# The flags are i (ignore case), m (^ and $ match at each line) and s (. also
+# matches a line break). There is no lookahead and no lookbehind: in a routing
+# rule, use `not`.
+
+# Env files. Their variables join the environment, so SHIPNOTES_* variables such
+# as SHIPNOTES_JIRA_TOKEN can live there.
+# - All files are read. The first file that sets a variable wins, so put the
+#   most specific file first.
+# - A real environment variable wins over every file.
+# - A relative path starts at the folder of the config file. ~/ is the home
+#   folder.
+# - A missing file is skipped. A file that cannot be read is an error.
+env_files:
+  - .env
+
+# Checks of the release gate for the whole run. When one finds something,
+# shipnotes still writes the notes, prints each failure, and exits with code 2,
+# so that CI can block the release. Exit code 1 means that shipnotes failed.
+# For a check on a commit, use the `fail` action of a routing rule.
+# - missing_tickets: fails for each ticket that jira.filter.jql returned and no
+#   commit in the range carries. It needs jira.enabled and jira.filter.jql.
+# - ungrouped: fails for each commit that no routing rule put in a group.
+# To turn the checks off for one run, use --fail_on=[].
+fail_on: []
+
+# Steps that rewrite the topic and the body of each commit after routing, so
+# the rules always see the original text. A listed step is on. The order does
+# not matter. The JSON output then has Markdown in these texts too.
+# - github_markdown_links: "(#123)" and short commit hashes become links, for
+#   the pull requests and commits that exist on GitHub. It needs a github.com
+#   repository.
+# - jira_markdown_links: the ticket keys of the commit become links to the
+#   tickets. Nothing checks that a ticket exists. It needs jira.enabled.
+#preprocessors:
+#  - github_markdown_links
+#  - jira_markdown_links
+
+# The groups of the notes, in output order. The routing rules put commits in
+# them by name. A commit can be in more than one group. A commit in no group is
+# listed under "Ungrouped". Without groups, the notes are one list.
+#groups:
+#  - name: Features
+#    description: Optional. A note for the readers of this config, not in the output.
+#  - name: Fixes
+
+# The routing rules sort commits into groups. Each commit goes through the rules
+# from top to bottom. A rule matches when all its conditions hold, and then its
+# actions run. A rule without conditions matches every commit.
+#
+# Conditions on the commit
+# - subject: the regex matches the first line of the message.
+# - body: the regex matches the whole message. The message of a squashed pull
+#   request has the text of all its commits, so it can match too often.
+# - already_shipped: true matches a commit that is already released (see
+#   git.shipped_ref), and false matches the others.
+#
+# Conditions on the tickets of the commit. They need Jira: with jira.enabled
+# false they are an error. One matching ticket is enough, so a commit without
+# tickets never matches. A text that Jira did not return never matches.
+# - ticket_status_label: the regex matches the status, such as "Done".
+# - ticket_title: the regex matches the summary.
+# - ticket_project_code: the regex matches the project key, such as FE.
+# - ticket_project_name: the regex matches the project name: the one in
+#   jira.projects, else the one from Jira, else the key.
+# - ticket_filter_match: true matches a ticket that jira.filter.jql returned,
+#   and false matches one that it did not. Without a query, every ticket counts
+#   as returned.
+#
+# Combinations of conditions
+# - and: a list of maps. It holds when every map in the list holds.
+# - or: a list of maps. It holds when at least one map in the list holds.
+# - not: a map. It holds when the map does not.
+# In a map, all conditions must hold. "No ticket is done" is
+# not: { ticket_status_label: '/^done$/i' }.
+#
+# Actions, in the order they run
+# - add_group: <name> adds the commit to the group.
+# - skip drops the commit from the notes. The JSON output still lists it under
+#   skipped_commits.
+# - break stops the later rules for the commit.
+# - tag: <name> adds a tag, which the notes show beside the commit. Use it for
+#   something that many groups share, such as breaking. A tag has only lowercase
+#   letters, digits, _ and -, and starts with a letter or a digit.
+# - fail: <reason> fails the release gate for the commit. The notes are still
+#   written, and shipnotes exits with code 2. The later rules still run. A skip
+#   then does not hide the commit.
+#
+# Name of a rule
+# The optional name is the id of the rule in the JSON output. It is unique and
+# has the same characters as a tag. The id of a rule without a name is its
+# place, from 0: routing[0], routing[1]. A name stays the same when you add a
+# rule above.
+#routing:
+#  - name: skip_merges
+#    subject: '/^merge (branch|pull request|remote-tracking branch)/i'
+#    actions: [skip, break]
+#
+#  - already_shipped: true
+#    actions:
+#      - add_group: Already shipped
+#      - break
+#
+#  - or:
+#      - subject: '/^revert\b/i'
+#      - body: '/this reverts commit/i'
+#    actions:
+#      - add_group: Reverted
+#
+#  - subject: '/^feat\b/i'
+#    not:
+#      ticket_status_label: '/^done$/i'
+#    actions:
+#      - add_group: Features
+#      - tag: not-done
+
+jira:
+  # Jira is off unless this is true. When it is off, shipnotes sends no request,
+  # and everything that needs Jira is an error: the ticket_* conditions,
+  # jira_markdown_links and missing_tickets.
+  enabled: false
+
+  # The Jira site. Required when Jira is enabled.
+  #base_url: https://acme.atlassian.net
+
+  # The email of the account, and an API token that can read. Both are required
+  # when Jira is enabled. Set SHIPNOTES_JIRA_EMAIL and SHIPNOTES_JIRA_TOKEN in an
+  # env file, refer to variables that it already has, or use
+  # .shipnotes.local.yml. shipnotes warns about a token in .shipnotes.yml, but
+  # not about a ${NAME} reference.
+  #email: ${JIRA_EMAIL}
+  #token: ${JIRA_API_TOKEN}
+
+  # Finds the ticket keys in the subject of a commit. The default finds one key,
+  # such as PROJ-123, at the start. When the regex has a capture group, the group
+  # is the key. Required when Jira is enabled.
+  commit_subject_regex: '/^[a-z]+-[0-9]+/i'
+
+  # Finds the ticket keys in the whole message too. The message of a squashed
+  # pull request can name many tickets, so there is no default.
+  #commit_body_regex: '/\b[A-Z]+-[0-9]+\b/'
+
+  # The names of the projects, in output order, each as KEY: Name. The other
+  # projects follow by name, as Jira returns it.
+  #projects:
+  #  - FE: Frontend
+  #  - INFRA: Infrastructure
+
+  # Jira fields to load for every ticket, in output order, each as alias: field.
+  # A template reads the alias (lowercase letters, digits and _). The field is a
+  # Jira field ID, such as customfield_10002, or an exact field name. An ID is
+  # safer, because names can repeat. Each value becomes one text: an object shows
+  # its displayName, name, value or key, a list joins its items with ", ", and an
+  # empty value is "". Rich-text fields do not work. When a field cannot be
+  # loaded, it is blank and shipnotes warns.
+  #fields:
+  #  - flagged: customfield_10002
+  #  - fix_versions: fixVersions
+
+  filter:
+    # The JQL query that returns the tickets of the release. Without it, every
+    # ticket matches. All tickets stay in the notes, and match_filter tells
+    # whether the query returned a ticket. To route the commits of the others,
+    # use a rule with ticket_filter_match: false. A returned ticket that no
+    # commit carries is listed as a missing ticket.
+    #jql: fixVersion = earliestUnreleasedVersion(PROJ)
+
+git:
+  # The remote whose tags mark releases. Without it, the first remote.
+  #remote: origin
+
+  # Where the range starts when the command names no <ref>: a hash, a branch or a
+  # tag. The notes start after it. Without it, the newest tag on the remote that
+  # HEAD contains.
+  #last_ref: v1.0.0
+
+  # The branch with the released work. shipnotes reads its `cherry-pick -x`
+  # trailers to find the commits that already shipped. It also finds a change
+  # that is in the range twice. Without it, the default branch of the repository.
+  #shipped_ref: origin/main
+
+github:
+  # The repository for the links to commits and pull requests: a URL, an SSH
+  # remote or org/repo. Without it, the git remote names it (origin, then
+  # upstream). When there is none, shipnotes warns and writes no links.
+  #repo: acme/widgets
+
+# The Markdown output, which is the default format.
+markdown:
+  # The minijinja template (https://docs.rs/minijinja) of the notes. A template
+  # in another layer replaces this one whole. An empty template is an error.
+  # Write it as a block after "template: |", which keeps each line and each
+  # backslash as it is. The indentation of the first line is not part of the text.
+  #
+  # Data
+  # The template reads exactly what --format=json writes, and nothing else. Run
+  # `shipnotes --format=json` to see it. Each kind of item is a map with an
+  # *_order list beside it: go through the list, and find each item in the map.
+  #   {% for commit_hash in commits_order %}
+  #     {% set commit = commits[commit_hash] %}
+  #     {{ commit.topic }} {{ commit.url }}
+  #   {% endfor %}
+  # Each group has its own tickets: go through group.tickets_order, and find the
+  # commits of a ticket in group.tickets[ticket_key].
+  # A key that the data does not have is an error with the line in the template,
+  # so a typo cannot leave a gap in the notes.
+  # The one key that a template cannot read is $schema, the URL of the JSON
+  # schema: minijinja does not allow a $ in a name.
+  #
+  # Blank lines
+  # A tag alone on a line leaves an empty line in the output. {%- removes the
+  # spaces and line breaks before the tag, and -%} removes those after it. The
+  # same works for {{- -}} and {#- -#}. The last line break of the template
+  # stays. To drop it, write "template: |-".
+  #
+  # Limits
+  # Values are written as they are, without HTML escaping. Only the filters,
+  # tests and functions that minijinja has built in are there, without the
+  # optional ones of its docs, such as tojson, loop.previtem and {% break %}. A
+  # template is one text: it cannot include, import or extend another one, or
+  # read a file.
+  template: |
+    {#-
+      The built-in template of the release notes. When there are no groups, the
+      commits are one list without headings.
+    -#}
+
+    {%- macro commit_line(commit) -%}
+    - {% if commit.url %}[`{{ commit.short_hash }}`]({{ commit.url }}){% else %}`{{ commit.short_hash }}`{% endif %} {{ commit.topic }}
+      {%- if commit.authors %} by `{{ commit.authors | join(", ") }}`{% endif %}
+      {%- for tag in commit.tags %} <kbd>{{ tag }}</kbd>{% endfor %}
+    {%- endmacro -%}
+
+    ## Changelog
+
+    {%- for group_name in groups_order %}
+      {%- set group = groups[group_name] %}
+
+    ### {{ group_name }}
+    {% for commit_hash in group.commits %}
+      {%- set commit = commits[commit_hash] %}
+    {{ commit_line(commit) }}
+    {%- endfor %}
+    {%- endfor %}
+
+    {%- if ungrouped %}
+      {%- if groups_order %}
+
+    ### Ungrouped
+      {%- endif %}
+    {% for commit_hash in ungrouped %}
+      {%- set commit = commits[commit_hash] %}
+    {{ commit_line(commit) }}
+    {%- endfor %}
+    {%- endif %}
+
+    {%- if missing_tickets %}
+
+    ## Missing tickets
+    {% for ticket_key in missing_tickets %}
+      {%- set ticket = tickets[ticket_key] %}
+    - [{{ ticket.key }}]({{ ticket.url }}) - {{ ticket.title }}
+    {%- endfor %}
+    {%- endif %}

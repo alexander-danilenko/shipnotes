@@ -15,18 +15,27 @@ auto_babysit: false
 autonomous_profile: hands-off
 autonomous_motions: [main-red, bugs, backlog, stack]
 autonomous_landing: pull-request
-# required: afg merges only after a green hosted CI run (ci.yml).
+# required: afg merges only after a green hosted CI run (rust.yml).
 autonomous_ci: required
 autonomous_merge_method: merge
 autonomous_checks:
-  - { run: "go build ./... && go vet ./... && go test ./..." }
-  - { run: "golangci-lint run ./..." }
+  - { run: "just check" }
   - { run: "npx --yes markdownlint-cli2" }
-# Gate files afg must not change unreviewed; golden and sync-test diffs are the intended change and review covers them.
+# Files that decide the result of a check: afg must not change them unreviewed. The hook guard-checks.sh asks about the
+# same files, except that it lets harmless edits of Cargo.toml and the justfile pass. Review covers the golden files.
 autonomous_judges:
-  - .golangci.yml
+  - Cargo.toml
+  - "**/clippy.toml"
+  - "**/rustfmt.toml"
+  - deny.toml
+  - justfile
+  - rust-toolchain.toml
+  - .cargo/**
+  - .config/nextest.toml
   - .markdownlint-cli2.yaml
   - .github/**
+  - .claude/hooks/**
+  - .claude/settings.json
 autonomous_landing_steps:
   - "Write every commit message as type(scope): description"
   - No AI or tool attribution in commits, PR descriptions or issues

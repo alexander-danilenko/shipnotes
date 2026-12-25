@@ -1,7 +1,7 @@
 ---
 title: Cherry-picked work still listed as new in the release notes
 date: 2026-09-02
-last_updated: 2026-12-10
+last_updated: 2026-12-22
 category: logic-errors
 module: already-shipped-detection
 problem_type: logic_error
@@ -22,68 +22,65 @@ tags: [cherry-pick, already-shipped, patch-id, git-adapter, silent-failure, ship
 
 ## Problem
 
-Work that was cherry-picked and released ahead of the current range still read as new work in the generated notes. It surfaced in v0.x, where it landed under "Extra (not in release list)" instead of "Already shipped"; from 1.0.0 the same failure lands the commit in whatever group its other routing rules pick. Two independent causes produce the same symptom, and neither announces itself — already-shipped detection fails open, so "found nothing" and "misconfigured" look identical in the output.
+Work that was cherry-picked and released before the current range still reads as new work in the notes. Two independent causes give the same symptom, and neither says so. Already-shipped detection fails open, so "found nothing" and "configured wrong" look the same in the notes.
 
 ## Symptoms
 
-- A commit the team released weeks earlier is listed as new work: under its type's group (`Fixes`, say), or under `Outside Release` when its ticket is not on the release list. In v0.x it was listed under `## Extra (not in release list)`.
-- The group an `already_shipped: true` routing rule adds commits to (`Already shipped` in `templates/example.config_template.yml`) is absent entirely, with no warning explaining the absence.
+- A commit that the team released weeks earlier is listed as new work: under the group of its type (`Fixes`, for example), or under `Outside Release` when its ticket is not on the release list.
+- The group of an `already_shipped: true` rule (`Already shipped` in `templates/example.yml`) is absent, with no warning that says why.
 - The same change shows twice, under two different hashes.
 
-## What Didn't Work
+## What did not work
 
-- **Trusting the inferred shipped ref** (`git.shipped_ref`; `--shipped-ref` before 1.0.0). The cli resolver's shipped-ref step (`internal/cli/resolver.service.go`) falls back to `git.InferDefaultBranchRef` (`internal/infrastructure/git/remote.go`), which reads `refs/remotes/origin/HEAD`. On the downstream repository where this surfaced, `origin/HEAD` pointed at `origin/develop` while releases went out from `origin/master`. A ref *did* resolve, so the "no release branch found" warning never fired; the scan simply read the wrong branch and found none of the ~150 cherry-pick trailers sitting on `origin/master` (counted there at the time; not reproducible from this repository). This was the entire cause of the reported symptom — the detection code was correct and pointed somewhere useless.
-- **Reading cherry-pick trailers only from the release branch.** That direction is right when the fix is cherry-picked *out* to a release branch: git writes `(cherry picked from commit …)` on the copy, so the original arriving in the range carries nothing to inspect. It is wrong when the fix was applied to the release branch *directly* and the development branch merged in afterwards — then both copies sit in one range, and only the original gets flagged.
-- **Relying on the `-x` trailer alone.** Picks made through the GitHub UI carry no trailer, so `ExtractCherryPickSources` (`internal/domain/commit/commit.entity.go`) returns nothing for them and no link exists to follow.
-- **A test fixture that cherry-picks onto an unmoved branch.** Without `-x`, the copy shares its parent, tree, message, author, and timestamp with the original, so git hands back the *same commit object* — there is no duplicate to detect and the test fails for a reason that has nothing to do with the code under test. The branch has to move first (`setUpDuplicateInRange` in `internal/infrastructure/git/repository.adapter_internal_test.go`).
-- **`git cherry` for the remaining gap.** It only compares the symmetric difference of two refs. When the range-start ref is an ancestor of `HEAD` — which it is, for `<ref>..HEAD` — the upstream-only side is empty and every commit comes back marked `+`.
+- **Trusting the inferred shipped ref.** Without `git.shipped_ref`, `Repository::default_branch` (`src/git/refs.rs`) reads `refs/remotes/origin/HEAD`. In the repository where this came up, `origin/HEAD` pointed at `origin/develop`, but the releases went out from `origin/master`. A ref *did* resolve, so the warning about a missing release branch never came. The scan read the wrong branch and found none of the about 150 cherry-pick trailers on `origin/master` (counted there at the time, not reproducible from this repository). This was the entire cause of the reported symptom. The detection code was correct and looked in a useless place.
+- **Reading cherry-pick trailers only from the release branch.** That direction is right when the fix is cherry-picked *out* to a release branch: git writes `(cherry picked from commit ...)` on the copy, so the original in the range has nothing to inspect. It is wrong when the fix was made on the release branch *directly* and the development branch was merged in later. Then both copies are in one range, and only the original gets a flag.
+- **Relying on the `-x` trailer alone.** A pick made in the GitHub web page has no trailer, so `Commit::cherry_pick_sources` (`src/commit.rs`) returns nothing for it, and there is no link to follow.
+- **A test that cherry-picks onto a branch that did not move.** Without `-x`, the copy has the same parent, tree, message, author and time as the original, so git returns the *same commit object*. There is no duplicate to find, and the test fails for a reason that has nothing to do with the code. The branch must move first.
+- **`git cherry` for the remaining gap.** It compares only the symmetric difference of two refs. When the range start is an ancestor of `HEAD`, as it is for `<ref>..HEAD`, the upstream side is empty and every commit comes back with a `+`.
 
 ## Solution
 
-Two parts, both needed.
+Two parts, and both are necessary.
 
-**1. Name the branch releases actually go out from, and make the resolved value visible.**
+**1. Name the branch that releases really go out from, and show the value in use.**
 
 ```bash
 shipnotes <ref> --git.shipped_ref=origin/master   # or set git.shipped_ref in .shipnotes.yml
 ```
 
-The resolver now reports what it settled on, and says when the value was inferred rather than given (the shipped-ref step in `internal/cli/resolver.service.go`):
+Each run now prints the shipped ref, and says when it was inferred (`shipped_ref` in `src/cli/inputs.rs`):
 
 ```text
-Reading already-released work from origin/develop (the repository's default branch; set git.shipped_ref to change it).
+Reading already released work from origin/develop, the default branch. Set git.shipped_ref to change it.
 ```
 
-`console.Header()` moved up into `Run` (`internal/cli/cli.controller.go`) so this line and the pre-existing GitHub-inference warnings print *under* the banner instead of above it.
+**2. Pair duplicate commits inside the range.**
 
-**2. Pair duplicate commits up inside the range.**
+`shipped::evidence` (`src/git/shipped.rs`) flags the commits that make the same change twice in `<ref>..HEAD`. It uses two kinds of evidence, which fail in different places:
 
-`markDuplicates` (`internal/infrastructure/git/repository.adapter.go`) flags commits that land the same change twice within `<ref>..HEAD`, on two kinds of evidence that fail in different places:
+- An `-x` trailer that names another commit *in the same range*. This link survives a pick that was changed around a merge conflict, where the content differs.
+- An equal `git patch-id --stable` (`Repository::same_patches` in `src/git/log.rs`). The content is the only signal when the pick has no trailer.
 
-- an `-x` trailer naming another commit *in the same range* — an explicit link that survives a pick adapted around a merge conflict, where the content diverged;
-- an identical `git patch-id --stable` (`patchIDs` in the same file) — content equality, the only signal left when the pick carried no trailer.
+Both members of a pair get the flag, not one. A merge commit has no patch of its own, so it can never pair with anything. A change that was reverted and then applied again also has the patch id of its first landing. So a group with the same patch id is left alone when a `This reverts commit ...` line in the range names one of its members: that is the history of a revert, not a copy.
 
-Both members of a pair are flagged, not one. Merge commits carry no patch of their own, so `git patch-id` emits no line for them and they can never pair with anything. A change that was reverted and then reapplied also shares a patch id with its first landing; `markDuplicates` leaves a patch-id group alone when an in-range `This reverts commit …` line names one of its members, because that is a revert history, not a copy.
+## Why this works
 
-## Why This Works
+Each copy of the change is its own commit, and routing decides each commit alone. With the usual rule (`already_shipped: true`, then `add_group` and `break`), a copy with the flag stops there. A copy without it falls through to the later rules and is listed as new work. So a flag on the original alone still shows the change as new.
 
-Each copy of the change is a commit of its own, and routing decides each commit separately. With the usual rule (`already_shipped: true` → `add_group: Already shipped`, `break`), a flagged copy stops there, but an unflagged copy falls through to the later rules and is listed as new work under its type's group. Its ticket then also reads as delivered in this release, and as `Outside Release` when the JQL does not return it. Flagging only the original therefore still shows the change as new.
-
-In v0.x the cost was larger. Its gate was all-or-nothing per issue: the builder's `alreadyShippedKeys` retired a ticket only when *every* commit carrying it was flagged, so a ticket spanning a hotfix and a follow-up was not erased. One unflagged copy was enough to send the whole ticket back into `Extra`, so flagging only the original was indistinguishable from flagging nothing. Routing rules replaced that gate in 1.0.0; the need to flag every copy did not go away.
-
-Both new signals are intra-range equivalence, so nothing outside the reported range has to be readable for them to work. Cause 1 needed no code change at all — only the right ref and a way to notice when it is wrong.
+Both signals compare commits inside the range, so nothing outside it has to be readable. Cause 1 needed no change to the detection, only the right ref and a way to see that it is wrong.
 
 ## Prevention
 
-- **An inference that gates a feature must announce what it resolved.** The existing code warned only when *nothing* resolved. A wrong-but-valid guess was silent, and a fail-open feature has no other way to tell "no evidence" from "looking in the wrong place". Both `git.shipped_ref` and `github.repo` infer from git remotes when unset; the same trap applies to any future inference.
-- **When already-shipped detection reports nothing, check the ref first, not the code.** `git symbolic-ref --short refs/remotes/origin/HEAD` against the branch releases really ship from is a two-second check that would have skipped this entire investigation. The `--format=json` output now answers it too: `run.shipped_ref` names the scanned ref and its `source` (`config`, `default_branch` or `none`), and each commit's `shipped_evidence` lists what flagged it, so an empty evidence list next to `source: default_branch` points straight at this failure.
-- **In git fixtures, move the branch before cherry-picking.** A pick without `-x` onto an unmoved branch reproduces the original commit object byte-for-byte. `TestLogMarksDuplicatesInsideTheRange` (`internal/infrastructure/git/repository.adapter_internal_test.go`) covers both the `-x` and the trailer-less path against real `git`, and asserts the merge commit stays unflagged.
-- **Detection stays fail-open.** `releasedSources` and `patchIDs` (`internal/infrastructure/git/repository.adapter.go`) both return nothing on any error, so a missing or unreadable ref never fails the run. That is deliberate — absent evidence is not evidence of a release — and it is exactly why the reporting line is load-bearing rather than cosmetic.
-- **Known cost:** the patch-id pass reads the full diff of the range. Measured on a large downstream repository (not reproducible here) at 0.2s for a 32-commit release range and **17.5s** over full history. `Log` runs its three reads concurrently (`Repository.Log`), which does not help here — patch-id is the long pole, not a parallelizable tail.
-- **Known gap:** a copy sitting *behind* the range start with no `-x` trailer is undetectable. Finding it would mean computing patch ids over the release ref's whole history.
+- **An inference that controls a feature must say what it found.** The old code warned only when *nothing* resolved. A valid but wrong guess was silent, and a feature that fails open has no other way to tell "no evidence" from "looked in the wrong place". `git.shipped_ref`, `github.repo` and the range start are all inferred from git, and the same trap waits for every future inference.
+- **When already-shipped detection reports nothing, check the ref first, not the code.** Compare `git symbolic-ref --short refs/remotes/origin/HEAD` with the branch that releases ship from. The JSON output answers it too: `run.shipped_ref` names the ref and its `source` (`config`, `default_branch` or `none`), and `shipped_evidence` of each commit lists what flagged it. No evidence beside `source: default_branch` points straight at this failure.
+- **In git tests, move the branch before you cherry-pick.** The test `both_copies_of_a_change_in_the_range_are_already_shipped` (`src/git/log/tests.rs`) covers a pick with `-x` and one without it on real `git`, and checks that the merge commit gets no flag.
+- **User settings can change a patch id.** Settings such as `diff.context` hide copies or invent them, so `src/git/log.rs` undoes them for each call. A new git call that compares patches needs the same options.
+- **Detection stays fail-open.** `Repository::copies_on` and `Repository::same_patches` return nothing on any error, so a ref that is missing or not readable never fails the run. That is deliberate: missing evidence does not prove a release. It is also why the printed line is necessary.
+- **Known cost:** the patch ids need the full diff of the range. On a large repository this took 0.2 s for a release range of 32 commits, and **17.5 s** for the full history (git does this work). `Repository::log` runs its three reads at the same time, which does not help here, because this read is the longest.
+- **Known gaps:** a copy *before* the range start without an `-x` trailer cannot be found, because that would need the patch ids of the whole history of the shipped ref. A trailer with a short hash matches nothing.
 
-## Related Issues
+## Related
 
-- `ARCHITECTURE.md` §9 carries both decision rows — reading the trailer from the release branch, and pairing duplicates inside the range — with the scope boundaries stated.
-- Issue #34 records the shipped ref, where it came from (`run.shipped_ref`), and each commit's shipped evidence (`shipped_ref_trailer`, `x_trailer` or `patch_id`, with the other commit and where it sits) in the JSON output, so "looking in the wrong place" is visible in the notes themselves rather than only on stderr. A `cherry picked from commit` trailer that names a short hash still matches nothing; the missing evidence entry is now where that shows.
-- The gate's original design (2026-08-13) left out two cases, and this work reopened both: patch-id equivalence for picks made without `-x`, and duplicates whose two copies both sit in the range. The second was left out because "it never occurs in the target workflow", and that assumption did not hold.
+- `ARCHITECTURE.md` §9 has both decisions, "Read the cherry-pick link from the release branch" and "Pair up duplicate commits inside the range", with their limits.
+- `CONCEPTS.md` defines **already shipped**, **shipped evidence** and **shipped ref**.
+- The first design left out patch ids and two copies in one range, because the second case "never occurs in the target workflow". That assumption was wrong.

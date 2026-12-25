@@ -1,0 +1,25 @@
+#!/bin/sh
+# Stops a push when the tests do not notice a bug planted in a line that the push changes (`just mutants`).
+# `just install-git-hooks` turns it on. `git push --no-verify` skips it.
+set -eu
+
+# git sets GIT_DIR for a hook. Without this, the git commands of the tests could work in this repository.
+# shellcheck disable=SC2046 # One word for each variable.
+unset $(git rev-parse --local-env-vars)
+
+# git sends one line for each pushed ref.
+while read -r _ local_hash remote_ref remote_hash; do
+	case "$remote_ref" in refs/heads/*) ;; *) continue ;; esac
+	[ -n "$(printf %s "$local_hash" | tr -d 0)" ] || continue # The push deletes the branch.
+
+	# A new branch has no commit on the remote, and the one of a forced push can be missing here.
+	base=$remote_hash
+	git cat-file -e "$base^{commit}" 2>/dev/null || base=origin/master
+	! git diff --quiet "$base...$local_hash" -- '*.rs' || continue
+
+	if [ "$local_hash" != "$(git rev-parse HEAD)" ] || ! git diff --quiet HEAD -- '*.rs'; then
+		echo "error: the mutants test the files on disk. Check out the pushed commit without changes in *.rs, or use --no-verify." >&2
+		exit 1
+	fi
+	just mutants "$base" </dev/null >&2
+done
