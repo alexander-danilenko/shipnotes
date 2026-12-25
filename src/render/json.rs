@@ -20,7 +20,7 @@ pub use reader::{ReadError, read};
 #[schemars(title = "shipnotes JSON output", deny_unknown_fields)]
 struct Document<'a> {
     /// The URL of this schema, pinned to the shipnotes version that wrote the file. It is optional for
-    /// `shipnotes render`. When it names a version, that must be 1.x or 2.x.
+    /// `shipnotes render`. When it names a version, that must be 2.x.
     #[serde(rename = "$schema")]
     schema: &'a str,
     /// The keys of the model, beside `$schema` in the same object.

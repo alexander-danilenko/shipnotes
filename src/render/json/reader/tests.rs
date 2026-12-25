@@ -18,10 +18,10 @@ fn with_schema(url: &str) -> String {
 }
 
 #[test]
-fn a_document_of_1_x_2_x_or_a_branch_is_accepted_and_so_is_one_without_a_schema() {
+fn a_document_of_2_x_or_a_branch_is_accepted_and_so_is_one_without_a_schema() {
     let version = concat!("https://x/shipnotes/v", env!("CARGO_PKG_VERSION"), "/schema/s.json");
     for url in [
-        "https://x/shipnotes/v1.4.2/schema/s.json",
+        "https://x/shipnotes/v2.4.1/schema/s.json",
         "https://x/shipnotes/v2.0.0/schema/s.json",
         "https://x/shipnotes/v2.0.0-rc.1/schema/s.json",
         "https://x/shipnotes/master/schema/s.json",
@@ -38,11 +38,11 @@ fn a_document_of_1_x_2_x_or_a_branch_is_accepted_and_so_is_one_without_a_schema(
 
 #[test]
 fn a_document_of_another_major_version_is_refused_even_with_unknown_keys() {
-    for (version, major) in [("v3.0.0", "3"), ("v12.1.0-rc.1", "12"), ("v0.5.1", "0")] {
+    for (version, major) in [("v3.0.0", "3"), ("v12.1.0-rc.1", "12"), ("v1.4.2", "1")] {
         let url = format!("https://x/shipnotes/{version}/schema/s.json");
         let document = json!({ "$schema": url, "new_key": 1 }).to_string();
         let expected = format!(
-            "shipnotes {major} wrote it, but this version reads only documents of shipnotes 1 and 2 (its $schema is \
+            "shipnotes {major} wrote it, but this version reads only documents of shipnotes 2 (its $schema is \
             {url})"
         );
         assert_eq!(error(&document), expected);

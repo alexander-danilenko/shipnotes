@@ -11,8 +11,8 @@ use crate::notes::model::ReleaseNotes;
 #[cfg(test)]
 mod tests;
 
-/// The major versions of shipnotes whose documents have the meaning that the model gives them.
-const READABLE_MAJORS: [&str; 2] = ["1", "2"];
+/// The major version of shipnotes whose documents have the meaning that the model gives them.
+const READABLE_MAJOR: &str = "2";
 
 /// Why a text is not a document that this version can read. The caller knows where the text is from, and must name it.
 #[derive(Debug, Error)]
@@ -22,8 +22,8 @@ pub enum ReadError {
     Invalid(#[from] serde_json::Error),
     /// Another major version can give the same key another meaning.
     #[error(
-        "shipnotes {major} wrote it, but this version reads only documents of shipnotes {} (its $schema is {url})",
-        READABLE_MAJORS.join(" and ")
+        "shipnotes {major} wrote it, but this version reads only documents of shipnotes {READABLE_MAJOR} (its $schema \
+        is {url})"
     )]
     OtherVersion {
         /// The major version in the URL.
@@ -33,7 +33,7 @@ pub enum ReadError {
     },
 }
 
-/// Reads the notes from the text of a document that [`render`](super::render) or shipnotes 1 wrote.
+/// Reads the notes from the text of a document that [`render`](super::render) wrote.
 ///
 /// A missing key and `null` give the empty value, so that a user can edit the document with `jq`.
 ///
@@ -48,7 +48,7 @@ pub fn read(text: &str) -> Result<ReleaseNotes, ReadError> {
         key: "$schema".to_owned(),
         value: url.unwrap_or_default(),
     })?;
-    if let Some(major) = pinned_major(&url).filter(|major| !READABLE_MAJORS.contains(major)) {
+    if let Some(major) = pinned_major(&url).filter(|major| *major != READABLE_MAJOR) {
         return Err(ReadError::OtherVersion {
             major: major.to_owned(),
             url,

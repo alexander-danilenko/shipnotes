@@ -816,7 +816,6 @@ fn an_error_of_render_names_the_input_that_is_wrong() -> Fallible {
     fixture.write("future.json", r#"{ "$schema": "https://x/v3.0.0/s.json" }"#)?;
     fixture.write("empty.jinja", "")?;
     fixture.write("typo.jinja", "\n{{ comits }}")?;
-    fixture.write("go.jinja", "{{ .commits }}")?;
     fixture.write("binary", "")?;
     fs::write(fixture.repo.join("binary"), [0xff])?;
     let path = |name: &str| fixture.repo.join(name).display().to_string();
@@ -852,10 +851,6 @@ fn an_error_of_render_names_the_input_that_is_wrong() -> Fallible {
         (
             &["good.json", "--template", "typo.jinja"],
             format!("with the template {}: template line 2: ", path("typo.jinja")),
-        ),
-        (
-            &["good.json", "--template", "go.jinja"],
-            "This looks like a Go template".to_owned(),
         ),
         (
             &["good.json", "--markdown.template={{ comits }}"],

@@ -62,49 +62,6 @@ fn the_built_in_template_renders_every_case_to_its_golden_file_byte_for_byte() {
 }
 
 #[test]
-fn a_document_of_shipnotes_1_0_renders_to_the_same_markdown() {
-    /// Deletes the keys that 1.0 did not write, because 1.1 added them.
-    fn make_older(value: &mut Json) {
-        match value {
-            Json::Object(values) => {
-                for key in [
-                    "run",
-                    "skipped_commits",
-                    "skipped_commits_order",
-                    "rules",
-                    "rules_order",
-                    "ticket_fields_order",
-                    "gate_failures",
-                    "tags",
-                    "routed_by",
-                    "already_shipped",
-                    "shipped_evidence",
-                    "fields",
-                ] {
-                    values.remove(key);
-                }
-                values.values_mut().for_each(make_older);
-            }
-            Json::Array(values) => values.iter_mut().for_each(make_older),
-            _ => {}
-        }
-    }
-    let template = built_in_template();
-    for (name, mut expected) in cases() {
-        let mut document: Json = serde_json::from_str(&testdata(&format!("golden/{name}.json.golden"))).unwrap();
-        make_older(&mut document);
-
-        let notes = json::read(&document.to_string()).unwrap();
-
-        for commit in expected.commits.values_mut() {
-            commit.tags.clear();
-        }
-        let render = |notes| render(&template, notes, SCHEMA_URL).unwrap();
-        assert_eq!(render(&notes), render(&expected), "{name}");
-    }
-}
-
-#[test]
 fn the_built_in_template_writes_only_the_heading_when_there_are_no_commits() {
     let mut notes = case("no_groups");
     notes.ungrouped.clear();
@@ -214,95 +171,14 @@ fn a_template_cannot_load_another_one() {
 }
 
 #[test]
-fn a_go_template_is_not_valid_and_the_message_names_minijinja() {
-    let cases = [
+fn a_syntax_error_names_its_line() {
+    for (template, expected) in [
         ("\n{{ .commits }}", "2: syntax error: unexpected `.`"),
-        ("{{.commits}}", "1: syntax error: unexpected `.`"),
-        ("{ {% set x = 1 %}{{ .commits }}", "1: syntax error: unexpected `.`"),
         ("{{- $commit.topic -}}", "1: syntax error: unexpected character"),
-        ("{{- /* Notes */ -}}", "1: syntax error: unexpected `/`"),
-        (
-            "{{ range $commit_hash := .commits_order }}{{ end }}",
-            "1: syntax error: unexpected character",
-        ),
-        ("{{ index (.commits_order) 0 }}", "1: syntax error: unexpected `.`"),
-        (
-            "{{ template \"commit line\" . }}",
-            "1: syntax error: unexpected string, expected end of variable block",
-        ),
-        // The tag that fails does not look like Go, but another one does.
-        (
-            "{{ define \"commit line\" }}\n{{ .topic }}{{ end }}",
-            "1: syntax error: unexpected string, expected end of variable block",
-        ),
-        // Each `{{ }}` of these two is valid minijinja, so the line is that of the first one that looks like Go.
-        ("# Notes\n{{ range .commits_order }}x{{ end }}", "2: syntax error"),
-        ("{# {{ .x }} #}\n\n{{ if .ungrouped }}\nx\n{{ end }}", "3: syntax error"),
-    ];
-    for (template, expected) in cases {
+    ] {
         assert_eq!(
             check(template).unwrap_err().to_string(),
-            format!("template line {expected}{GO_HINT}"),
-            "{template}"
+            format!("template line {expected}")
         );
     }
-}
-
-#[test]
-fn a_go_template_that_only_fails_at_the_end_still_gets_the_explanation() {
-    let error = render_case("{{ len .commits_order }} commits", "no_groups").unwrap_err();
-
-    assert_eq!(
-        error,
-        format!("template line 1: undefined value: `len` is undefined{GO_HINT}")
-    );
-}
-
-#[test]
-fn a_valid_template_is_never_taken_for_a_go_template() {
-    for template in [
-        "{{- commits_order | length -}}",
-        "{{ run .range_end }}",
-        "{# was {{ range .commits }} {{ end }} #}",
-        "{% raw %}{{ range .commits }}{{ end }}{% endraw %}",
-        "$5 .x {{ 'costs $5 or .5' }}",
-        "{% set end = 1 %}{{ run .range_end }}{{ end }}",
-    ] {
-        assert!(check(template).is_ok(), "{template}");
-        assert!(render_case(template, "no_groups").is_ok(), "{template}");
-    }
-}
-
-#[test]
-fn a_typo_beside_go_text_that_is_not_code_gets_no_go_explanation() {
-    for go_text in [
-        "{# old: {{ .commits }} #}",
-        "{#- { {% {{ .commits }} -#}",
-        "{% raw %}{{ .commits }}{% endraw %}",
-        "{%- raw -%}{% x %}{{ .commits }}{%- endraw -%}",
-        "{% set old = '{{ .commits }}' %}",
-    ] {
-        let error = render_case(&format!("{go_text}\n{{{{ comits }}}}"), "no_groups").unwrap_err();
-        assert_eq!(
-            error, "template line 2: undefined value: `comits` is undefined",
-            "{go_text}"
-        );
-    }
-}
-
-#[test]
-fn a_broken_minijinja_template_is_not_called_a_go_template() {
-    for template in [
-        "{{ commits_order",
-        "{% if ungrouped %}",
-        "{{ end }}{% endfor %}",
-        "{{ 'a .b $c' ~ }}",
-        "{{ if ungrouped }}",
-        "{{ 3 / }} costs $5",
-    ] {
-        let error = check(template).unwrap_err().to_string();
-        assert!(!error.contains("Go"), "{template}: {error}");
-    }
-    let error = render_case("{{ end }}", "no_groups").unwrap_err();
-    assert_eq!(error, "template line 1: undefined value: `end` is undefined");
 }

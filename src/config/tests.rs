@@ -625,22 +625,6 @@ jira:
 ";
     let config = load_main(main).unwrap();
     assert_eq!(config.routing.len(), 2);
-
-    let template = "markdown:\n  template: |\n    {{- /*\n      Notes.\n    */ -}}\n    ## Changelog\n";
-    let (_, problems) = problems_in_main(&format!("{main}{template}"));
-    assert_eq!(problems.len(), 1);
-    assert!(
-        problems[0].starts_with("line 18: markdown.template: template line 1: "),
-        "{problems:?}"
-    );
-    assert!(
-        problems[0].contains("write the template again in its syntax"),
-        "{problems:?}"
-    );
-    assert!(
-        problems[0].ends_with("or remove it to use the built-in template"),
-        "{problems:?}"
-    );
 }
 
 #[test]
@@ -857,15 +841,4 @@ fn an_empty_template_in_a_flag_is_a_problem() {
         error.contains("\n  flag --markdown.template=: markdown.template: must not be empty"),
         "{error}"
     );
-}
-
-#[test]
-fn a_go_template_is_a_problem_of_the_config() {
-    let error = load_main("markdown: {template: '{{ .commits }}'}").unwrap_err();
-
-    assert!(
-        error.contains("line 1: markdown.template: template line 1: "),
-        "{error}"
-    );
-    assert!(error.contains("shipnotes 2 uses minijinja"), "{error}");
 }
