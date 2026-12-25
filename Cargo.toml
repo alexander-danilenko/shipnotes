@@ -1,6 +1,6 @@
 [package]
 name = "shipnotes"
-version = "2.0.0"
+version = "2.1.0-dev"
 edition = "2024"
 description = "Release notes from git history, as Markdown or JSON, with optional Jira ticket status"
 license = "MIT"
