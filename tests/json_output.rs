@@ -93,7 +93,7 @@ fn the_reader_accepts_an_empty_value_that_the_schema_refuses() -> Result<(), Box
     Ok(())
 }
 
-/// Version 1 and the first builds of version 2 did not write the links to Jira.
+/// The links are not in every saved document, and a missing key is read as empty.
 #[test]
 fn the_reader_accepts_a_document_without_the_links_to_jira() -> Result<(), Box<dyn Error>> {
     for case in cases()? {

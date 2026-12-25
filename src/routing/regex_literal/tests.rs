@@ -90,7 +90,7 @@ fn a_valid_pattern_that_only_looks_like_lookaround_is_accepted() {
     assert!(matches("/[(?=]/", "="));
 }
 
-/// In version 1 these classes match ASCII only, so every answer there is the opposite.
+/// Many engines match only ASCII here, and give the opposite answer to each case.
 #[test]
 fn word_digit_space_and_boundary_classes_know_unicode() {
     for (literal, text, expected) in [
@@ -106,7 +106,7 @@ fn word_digit_space_and_boundary_classes_know_unicode() {
     assert!(!matches(r"/^(?-u:\w)+$/", "größe"));
 }
 
-/// Version 1 also accepts these patterns, but reads them as plain characters, so every answer there is the opposite.
+/// Many engines read these patterns as plain characters, and give the opposite answer to each case.
 #[test]
 fn class_operators_nested_classes_and_word_boundaries_are_syntax() {
     for (literal, text, expected) in [

@@ -604,8 +604,7 @@ fn a_config_that_is_not_a_map_is_a_problem() {
 }
 
 #[test]
-fn a_config_of_version_1_works_without_its_template() {
-    // From a template of version 1, with the forms of YAML that it used.
+fn the_forms_of_yaml_that_people_write_all_work() {
     let main = "\
 env_files:
   - .env.none

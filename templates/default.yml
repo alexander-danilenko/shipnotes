@@ -270,8 +270,6 @@ markdown:
   # optional ones of its docs, such as tojson, loop.previtem and {% break %}. A
   # template is one text: it cannot include, import or extend another one, or
   # read a file.
-  #
-  # A template of shipnotes 1 is a Go template and does not work here.
   template: |
     {#-
       The built-in template of the release notes. When there are no groups, the

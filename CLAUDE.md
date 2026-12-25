@@ -2,7 +2,7 @@
 
 shipnotes generates release notes from git history, as Markdown or JSON. Routing rules in the config sort commits into groups. With Jira enabled, each commit is linked to its tickets.
 
-Version 2 is written in Rust, on the `v2-rust` branch until its release. [`ARCHITECTURE.md`](ARCHITECTURE.md) describes the modules and the layering (§5), the checks and the Claude Code hooks (§10), and every decision with its reasons (§9). Epic #59 holds the decisions of the rewrite. [`CONCEPTS.md`](CONCEPTS.md) defines the domain words. `docs/solutions/` holds lessons from past problems: search it before you work in an area.
+shipnotes is written in Rust. [`ARCHITECTURE.md`](ARCHITECTURE.md) describes the modules and the layering (§5), the checks and the Claude Code hooks (§10), and every decision with its reasons (§9). [`CONCEPTS.md`](CONCEPTS.md) defines the domain words. `docs/solutions/` holds lessons from past problems: search it before you work in an area.
 
 ## Product rules
 
@@ -64,6 +64,7 @@ A change that crosses an architectural boundary updates `ARCHITECTURE.md` in the
 ## Documentation style
 
 - Write simple English, and one line per paragraph: do not wrap prose by hand.
+- Describe the project as it is now, in documents and in comments. Do not tell what it was before, and do not compare it with an earlier version: a reader or an agent can take the old state for the current one. The history is in git. A "Rejected" note in §9 names an option and why it is worse, not a past state.
 - After an edit, `npx markdownlint-cli2` reports zero errors.
 - `docs/plans/` and `docs/brainstorms/` are gitignored scratch. No tracked file refers to them. A lasting result goes into `docs/solutions/` (with `/ce-compound`), `ARCHITECTURE.md`, `CONCEPTS.md`, a test or a lint.
 
@@ -73,8 +74,8 @@ A change that crosses an architectural boundary updates `ARCHITECTURE.md` in the
 - **Run `just install-git-hooks` once in a clone.** Each `git push` then tests the changed lines with mutants. An agent never pushes with `--no-verify`.
 - **Stage files by name.** Never use `git add -A` or `git add .`.
 - **No AI or tool attribution** in commits, PRs or issues.
-- **Work on v2 is committed directly to `v2-rust`,** with no PR per ticket. Agents commit there without asking after `just check` passed once. They do not push: the owner decides when. Never force-push.
-- **`master` changes only through a PR with a merge commit.** Until v2 is complete it gets bug fixes only. Then the owner merges one final PR from `v2-rust`. Agents never merge into `master`. The one exception is a `/afg` run, which merges its own PRs under the rules of its row in §9.
+- **Until the release of 2.0.0, work is committed directly to `v2-rust`,** with no PR per ticket. Agents commit there without asking after `just check` passed once. They do not push: the owner decides when. Never force-push.
+- **`master` changes only through a PR with a merge commit.** For 2.0.0, the owner merges one PR from `v2-rust`. Agents never merge into `master`. The one exception is a `/afg` run, which merges its own PRs under the rules of its row in §9.
 
 ## Releases
 
@@ -111,5 +112,5 @@ Work is tracked as GitHub issues on the project board linked to this repository.
 | `Backlog` | An idea or a short plan. |
 | `Ready to start` | A detailed plan with every decision made. |
 | `In progress` | Implementation has started. Move the ticket here when you start. |
-| `In review` | It waits for a human review or, for a v2 ticket, for the push. Do not watch the PR or its CI. |
-| `Done` | The work landed: on `v2-rust` for a v2 ticket, with green CI and a clean code review. Otherwise on `master`. |
+| `In review` | It waits for a human review or, for a commit on `v2-rust`, for the push. Do not watch the PR or its CI. |
+| `Done` | The work landed: on `v2-rust` until the release of 2.0.0, and on `master` after it, with green CI and a clean code review. |

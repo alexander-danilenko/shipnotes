@@ -76,7 +76,7 @@ Both signals compare commits inside the range, so nothing outside it has to be r
 - **In git tests, move the branch before you cherry-pick.** The test `both_copies_of_a_change_in_the_range_are_already_shipped` (`src/git/log/tests.rs`) covers a pick with `-x` and one without it on real `git`, and checks that the merge commit gets no flag.
 - **User settings can change a patch id.** Settings such as `diff.context` hide copies or invent them, so `src/git/log.rs` undoes them for each call. A new git call that compares patches needs the same options.
 - **Detection stays fail-open.** `Repository::copies_on` and `Repository::same_patches` return nothing on any error, so a ref that is missing or not readable never fails the run. That is deliberate: missing evidence does not prove a release. It is also why the printed line is necessary.
-- **Known cost:** the patch ids need the full diff of the range. On a large repository this took 0.2 s for a release range of 32 commits, and **17.5 s** for the full history (measured with version 1, and git does this work). `Repository::log` runs its three reads at the same time, which does not help here, because this read is the longest.
+- **Known cost:** the patch ids need the full diff of the range. On a large repository this took 0.2 s for a release range of 32 commits, and **17.5 s** for the full history (git does this work). `Repository::log` runs its three reads at the same time, which does not help here, because this read is the longest.
 - **Known gaps:** a copy *before* the range start without an `-x` trailer cannot be found, because that would need the patch ids of the whole history of the shipped ref. A trailer with a short hash matches nothing.
 
 ## Related

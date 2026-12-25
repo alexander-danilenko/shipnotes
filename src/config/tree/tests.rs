@@ -220,7 +220,7 @@ fn every_scalar_key_is_a_text_but_no_other_key_is_valid() {
 
 #[test]
 fn a_merge_key_is_an_ordinary_key() {
-    // Version 1 did not follow it either, and the decoder reports it as an unknown key.
+    // The decoder reports it as an unknown key.
     assert_eq!(value("a: &x {b: 1}\nc:\n  <<: *x", "c.<<.b"), plain("1"));
 }
 

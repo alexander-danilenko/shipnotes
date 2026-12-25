@@ -33,7 +33,6 @@
 - [Work that already shipped](#work-that-already-shipped)
 - [Your own Markdown template](#your-own-markdown-template)
 - [Render saved notes again](#render-saved-notes-again)
-- [Breaking changes in 2.0](#breaking-changes-in-20)
 - [Development](#development)
 
 ## Quick start
@@ -72,8 +71,6 @@ Choose the template that is nearest to how your team writes commits:
 | `example` | a demo with most keys filled in |
 
 ## Install
-
-This page describes version 2, so its examples need shipnotes 2.0.0 or later.
 
 - **Binary:** download the archive for Linux, macOS or Windows, on amd64 or arm64, from the [latest release](https://github.com/alexander-danilenko/shipnotes/releases/latest). Extract it and put `shipnotes` on your `PATH`. To verify the download, use the `checksums.txt` file of the release.
 - **With [Rust](https://rustup.rs/):** `cargo install shipnotes --locked`
@@ -172,7 +169,7 @@ The conditions are:
 - With Jira only: `ticket_status_label`, `ticket_title`, `ticket_project_code`, `ticket_project_name` and `ticket_filter_match`. One matching ticket of the commit is enough.
 - `and` and `or` take a list of conditions, and `not` takes a map of them.
 
-Write a [regex](https://docs.rs/regex/latest/regex/#syntax) as `'/pattern/flags'`, with the flags `i`, `m` and `s`. The single quotes matter: without them, YAML can end the text at a colon or at a `#`, and in double quotes it changes each backslash. There is no lookahead: use `not`.
+Write a [regex](https://docs.rs/regex/latest/regex/#syntax) as `'/pattern/flags'`, with the flags `i`, `m` and `s`. The single quotes matter: without them, YAML can end the text at a colon or at a `#`, and in double quotes it changes each backslash. `\w`, `\d`, `\s` and `\b` know all of Unicode, and a `[` inside a character class needs a backslash. There is no lookahead: use `not`.
 
 ### Change the config for one run
 
@@ -232,7 +229,7 @@ routing:
       - add_group: Changes
 ```
 
-shipnotes reads the files in `env_files` (default `[".env"]`), and a real environment variable wins over them. See [`.env.example`](.env.example). A plain token in `.shipnotes.yml` gives a warning.
+shipnotes reads the files in `env_files` (default `[".env"]`), and a real environment variable wins over them. Only shipnotes sees these variables, the `git` command does not. See [`.env.example`](.env.example). A plain token in `.shipnotes.yml` gives a warning.
 
 `jira.filter.jql` tells which tickets belong to the release. All tickets of the commits stay in the notes:
 
@@ -326,6 +323,7 @@ markdown:
 - This example leaves out the commits without a group. They are in the list `ungrouped`.
 - Links are complete: `commit.url`, `ticket.url` and the `url` of each item in `commit.pull_requests`. A URL is empty when the site is not known.
 - With Jira on, `jira_url` is the address of the Jira site. `[All tickets]({{ run.jira_filter_url }})` links to the Jira page with the tickets of `jira.filter.jql`. Without a query, `run.jira_filter_url` is empty.
+- `generated_at` is the time of the run in UTC.
 - Each group has its own `tickets` and `tickets_order`, so "a ticket, then its commits" is a plain loop. [`templates/jira_simple.yml`](templates/jira_simple.yml) does this.
 - A key that the data does not have is an error, so a typo leaves no gap in the notes.
 - `{%-` and `-%}` remove the blank space before and after a tag.
@@ -348,22 +346,10 @@ shipnotes --format=json -o - | jq '.' | shipnotes render - -o - | gh release cre
 
 - Relative paths start at the repository root. `--template -` reads the template from stdin.
 - `render` checks the config as a run does, so with Jira on it needs the email and the token, although it never calls Jira.
-- A key that the schema does not have is an error, so a typo is not lost in silence. `render` accepts documents of shipnotes 1 and 2.
-
-## Breaking changes in 2.0
-
-The config file, its keys, the flags, the `SHIPNOTES_*` variables, the shape of the JSON output and the exit codes are those of version 1. These parts changed:
-
-- **Templates use `minijinja`,** not the Go template language. A Go template in `markdown.template` stops the run with an error. A config that `shipnotes init` of version 1 wrote can have one. Remove the key to use the built-in template, or write the template again.
-- **Regexes use the Rust syntax.** `\w`, `\d`, `\s` and `\b` know all of Unicode, and a `[` inside a character class needs a backslash.
-- **The config is stricter where version 1 ignored a mistake.** These are errors now: a second YAML document, a regex with a backspace (`"\b"` in double quotes), and a `null` as the name of a group or a project, as the value of an action or as a Jira field. In a list or a map in brackets over several lines, indent each line more than the key, with spaces and not with tabs. Only the closing bracket can be level with the key. `'yes'` in quotes is a text, not a Bool.
-- **`generated_at` is in UTC,** not in local time.
-- **An env file sets variables for shipnotes only.** The `git` command does not see them.
-- **Long options need two dashes:** `--format`, not `-format`.
-- **Console messages have new texts.**
+- A key that the schema does not have is an error, so a typo is not lost in silence.
 
 ## Development
 
 `just check` runs every check. The first lines of the [`justfile`](justfile) name the tools that it needs. [`ARCHITECTURE.md`](ARCHITECTURE.md) explains the design, and [`CLAUDE.md`](CLAUDE.md) has the project rules.
 
-shipnotes writes its own release notes: the text of every [GitHub release](https://github.com/alexander-danilenko/shipnotes/releases) since 1.0.0 comes from this repository's history and config.
+shipnotes writes its own release notes: the text of every [GitHub release](https://github.com/alexander-danilenko/shipnotes/releases) comes from this repository's history and config.
