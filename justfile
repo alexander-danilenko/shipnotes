@@ -71,7 +71,7 @@ mutants base="origin/master":
 install-git-hooks:
     git config core.hooksPath .githooks
 
-# Build dist/shipnotes-<version>-<system>-<processor>.zip for one Rust target. The release workflow runs it for each one.
+# Build dist/shipnotes-<version>-<system>-<processor>.zip for one Rust target.
 [script("bash", "-euo", "pipefail")]
 archive target:
     build=zigbuild exe=''
@@ -104,3 +104,41 @@ archive target:
 
 # Build all six release archives into dist/, and publish nothing. It is slow, so `check` leaves it out.
 snapshot: (archive "x86_64-unknown-linux-musl") (archive "aarch64-unknown-linux-musl") (archive "x86_64-apple-darwin") (archive "aarch64-apple-darwin") (archive "x86_64-pc-windows-gnu") (archive "aarch64-pc-windows-gnullvm")
+
+# It needs macOS, and a login of `gh` and of `cargo`. Until the last two commands, nothing is public.
+#
+# Build and publish the release of the version in Cargo.toml, on GitHub and then on crates.io.
+[script("bash", "-euo", "pipefail")]
+release:
+    fail() { echo "error: $1" >&2; exit 1; }
+    version=$(cargo pkgid --locked | sed 's/.*[#@]//')
+    tag=v$version
+    commit=$(git rev-parse HEAD)
+    case $version in *-dev) fail "$version is a development version, so set the version of the release first" ;; esac
+    git fetch --quiet --tags origin master
+    [ "$commit" = "$(git rev-parse FETCH_HEAD)" ] || fail 'HEAD is not the newest commit of master on GitHub'
+    [ -z "$(git status --porcelain)" ] || fail 'there are changes that are not committed'
+    # Git ignores a local config, but it would change the release notes.
+    for config in .shipnotes.local.yml .shipnotes.local.yaml; do
+        [ ! -e "$config" ] || fail "move $config away during the release"
+    done
+    [ -z "$(git ls-remote origin "refs/tags/$tag")" ] || fail "the tag $tag is already on GitHub"
+    cargo owner --list shipnotes >/dev/null || fail 'cargo has no token for crates.io'
+
+    just check
+    cargo publish --dry-run --locked
+    just snapshot
+
+    # The range starts at the last full release: a pre-release such as v2.0.0-rc1 has a hyphen.
+    previous_tag=$(git describe --tags --abbrev=0 --match 'v*' --exclude '*-*' HEAD^)
+    work=$(mktemp -d)
+    trap 'rm -rf "$work"' EXIT
+    unzip -q "dist/shipnotes-$version-macos-$(uname -m).zip" shipnotes -d "$work"
+    "$work/shipnotes" "$previous_tag" -o "$work/notes.md"
+    (cd dist && shasum -a 256 "shipnotes-$version"-*.zip > checksums.txt)
+    options=(--target "$commit" --title "$tag" --notes-file "$work/notes.md")
+    case $version in *-*) options+=(--prerelease) ;; esac
+    # `gh` uploads to a draft and then publishes it, which creates the tag. So the tag never comes without the archives.
+    gh release create "$tag" "${options[@]}" -- "dist/shipnotes-$version"-*.zip dist/checksums.txt
+    # crates.io comes last, because a version there can never be deleted. The dry run above has built the package.
+    cargo publish --locked --no-verify
