@@ -1,5 +1,5 @@
 # Checks the code on every push to master and on every pull request. Each check is a recipe of the justfile, so a check
-# that passes here also passes on your machine. It publishes nothing.
+# that passes here also passes on your machine. It publishes nothing but the coverage, on Codecov.
 name: Checks
 
 on:
@@ -72,6 +72,20 @@ jobs:
 
       - name: Run the check
         run: just ${{ matrix.recipe }}
+
+      # The report comes from the test run above, so no test runs twice.
+      - name: Write the coverage report for Codecov
+        if: matrix.recipe == 'coverage'
+        run: cargo llvm-cov report --codecov --output-path codecov.json
+
+      # `just coverage` is the gate. A problem at Codecov does not fail the check, and Dependabot cannot read the secret.
+      - name: Upload the coverage to Codecov
+        if: matrix.recipe == 'coverage'
+        uses: codecov/codecov-action@v7
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: codecov.json
+          disable_search: true # upload only the report from the step before
 
   # The one name for a branch ruleset to require. It always runs, because GitHub accepts a skipped check as passed.
   result:
