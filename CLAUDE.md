@@ -74,8 +74,8 @@ A change that crosses an architectural boundary updates `ARCHITECTURE.md` in the
 - **Run `just install-git-hooks` once in a clone.** Each `git push` then tests the changed lines with mutants. An agent never pushes with `--no-verify`.
 - **Stage files by name.** Never use `git add -A` or `git add .`.
 - **No AI or tool attribution** in commits, PRs or issues.
-- **Until the release of 2.0.0, work is committed directly to `v2-rust`,** with no PR per ticket. Agents commit there without asking after `just check` passed once. They do not push: the owner decides when. Never force-push.
-- **`master` changes only through a PR with a merge commit.** For 2.0.0, the owner merges one PR from `v2-rust`. Agents never merge into `master`. The one exception is a `/afg` run, which merges its own PRs under the rules of its row in §9.
+- **Never force-push.**
+- **`master` changes only through a PR with a merge commit.** Agents never merge into `master`. The one exception is a `/afg` run, which merges its own PRs under the rules of its row in §9.
 
 ## Releases
 
@@ -92,12 +92,6 @@ The steps for the owner:
 3. If a job fails, use "Re-run failed jobs". If the job for GitHub failed after it created the release, first run `gh release delete v2.0.0`, which keeps the tag. If the workflow says that the tag is not the version in `Cargo.toml`, nothing was published: delete the tag and push a correct one. If the crate came from the wrong commit, release the next patch version, because crates.io never accepts the same version twice.
 4. After the release, set `version` to the next one with `-dev`, such as `2.1.0-dev`, and run `cargo check`. Commit both files as `build: start 2.1.0-dev`, and bring the commit to `master` through a PR. Without this step, development builds call themselves 2.0.0 and link to its schemas.
 
-The first release on crates.io needs a token, because trusted publishing cannot create a crate:
-
-1. Before the tag, create a token on crates.io with the scope `publish-new`, only for the crate `shipnotes`, that expires soon. Run `gh secret set CARGO_REGISTRY_TOKEN` and paste it.
-2. After the release, open the settings of the crate on crates.io and add a trusted publisher: this repository, with the workflow `release.yml`.
-3. Run `gh secret delete CARGO_REGISTRY_TOKEN`, and revoke the token on crates.io.
-
 ## Tickets
 
 Work is tracked as GitHub issues on the project board linked to this repository. Find its number with `gh repo view --json projectsV2 -q '.projectsV2.Nodes[] | "\(.number) \(.title)"'`.
@@ -111,5 +105,5 @@ Work is tracked as GitHub issues on the project board linked to this repository.
 | `Backlog` | An idea or a short plan. |
 | `Ready to start` | A detailed plan with every decision made. |
 | `In progress` | Implementation has started. Move the ticket here when you start. |
-| `In review` | It waits for a human review or, for a commit on `v2-rust`, for the push. Do not watch the PR or its CI. |
-| `Done` | The work landed: on `v2-rust` until the release of 2.0.0, and on `master` after it, with green CI and a clean code review. |
+| `In review` | It waits for a human review. Do not watch the PR or its CI. |
+| `Done` | The work landed on `master`, with green CI and a clean code review. |

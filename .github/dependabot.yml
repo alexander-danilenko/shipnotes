@@ -1,5 +1,4 @@
 # Weekly update pull requests, one for Cargo and one for GitHub Actions.
-# GitHub reads this file only from the default branch, so it starts to work when v2-rust is merged into master.
 version: 2
 
 updates:
