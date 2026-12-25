@@ -64,7 +64,7 @@ A change that crosses an architectural boundary updates `ARCHITECTURE.md` in the
 ## Documentation style
 
 - Write simple English, and one line per paragraph: do not wrap prose by hand.
-- Describe the project as it is now, in documents and in comments. Do not tell what it was before, and do not compare it with an earlier version: a reader or an agent can take the old state for the current one. The history is in git. A "Rejected" note in §9 names an option and why it is worse, not a past state.
+- Describe the project as it is now, in documents and in comments. Never mention or compare with an earlier major version: a reader or an agent can take its state for the current one, and the history is in git. A comparison with an earlier minor version of the same major is fine, such as "since 2.1". A "Rejected" note in §9 names an option and why it is worse, not a past state.
 - After an edit, `npx markdownlint-cli2` reports zero errors.
 - `docs/plans/` and `docs/brainstorms/` are gitignored scratch. No tracked file refers to them. A lasting result goes into `docs/solutions/` (with `/ce-compound`), `ARCHITECTURE.md`, `CONCEPTS.md`, a test or a lint.
 
