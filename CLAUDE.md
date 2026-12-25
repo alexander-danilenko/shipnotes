@@ -90,7 +90,7 @@ The steps for the owner:
 1. Set `version` in `Cargo.toml` and run `cargo check`, which updates `Cargo.lock`. Commit both as `build: release 2.0.0`, and bring the commit to `master` through a PR.
 2. On a Mac, switch to the new `master` and run `just release`. It runs every check, builds the six archives, publishes them on GitHub with the notes and the tag, and then publishes the crate. The first time, log in with `gh auth login` and `cargo login`.
 3. If `just release` fails before the GitHub release exists, nothing is public: correct the problem and run it again. If only the crate failed, run `cargo publish --locked` on the same commit. If the crate came from the wrong commit, release the next patch version, because crates.io never accepts the same version twice.
-4. After the release, set `version` to the next one with `-dev`, such as `2.1.0-dev`, and run `cargo check`. Commit both files as `build: start 2.1.0-dev`, and bring the commit to `master` through a PR. Without this step, development builds call themselves 2.0.0 and link to its schemas.
+4. After the release, set `version` to the next patch with `-dev`, such as `2.0.1-dev`, and run `cargo check`. Commit both files as `build: start 2.0.1-dev`, and bring the commit to `master` through a PR. Without this step, development builds call themselves 2.0.0 and link to its schemas.
 
 ## Tickets
 
