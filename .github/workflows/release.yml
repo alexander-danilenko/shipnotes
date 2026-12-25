@@ -1,5 +1,5 @@
-# Publishes a release when the owner pushes a v* tag: the archives on GitHub, then the crate on crates.io. The steps
-# for the owner are in CLAUDE.md, section "Releases".
+# Publishes a release on GitHub when the owner pushes a v* tag. The job for crates.io, at the end, is off for now. The
+# steps for the owner are in CLAUDE.md, section "Releases".
 #
 # A published crate version can never be deleted, so crates.io comes last, and nothing is published before every check
 # passed. When a job fails, use "Re-run failed jobs": the jobs that published something do not run again.
@@ -92,31 +92,34 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-  crate:
-    name: Publish the crate on crates.io
-    needs: github
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write # prove to crates.io that this workflow runs in this repository
-    env:
-      HAS_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN != '' }}
-    steps:
-      - name: Check out the repository
-        uses: actions/checkout@v7
-
-      - name: Install the compiler from rust-toolchain.toml
-        run: rustup toolchain install
-
-      # Trusted publishing: crates.io gives this run a token for 30 minutes. It cannot create a new crate, so the first
-      # release uses the secret CARGO_REGISTRY_TOKEN. The owner deletes the secret after that.
-      - name: Get a token from crates.io
-        id: auth
-        if: env.HAS_TOKEN == 'false'
-        uses: rust-lang/crates-io-auth-action@v1
-
-      # --no-verify: the first job built this package, and here no build script of a dependency can read the token.
-      - name: Publish the crate
-        run: cargo publish --locked --no-verify
-        env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN || steps.auth.outputs.token }}
+  # Off for now: the owner does not publish on crates.io yet. To turn it on, remove the comment signs, and follow the
+  # steps in CLAUDE.md, section "Releases".
+  #
+  # crate:
+  #   name: Publish the crate on crates.io
+  #   needs: github
+  #   runs-on: ubuntu-latest
+  #   permissions:
+  #     contents: read
+  #     id-token: write # prove to crates.io that this workflow runs in this repository
+  #   env:
+  #     HAS_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN != '' }}
+  #   steps:
+  #     - name: Check out the repository
+  #       uses: actions/checkout@v7
+  #
+  #     - name: Install the compiler from rust-toolchain.toml
+  #       run: rustup toolchain install
+  #
+  #     # Trusted publishing: crates.io gives this run a token for 30 minutes. It cannot create a new crate, so the first
+  #     # release uses the secret CARGO_REGISTRY_TOKEN. The owner deletes the secret after that.
+  #     - name: Get a token from crates.io
+  #       id: auth
+  #       if: env.HAS_TOKEN == 'false'
+  #       uses: rust-lang/crates-io-auth-action@v1
+  #
+  #     # --no-verify: the first job built this package, and here no build script of a dependency can read the token.
+  #     - name: Publish the crate
+  #       run: cargo publish --locked --no-verify
+  #       env:
+  #         CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN || steps.auth.outputs.token }}
