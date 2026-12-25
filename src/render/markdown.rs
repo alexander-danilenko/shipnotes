@@ -16,7 +16,7 @@ mod tests;
 
 /// What a user with a template of shipnotes 1 needs to know.
 const GO_HINT: &str = ". This looks like a Go template, which shipnotes 1 used. shipnotes 2 uses minijinja, so write \
-    the template again in its syntax: https://docs.rs/minijinja";
+    the template again in its syntax (https://docs.rs/minijinja), or remove it to use the built-in template";
 
 /// Why a template does not work. The message starts with the line in the template. The caller knows where the template
 /// is from, and must name it.

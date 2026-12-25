@@ -14,16 +14,21 @@ const TOKEN: &str = "s3cret-token";
 const ENCODED: &str = "Y2lAZXhhbXBsZS5jb206czNjcmV0LXRva2Vu";
 const QUERY: &str = "fixVersion = 2";
 
-const CONFIG: &str = r#"
-groups = [{ name = "Release" }, { name = "Outside" }]
-routing = [
-  { ticket_filter_match = true, actions = [{ add_group = "Release" }] },
-  { ticket_filter_match = false, actions = [{ add_group = "Outside" }] },
-]
-[jira]
-enabled = true
-commit_subject_regex = '/^FE-[0-9]+/'
-"#;
+const CONFIG: &str = "
+groups:
+  - name: Release
+  - name: Outside
+routing:
+  - ticket_filter_match: true
+    actions:
+      - add_group: Release
+  - ticket_filter_match: false
+    actions:
+      - add_group: Outside
+jira:
+  enabled: true
+  commit_subject_regex: '/^FE-[0-9]+/'
+";
 
 /// A local Jira.
 struct Jira {
@@ -109,7 +114,7 @@ impl Jira {
 /// Makes a repository with [`CONFIG`] and one more commit for each of `subjects`.
 fn fixture(subjects: &[&str]) -> Fallible<Fixture> {
     let fixture = Fixture::new()?;
-    fixture.write(".shipnotes.toml", CONFIG)?;
+    fixture.write(".shipnotes.yml", CONFIG)?;
     for subject in subjects {
         fixture.commit(subject)?;
     }

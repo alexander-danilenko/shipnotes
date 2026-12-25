@@ -13,8 +13,8 @@ use super::schema;
 use super::tree::Source;
 use crate::routing::Rule;
 
-/// The `.shipnotes.toml` and `.shipnotes.local.toml` config files. They are layered over the built-in defaults in
-/// `templates/default.toml`, which also explains every key. shipnotes itself decides what is valid: this schema gives
+/// The `.shipnotes.yml` and `.shipnotes.local.yml` config files. They are layered over the built-in defaults in
+/// `templates/default.yml`, which also explains every key. shipnotes itself decides what is valid: this schema gives
 /// editors completion and early hints.
 #[derive(Debug, Clone, Default, JsonSchema)]
 #[schemars(title = "shipnotes config", deny_unknown_fields)]
@@ -80,7 +80,7 @@ pub enum FailCheck {
     Ungrouped,
 }
 
-/// The `jira` table.
+/// The `jira` section.
 #[derive(Debug, Clone, Default, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct Jira {
@@ -90,10 +90,10 @@ pub struct Jira {
     #[schemars(regex(pattern = r"^((https?://|\$).+)?$"))]
     pub base_url: Option<String>,
     /// The email of the Jira account. Required when Jira is enabled. Keep it out of git: use `SHIPNOTES_JIRA_EMAIL` in
-    /// an env file, or `.shipnotes.local.toml`.
+    /// an env file, or `.shipnotes.local.yml`.
     pub email: Option<String>,
     /// The Jira API token. Required when Jira is enabled. Keep it out of git: use `SHIPNOTES_JIRA_TOKEN` in an env
-    /// file, or `.shipnotes.local.toml`.
+    /// file, or `.shipnotes.local.yml`.
     #[schemars(with = "String")]
     pub token: Option<Secret>,
     /// Finds the ticket keys in the subject of a commit, as `/pattern/flags`. Required when Jira is enabled.
@@ -103,11 +103,11 @@ pub struct Jira {
     /// message of a squashed pull request can name many tickets.
     #[schemars(with = "String", regex(pattern = r"^(/.+/[ims]*)?$"))]
     pub commit_body_regex: Option<Regex>,
-    /// The names of the Jira projects, in output order. Each one is a table with one entry: `{ KEY = "Name" }`.
+    /// The names of the Jira projects, in output order. Each one is a map with one entry: `KEY: Name`.
     #[schemars(schema_with = "schema::projects")]
     pub projects: Vec<Project>,
-    /// Jira fields to load for every ticket, in output order. Each one is a table with one entry:
-    /// `{ alias = "field" }`. A template reads the alias. The field is a Jira field ID, such as `customfield_10002`,
+    /// Jira fields to load for every ticket, in output order. Each one is a map with one entry:
+    /// `alias: field`. A template reads the alias. The field is a Jira field ID, such as `customfield_10002`,
     /// or an exact field name. A field that cannot be loaded is blank, with a warning.
     #[schemars(schema_with = "schema::jira_fields")]
     pub fields: Vec<JiraField>,
@@ -165,7 +165,7 @@ pub struct JiraField {
     pub source: Source,
 }
 
-/// The `jira.filter` table.
+/// The `jira.filter` section.
 #[derive(Debug, Clone, Default, PartialEq, Eq, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct Filter {
@@ -173,7 +173,7 @@ pub struct Filter {
     pub jql: Option<String>,
 }
 
-/// The `git` table.
+/// The `git` section.
 #[derive(Debug, Clone, Default, PartialEq, Eq, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct Git {
@@ -186,7 +186,7 @@ pub struct Git {
     pub shipped_ref: Option<String>,
 }
 
-/// The `github` table.
+/// The `github` section.
 #[derive(Debug, Clone, Default, PartialEq, Eq, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct Github {
@@ -194,12 +194,12 @@ pub struct Github {
     pub repo: Option<String>,
 }
 
-/// The `markdown` table.
+/// The `markdown` section.
 #[derive(Debug, Clone, Default, PartialEq, Eq, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct Markdown {
     /// The `minijinja` template of the notes, usually a multi-line string. It reads the data that `--format=json`
-    /// writes. The built-in template is in `templates/default.toml`. A template here replaces it whole.
+    /// writes. The built-in template is in `templates/default.yml`. A template here replaces it whole.
     #[schemars(length(min = 1))]
     pub template: String,
 }

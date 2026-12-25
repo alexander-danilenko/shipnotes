@@ -34,7 +34,7 @@ pub(super) fn keys() -> BTreeMap<String, Kind> {
     keys
 }
 
-/// Adds the keys of the table that `schema` describes.
+/// Adds the keys of the map that `schema` describes.
 fn collect_keys(schema: &Json, path: &str, keys: &mut BTreeMap<String, Kind>) {
     let properties = schema.get("properties").and_then(Json::as_object);
     for (name, property) in properties.into_iter().flatten() {
@@ -57,9 +57,9 @@ fn collect_keys(schema: &Json, path: &str, keys: &mut BTreeMap<String, Kind>) {
 ///
 /// # Errors
 ///
-/// Fails when the built-in config is not valid TOML.
+/// Fails when the built-in config is not valid YAML.
 pub fn schema() -> Result<Schema, Error> {
-    let defaults = parse(DEFAULT, |line| Source::Default { line }, Gate::Main)?;
+    let defaults = parse(DEFAULT, |line| Source::Default { line }, Gate::Main, &mut Vec::new())?;
     let mut schema = generate();
     RecursiveTransform(clean_up).transform(&mut schema);
     describe_layer(&mut schema, &defaults);
@@ -70,7 +70,7 @@ pub fn schema() -> Result<Schema, Error> {
     Ok(schema)
 }
 
-/// Generates the plain schema of [`Config`]. Subschemas are inline, because not every TOML editor follows a `$ref`
+/// Generates the plain schema of [`Config`]. Subschemas are inline, because not every YAML editor follows a `$ref`
 /// that has a description beside it.
 fn generate() -> Schema {
     SchemaSettings::draft2020_12()
@@ -79,7 +79,8 @@ fn generate() -> Schema {
         .into_root_schema_for::<Config>()
 }
 
-/// Puts each description on one line, and drops `null`, which TOML does not have.
+/// Puts each description on one line, and drops the type `null`. The config reads a `null` as "not set", but an editor
+/// should not offer it.
 fn clean_up(schema: &mut Schema) {
     if let Some(Json::String(description)) = schema.get_mut("description") {
         *description = description.replace('\n', " ");
@@ -101,7 +102,12 @@ fn describe_layer(schema: &mut Schema, defaults: &Node) {
             continue;
         };
         match defaults.get(name).map(|node| (node, to_json(node))) {
-            Some((node, Json::Object(_))) => describe_layer(property, node),
+            // A section without a default is `null`.
+            Some((node, Json::Object(_) | Json::Null)) => {
+                describe_layer(property, node);
+                // So is one with every key in a comment, as in the templates.
+                property.insert("type".to_owned(), json!(["object", "null"]));
+            }
             Some((_, default)) => {
                 property.insert("default".to_owned(), default);
             }
@@ -111,16 +117,17 @@ fn describe_layer(schema: &mut Schema, defaults: &Node) {
 }
 
 /// Converts a default value.
-fn to_json(node: &Node) -> Json {
+pub(super) fn to_json(node: &Node) -> Json {
     match &node.value {
         Value::String(text) => json!(text),
+        Value::Plain(text) => node.boolean().map_or_else(|| json!(text), Json::Bool),
         Value::Bool(value) => json!(value),
         Value::List(items) => items.iter().map(to_json).collect(),
-        Value::Table(entries) => entries
+        Value::Map(entries) => entries
             .iter()
             .map(|(key, entry)| (key.clone(), to_json(entry)))
             .collect(),
-        Value::Other => Json::Null,
+        Value::Null | Value::Other => Json::Null,
     }
 }
 
@@ -145,7 +152,7 @@ pub(super) fn jira_fields(_generator: &mut SchemaGenerator) -> Schema {
     } })
 }
 
-/// Describes `routing`. The file has one table for each [`crate::routing::Rule`], with the conditions as its keys.
+/// Describes `routing`. The file has one map for each [`crate::routing::Rule`], with the conditions as its keys.
 pub(super) fn routing(generator: &mut SchemaGenerator) -> Schema {
     // The conditions nest, so they are the one part that needs a definition of its own.
     let conditions = json!({
@@ -202,7 +209,7 @@ pub(super) fn routing(generator: &mut SchemaGenerator) -> Schema {
     } })
 }
 
-/// Describes an action that is a table with one entry.
+/// Describes an action that is a map with one entry.
 fn action(key: &str, value: &Json) -> Json {
     json!({
         "type": "object",
@@ -218,11 +225,8 @@ fn condition_properties() -> Map<String, Json> {
     let list =
         |description: &str| json!({ "description": description, "type": "array", "minItems": 1, "items": conditions });
     let mut properties = Map::from_iter([
-        ("and".to_owned(), list("Holds when every table in the list holds.")),
-        (
-            "or".to_owned(),
-            list("Holds when at least one table in the list holds."),
-        ),
+        ("and".to_owned(), list("Holds when every map in the list holds.")),
+        ("or".to_owned(), list("Holds when at least one map in the list holds.")),
         ("not".to_owned(), conditions),
     ]);
     for definition in DEFINITIONS {

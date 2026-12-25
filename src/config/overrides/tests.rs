@@ -94,15 +94,14 @@ fn each_key_has_its_own_variable() {
 
 #[test]
 fn the_operators_change_the_list_of_rules() {
-    let main = "[[routing]]\nsubject = '/^feat/'\nactions = ['break']\n\
-        [[routing]]\nsubject = '/^fix/'\nactions = ['break']";
+    let main = "routing: [{subject: /^feat/, actions: [break]}, {subject: /^fix/, actions: [break]}]";
     let wip = r#"[{"subject":"/^wip/i","actions":["skip","break"]}]"#;
     for (sign, expected) in [
         ("^=", vec!["WIP: x", "feat: x", "fix: x"]),
         ("+=", vec!["feat: x", "fix: x", "WIP: x"]),
         ("=", vec!["WIP: x"]),
     ] {
-        let config = load(&[(".shipnotes.toml", main)], &[], &[&format!("--routing{sign}{wip}")]).unwrap();
+        let config = load(&[(".shipnotes.yml", main)], &[], &[&format!("--routing{sign}{wip}")]).unwrap();
 
         assert_eq!(config.routing.len(), expected.len());
         for (rule, subject) in config.routing.iter().zip(expected) {
@@ -143,8 +142,8 @@ fn the_type_of_the_key_decides_how_to_read_the_text() {
         r#"--jira.projects=[{"FE":"Frontend"}]"#,
     ];
 
-    let main = "jira.projects = [{ AB = 'Alpha' }, { CD = 'Delta' }]";
-    let config = load(&[(".shipnotes.toml", main)], &[], &flags).unwrap();
+    let main = "jira: {projects: [{AB: Alpha}, {CD: Delta}]}";
+    let config = load(&[(".shipnotes.yml", main)], &[], &flags).unwrap();
 
     let projects = config.jira.projects.iter();
     let projects: Vec<_> = projects.map(|it| (it.key.as_str(), it.name.as_str())).collect();
@@ -172,7 +171,7 @@ fn a_bool_is_true_or_false_in_any_case() {
 /// A tree without values.
 fn empty() -> Node {
     Node {
-        value: Value::Table(std::collections::BTreeMap::new()),
+        value: Value::Map(std::collections::BTreeMap::new()),
         source: Source::Default { line: 1 },
     }
 }
@@ -215,12 +214,12 @@ fn a_wrong_item_in_a_list_names_the_override() {
     .unwrap_err();
 
     assert!(error.contains("\n  flag --routing=: routing[0].subjet: unknown key"));
-    assert!(error.contains("\n  flag --routing=: routing[0].actions[1]: must be \"skip\""));
-    assert!(error.contains("\n  flag --routing=: routing[0].actions[2]: must be \"skip\""));
+    assert!(error.contains("\n  flag --routing=: routing[0].actions[1]: must be `skip`"));
+    assert!(error.contains("\n  flag --routing=: routing[0].actions[2]: must be `skip`"));
 }
 
 #[test]
-fn a_key_that_an_object_repeats_is_a_problem_as_in_toml() {
+fn a_key_that_an_object_repeats_is_a_problem_as_in_a_file() {
     let rule = r#"[{"actions":["skip"],"or":[{"subject":"/^s3cret/","subject":"/^fix/"}]}]"#;
 
     let error = load(&[], &[], &[&format!("--routing={rule}")]).unwrap_err();

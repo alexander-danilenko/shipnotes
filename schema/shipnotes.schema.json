@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "shipnotes config",
-  "description": "The `.shipnotes.toml` and `.shipnotes.local.toml` config files. They are layered over the built-in defaults in `templates/default.toml`, which also explains every key. shipnotes itself decides what is valid: this schema gives editors completion and early hints.",
+  "description": "The `.shipnotes.yml` and `.shipnotes.local.yml` config files. They are layered over the built-in defaults in `templates/default.yml`, which also explains every key. shipnotes itself decides what is valid: this schema gives editors completion and early hints.",
   "type": "object",
   "properties": {
     "env_files": {
@@ -37,7 +37,10 @@
     },
     "git": {
       "description": "Where the range of the release starts, and which ref holds the work that already shipped.",
-      "type": "object",
+      "type": [
+        "object",
+        "null"
+      ],
       "properties": {
         "last_ref": {
           "description": "The hash, branch or tag that the range starts after. Without it, the newest tag that `HEAD` contains.",
@@ -56,7 +59,10 @@
     },
     "github": {
       "description": "The repository for the links to commits and pull requests.",
-      "type": "object",
+      "type": [
+        "object",
+        "null"
+      ],
       "properties": {
         "repo": {
           "description": "A URL, an SSH remote or `org/repo`. Without it, the git remote names the repository.",
@@ -90,7 +96,10 @@
     },
     "jira": {
       "description": "The Jira connection, and how commits are tied to tickets. Nothing here is used unless `enabled` is true.",
-      "type": "object",
+      "type": [
+        "object",
+        "null"
+      ],
       "properties": {
         "base_url": {
           "description": "The Jira site, such as `https://acme.atlassian.net`. Required when Jira is enabled.",
@@ -109,7 +118,7 @@
           "pattern": "^(/.+/[ims]*)?$"
         },
         "email": {
-          "description": "The email of the Jira account. Required when Jira is enabled. Keep it out of git: use `SHIPNOTES_JIRA_EMAIL` in an env file, or `.shipnotes.local.toml`.",
+          "description": "The email of the Jira account. Required when Jira is enabled. Keep it out of git: use `SHIPNOTES_JIRA_EMAIL` in an env file, or `.shipnotes.local.yml`.",
           "type": "string"
         },
         "enabled": {
@@ -118,7 +127,7 @@
           "default": false
         },
         "fields": {
-          "description": "Jira fields to load for every ticket, in output order. Each one is a table with one entry: `{ alias = \"field\" }`. A template reads the alias. The field is a Jira field ID, such as `customfield_10002`, or an exact field name. A field that cannot be loaded is blank, with a warning.",
+          "description": "Jira fields to load for every ticket, in output order. Each one is a map with one entry: `alias: field`. A template reads the alias. The field is a Jira field ID, such as `customfield_10002`, or an exact field name. A field that cannot be loaded is blank, with a warning.",
           "type": "array",
           "items": {
             "type": "object",
@@ -134,7 +143,10 @@
         },
         "filter": {
           "description": "Names the tickets of the release.",
-          "type": "object",
+          "type": [
+            "object",
+            "null"
+          ],
           "properties": {
             "jql": {
               "description": "The JQL query that returns the tickets of the release. Without it, every ticket matches.",
@@ -144,7 +156,7 @@
           "additionalProperties": false
         },
         "projects": {
-          "description": "The names of the Jira projects, in output order. Each one is a table with one entry: `{ KEY = \"Name\" }`.",
+          "description": "The names of the Jira projects, in output order. Each one is a map with one entry: `KEY: Name`.",
           "type": "array",
           "items": {
             "type": "object",
@@ -156,7 +168,7 @@
           }
         },
         "token": {
-          "description": "The Jira API token. Required when Jira is enabled. Keep it out of git: use `SHIPNOTES_JIRA_TOKEN` in an env file, or `.shipnotes.local.toml`.",
+          "description": "The Jira API token. Required when Jira is enabled. Keep it out of git: use `SHIPNOTES_JIRA_TOKEN` in an env file, or `.shipnotes.local.yml`.",
           "type": "string"
         }
       },
@@ -164,10 +176,13 @@
     },
     "markdown": {
       "description": "The Markdown output, which is the default format.",
-      "type": "object",
+      "type": [
+        "object",
+        "null"
+      ],
       "properties": {
         "template": {
-          "description": "The `minijinja` template of the notes, usually a multi-line string. It reads the data that `--format=json` writes. The built-in template is in `templates/default.toml`. A template here replaces it whole.",
+          "description": "The `minijinja` template of the notes, usually a multi-line string. It reads the data that `--format=json` writes. The built-in template is in `templates/default.yml`. A template here replaces it whole.",
           "type": "string",
           "minLength": 1
         }
@@ -264,7 +279,7 @@
             "type": "boolean"
           },
           "and": {
-            "description": "Holds when every table in the list holds.",
+            "description": "Holds when every map in the list holds.",
             "type": "array",
             "items": {
               "$ref": "#/$defs/Conditions"
@@ -285,7 +300,7 @@
             "$ref": "#/$defs/Conditions"
           },
           "or": {
-            "description": "Holds when at least one table in the list holds.",
+            "description": "Holds when at least one map in the list holds.",
             "type": "array",
             "items": {
               "$ref": "#/$defs/Conditions"
@@ -340,7 +355,7 @@
           "type": "boolean"
         },
         "and": {
-          "description": "Holds when every table in the list holds.",
+          "description": "Holds when every map in the list holds.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/Conditions"
@@ -356,7 +371,7 @@
           "$ref": "#/$defs/Conditions"
         },
         "or": {
-          "description": "Holds when at least one table in the list holds.",
+          "description": "Holds when at least one map in the list holds.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/Conditions"

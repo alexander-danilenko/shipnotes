@@ -6,11 +6,11 @@ use super::*;
 fn every_config_in_the_readme_renders_notes() -> Fallible {
     let readme = include_str!("../../README.md");
     let examples: Vec<&str> = readme
-        .split("```toml\n")
+        .split("```yaml\n")
         .skip(1)
         .filter_map(|rest| rest.split("```").next())
         .collect();
-    assert_ne!(examples.len(), 0, "the README has no TOML example");
+    assert_ne!(examples.len(), 0, "the README has no YAML example");
 
     let fixture = Fixture::new()?;
     fixture.write(
@@ -18,7 +18,7 @@ fn every_config_in_the_readme_renders_notes() -> Fallible {
         include_str!("../../testdata/golden/tickets_across_groups.json.golden"),
     )?;
     for example in examples {
-        fixture.write(".shipnotes.toml", example)?;
+        fixture.write(".shipnotes.yml", example)?;
         let mut command = fixture.shipnotes(&["render", "notes.json", "-o", "-"]);
         // Most examples show only a part of a config, and some of the keys in them need Jira.
         command.envs([

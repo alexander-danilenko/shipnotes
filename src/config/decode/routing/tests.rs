@@ -45,7 +45,7 @@ fn sample(schema: &Json) -> Json {
 
 /// Checks that the decoder takes `rule`.
 fn assert_accepted(rule: &Json) {
-    let result = load(&[(".shipnotes.toml", JIRA)], &[], &[&format!("--routing=[{rule}]")]);
+    let result = load(&[(".shipnotes.yml", JIRA)], &[], &[&format!("--routing=[{rule}]")]);
 
     assert!(result.is_ok(), "{rule}: {}", result.unwrap_err());
 }

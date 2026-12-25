@@ -73,7 +73,7 @@ pub(super) fn reference(value: &str) -> Option<&str> {
 /// `env_files` stays as written, because its files are already read. The decoder reports a reference there.
 pub(super) fn expand(node: &mut Node, path: &str, environment: &Environment, problems: &mut Vec<Problem>) {
     match &mut node.value {
-        Value::String(text) => match reference(text).map(|name| (name, environment.get(name))) {
+        Value::String(text) | Value::Plain(text) => match reference(text).map(|name| (name, environment.get(name))) {
             Some((_, Some(value))) => text.clone_from(value),
             Some((name, None)) => problems.push(Problem {
                 source: node.source.clone(),
@@ -88,11 +88,11 @@ pub(super) fn expand(node: &mut Node, path: &str, environment: &Environment, pro
                 expand(item, &format!("{path}[{index}]"), environment, problems);
             }
         }
-        Value::Table(entries) => {
+        Value::Map(entries) => {
             for (key, entry) in entries {
                 expand(entry, &join(path, key), environment, problems);
             }
         }
-        Value::Bool(_) | Value::Other => {}
+        Value::Bool(_) | Value::Null | Value::Other => {}
     }
 }

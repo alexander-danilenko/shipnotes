@@ -16,7 +16,7 @@ use crate::routing::{self, classify};
 /// Loads the config that `init` writes for a template, with the Jira account in the environment.
 fn load(template: Template) -> Config {
     let dir = tempfile::tempdir().unwrap();
-    fs::write(dir.path().join(".shipnotes.toml"), template.config("2.0.0")).unwrap();
+    fs::write(dir.path().join(".shipnotes.yml"), template.config("2.0.0")).unwrap();
     let environment = [
         ("HOME", "/nonexistent"),
         ("USERPROFILE", "/nonexistent"),
@@ -38,7 +38,7 @@ fn every_template_file_is_offered_but_not_the_default() {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("templates");
     let mut files: Vec<String> = fs::read_dir(folder)
         .unwrap()
-        .filter_map(|entry| Some(entry.unwrap().file_name().to_str()?.strip_suffix(".toml")?.to_owned()))
+        .filter_map(|entry| Some(entry.unwrap().file_name().to_str()?.strip_suffix(".yml")?.to_owned()))
         .filter(|name| name != "default")
         .collect();
     files.sort();
@@ -59,11 +59,12 @@ fn the_links_name_the_tag_of_a_release_and_the_main_branch_for_a_development_ver
             let config = template.config(version);
 
             let schema = format!(
-                "#:schema https://raw.githubusercontent.com/alexander-danilenko/shipnotes/{git_ref}/schema/\
+                "# yaml-language-server: $schema=https://raw.githubusercontent.com/alexander-danilenko/shipnotes/\
+                {git_ref}/schema/\
                 shipnotes.schema.json\n"
             );
             assert!(config.starts_with(&schema), "{config}");
-            let defaults = format!("/alexander-danilenko/shipnotes/blob/{git_ref}/templates/default.toml\n");
+            let defaults = format!("/alexander-danilenko/shipnotes/blob/{git_ref}/templates/default.yml\n");
             assert!(config.contains(&defaults), "{config}");
         }
     }

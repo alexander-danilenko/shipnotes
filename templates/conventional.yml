@@ -1,0 +1,97 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/alexander-danilenko/shipnotes/master/schema/shipnotes.schema.json
+
+# The template "conventional": release notes from Conventional Commits
+# (https://www.conventionalcommits.org), with one group for each commit type.
+# Jira is off.
+#
+# Every key and its default is in the built-in defaults, which this file goes
+# over: https://github.com/alexander-danilenko/shipnotes/blob/master/templates/default.yml
+
+# Env files. Their variables join the environment. The first file that sets a
+# variable wins, and a real environment variable wins over every file. A
+# relative path starts at the folder of this file. A missing file is skipped.
+env_files:
+  - .env.local
+  - .env
+
+# The groups of the notes, in output order. A commit that no routing rule puts in
+# a group is listed under "Ungrouped", so nothing is hidden.
+groups:
+  - name: Breaking Changes
+  - name: Features
+  - name: Fixes
+  - name: Performance
+  - name: Refactoring
+  - name: Documentation
+  - name: Chores
+  - name: Reverts
+
+# The routing rules. Each commit goes through them from top to bottom. A rule
+# matches when all its conditions hold, and then its actions run:
+# add_group: <name>, skip (leave the commit out) or break (stop here). subject is
+# a regex for the first line of the message, and body is one for the whole
+# message. Write a regex as '/pattern/flags' (i: ignore case, m: ^ and $ match at
+# each line), in single quotes. Combine conditions with or: [...], and: [...] and
+# not: {...}. The built-in defaults list every condition and action.
+routing:
+  # Merge commits say nothing new, so leave them out.
+  - subject: '/^merge (branch|pull request|remote-tracking branch)/i'
+    actions: [skip, break]
+
+  # "feat!: ..." or a BREAKING CHANGE footer. There is no break, so the commit
+  # also joins the group of its type below.
+  - or:
+      - subject: '/^[a-z]+(\([^)]*\))?!:/i'
+      - body: '/^BREAKING[ -]CHANGE:/m'
+    actions:
+      - add_group: Breaking Changes
+
+  - subject: '/^feat\b/i'
+    actions:
+      - add_group: Features
+
+  - subject: '/^fix\b/i'
+    actions:
+      - add_group: Fixes
+
+  - subject: '/^perf\b/i'
+    actions:
+      - add_group: Performance
+
+  - subject: '/^refactor\b/i'
+    actions:
+      - add_group: Refactoring
+
+  - subject: '/^docs\b/i'
+    actions:
+      - add_group: Documentation
+
+  - subject: '/^(chore|style|test|build|ci)\b/i'
+    actions:
+      - add_group: Chores
+
+  - subject: '/^revert\b/i'
+    actions:
+      - add_group: Reverts
+
+git:
+  # The remote whose tags mark releases. Without it, the first remote.
+  #remote: origin
+
+  # Where the range starts when the command names no <ref>. The notes start after
+  # it. Without it, the newest tag on the remote that HEAD contains.
+  #last_ref: v1.0.0
+
+  # The branch with the released work. A commit that it got with
+  # `cherry-pick -x` counts as already shipped, and a rule with
+  # already_shipped: true can put it in a group. Without it, the default branch
+  # of the repository.
+  #shipped_ref: origin/main
+
+github:
+  # The repository for the links to commits and pull requests: a URL, an SSH
+  # remote or org/repo. Without it, the git remote names it.
+  #repo: acme/widgets
+
+# The notes use the built-in Markdown template. To write your own, set
+# markdown.template. The built-in defaults explain how.

@@ -25,14 +25,22 @@ type Fallible<T = ()> = Result<T, Box<dyn Error>>;
 const LIMIT: Duration = Duration::from_secs(60);
 
 /// Sorts three types of commits into groups.
-const CONFIG: &str = r#"
-groups = [{ name = "Features" }, { name = "Fixes" }, { name = "Chores" }]
-routing = [
-  { subject = '/^feat/', actions = [{ add_group = "Features" }] },
-  { subject = '/^fix/', actions = [{ add_group = "Fixes" }] },
-  { subject = '/^chore/', actions = [{ add_group = "Chores" }] },
-]
-"#;
+const CONFIG: &str = "
+groups:
+  - name: Features
+  - name: Fixes
+  - name: Chores
+routing:
+  - subject: '/^feat/'
+    actions:
+      - add_group: Features
+  - subject: '/^fix/'
+    actions:
+      - add_group: Fixes
+  - subject: '/^chore/'
+    actions:
+      - add_group: Chores
+";
 
 /// Starts the binary `$0` with the arguments of the script, and keeps the process id.
 ///
@@ -75,7 +83,7 @@ impl Fixture {
         for subject in ["feat: a", "fix: b", "chore: c"] {
             fixture.commit(subject)?;
         }
-        fixture.write(".shipnotes.toml", CONFIG)?;
+        fixture.write(".shipnotes.yml", CONFIG)?;
         Ok(fixture)
     }
 
@@ -439,13 +447,13 @@ fn a_variable_or_a_flag_turns_the_run_wide_checks_on_and_off() -> Fallible {
     let fixture = Fixture::new()?;
     fixture.commit("docs: d")?;
     let code = |file: &str, variable: Option<&str>, arguments: &[&str]| -> Fallible<Option<i32>> {
-        fixture.write(".shipnotes.toml", &format!("{file}{CONFIG}"))?;
+        fixture.write(".shipnotes.yml", &format!("{file}{CONFIG}"))?;
         let mut command = fixture.shipnotes(arguments);
         command.envs(variable.map(|value| ("SHIPNOTES_FAIL_ON", value)));
         Ok(Run::of(&mut command)?.code)
     };
     let (on, off) = (r#"["ungrouped"]"#, "[]");
-    let in_file = format!("fail_on = {on}\n");
+    let in_file = format!("fail_on: {on}\n");
 
     assert_eq!(code("", None, &[])?, Some(0), "no check is on by default");
     assert_eq!(code(&in_file, None, &[])?, Some(2));
@@ -479,11 +487,11 @@ fn the_template_of_the_config_shapes_the_markdown() -> Fallible {
 #[test]
 fn without_a_config_file_the_notes_are_one_list() -> Fallible {
     let fixture = Fixture::new()?;
-    fs::remove_file(fixture.repo.join(".shipnotes.toml"))?;
+    fs::remove_file(fixture.repo.join(".shipnotes.yml"))?;
 
     let run = fixture.run(&["-o", "-"])?;
 
-    assert!(run.stderr.contains("No .shipnotes.toml found"), "{}", run.stderr);
+    assert!(run.stderr.contains("No .shipnotes.yml found"), "{}", run.stderr);
     assert!(!run.stdout.contains("###"), "{}", run.stdout);
     assert_eq!(run.stdout.matches("\n- ").count(), 3);
     Ok(())
@@ -504,7 +512,7 @@ fn variables_and_flags_change_the_config_and_a_flag_wins() -> Fallible {
 #[test]
 fn a_token_in_the_committed_config_gets_a_warning() -> Fallible {
     let fixture = Fixture::new()?;
-    fixture.write(".shipnotes.toml", "[jira]\ntoken = \"secret-token\"\n")?;
+    fixture.write(".shipnotes.yml", "jira:\n  token: secret-token\n")?;
     let run = fixture.run(&[])?;
     assert!(run.stderr.contains("jira.token is a plain value"), "{}", run.stderr);
     assert!(!run.stderr.contains("secret-token"));
@@ -628,11 +636,8 @@ fn a_wrong_input_stops_the_run_with_its_reason() -> Fallible {
     assert!(run.stderr.contains("could not run git"), "{}", run.stderr);
     assert!(run.stderr.contains("No such file or directory"), "{}", run.stderr);
 
-    fs::rename(
-        fixture.repo.join(".shipnotes.toml"),
-        fixture.repo.join(".shipnotes.yml"),
-    )?;
-    fixture.assert_fails(&[], "is a config of shipnotes 1")
+    fixture.write(".shipnotes.yaml", CONFIG)?;
+    fixture.assert_fails(&[], ".shipnotes.yaml exist. Keep only one of them")
 }
 
 #[test]
@@ -700,7 +705,7 @@ fn a_folder_without_a_repository_around_it_is_used_as_it_is() -> Fallible {
     fs::create_dir(&outside)?;
     let run = Run::of(fixture.shipnotes(&["init", "conventional"]).current_dir(&outside))?;
     assert_eq!(run.code, Some(0), "{}", run.stderr);
-    assert!(outside.join(".shipnotes.toml").exists());
+    assert!(outside.join(".shipnotes.yml").exists());
     Ok(())
 }
 
@@ -736,7 +741,7 @@ fn a_relative_output_starts_at_the_repository_and_gets_its_folders() -> Fallible
     // A folder is in the place of the file.
     fixture.assert_fails(&["-o", "docs"], "could not write ")?;
     // A file is in the place of the folder.
-    fixture.assert_fails(&["-o", ".shipnotes.toml/notes.md"], "could not write ")
+    fixture.assert_fails(&["-o", ".shipnotes.yml/notes.md"], "could not write ")
 }
 
 #[test]
@@ -785,12 +790,12 @@ fn render_takes_the_template_from_the_flag_then_the_config_then_the_default() ->
     fixture.write("notes.json", r#"{ "generated_at": "2026-12-08T10:30:00+02:00" }"#)?;
     let render = |arguments: &[&str]| fixture.run(&[&["render", "notes.json", "-o", "-"], arguments].concat());
 
-    fs::remove_file(fixture.repo.join(".shipnotes.toml"))?;
+    fs::remove_file(fixture.repo.join(".shipnotes.yml"))?;
     let run = render(&[])?;
     assert_eq!(run.stdout, "## Changelog\n");
-    assert!(run.stderr.contains("No .shipnotes.toml found"), "{}", run.stderr);
+    assert!(run.stderr.contains("No .shipnotes.yml found"), "{}", run.stderr);
 
-    fixture.write(".shipnotes.toml", "[markdown]\ntemplate = \"from the config\"\n")?;
+    fixture.write(".shipnotes.yml", "markdown:\n  template: from the config\n")?;
     assert_eq!(render(&[])?.stdout, "from the config");
     assert_eq!(render(&["--markdown.template=from a flag"])?.stdout, "from a flag");
 

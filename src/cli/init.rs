@@ -30,45 +30,32 @@ impl Template {
     /// schema of the program that wrote it.
     fn config(self, version: &str) -> String {
         let text = match self {
-            Self::Conventional => include_str!("../../templates/conventional.toml"),
-            Self::JiraSimple => include_str!("../../templates/jira_simple.toml"),
-            Self::JiraConventional => include_str!("../../templates/jira_conventional.toml"),
-            Self::Example => include_str!("../../templates/example.toml"),
+            Self::Conventional => include_str!("../../templates/conventional.yml"),
+            Self::JiraSimple => include_str!("../../templates/jira_simple.yml"),
+            Self::JiraConventional => include_str!("../../templates/jira_conventional.yml"),
+            Self::Example => include_str!("../../templates/example.yml"),
         };
         text.replace("/master/", &format!("/{}/", generate::git_ref(version)))
     }
 }
 
-/// Writes the template as `.shipnotes.toml` in the root of the repository, and tells what to do next. It never replaces
+/// Writes the template as `.shipnotes.yml` in the root of the repository, and tells what to do next. It never replaces
 /// a config, and it never changes `.gitignore`.
 pub(super) async fn run(options: InitOptions, console: &mut Console<'_>) -> Result<Outcome, Error> {
     let dir = inputs::repository_dir(options.repo_dir(), &inputs::environment())?;
-    let path = dir.join(".shipnotes.toml");
+    let path = dir.join(".shipnotes.yml");
+    // `create_file` refuses only its own path. A run refuses to choose between the two endings.
+    let other = dir.join(".shipnotes.yaml");
+    if other.symlink_metadata().is_ok() {
+        return Err(Error::ConfigExists(other));
+    }
     let text = options.template.config(env!("CARGO_PKG_VERSION"));
     let new_file = path.clone();
     on_own_thread(move || output::create_file(&new_file, &text)).await??;
 
     console.success(&format!("✨ Wrote {}", path.display()));
     console.note("Next: change it to fit your repository, commit it, and run `shipnotes`.");
-    console.note(
-        "Add .shipnotes.local.toml and your env files to .gitignore: they are for your own settings and secrets.",
-    );
-    for old in [".shipnotes.yml", ".shipnotes.yaml"].map(|name| dir.join(name)) {
-        if old.is_file() {
-            console.warn(&format!(
-                "This version does not read {}. Copy the settings that you still need to the new file.",
-                old.display()
-            ));
-        }
-    }
-    // Unlike the main file, a local one is refused even beside the new config.
-    for old in [".shipnotes.local.yml", ".shipnotes.local.yaml"].map(|name| dir.join(name)) {
-        if old.is_file() {
-            console.warn(&format!(
-                "This version cannot read {}, and stops when it finds it. Write it again as .shipnotes.local.toml.",
-                old.display()
-            ));
-        }
-    }
+    console
+        .note("Add .shipnotes.local.yml and your env files to .gitignore: they are for your own settings and secrets.");
     Ok(Outcome::Success)
 }

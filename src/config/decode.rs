@@ -33,7 +33,7 @@ pub(super) fn decode(tree: &Node, gate: Gate, earlier: Vec<Problem>) -> Result<C
         key: String::new(),
         node: tree,
     };
-    let config = decoder.table(root, Decoder::config).unwrap_or_default();
+    let config = decoder.map(root, Decoder::config).unwrap_or_default();
     if decoder.problems.is_empty() {
         Ok(config)
     } else {
@@ -59,34 +59,36 @@ struct Item<'t> {
     node: &'t Node,
 }
 
-/// A table while the decoder reads it.
-struct Table<'t> {
-    /// The table itself.
+/// A map while the decoder reads it.
+struct Map<'t> {
+    /// The map itself.
     item: Item<'t>,
     /// The entries that nothing has read yet. What is left at the end is unknown.
     rest: BTreeMap<&'t str, &'t Node>,
 }
 
-impl<'t> Table<'t> {
-    /// Takes the value of `key` out, or returns `None` when it is not set.
+impl<'t> Map<'t> {
+    /// Takes the value of `key` out, or returns `None` when it is not set. A `null` is not set either.
     fn take(&mut self, key: &str) -> Option<Item<'t>> {
-        self.rest.remove(key).map(|node| Item {
+        let node = self.rest.remove(key)?;
+        (!matches!(node.value, Value::Null)).then(|| Item {
             key: join(&self.item.key, key),
             node,
         })
     }
 
-    /// Tells whether `key` has no value. An empty string clears a value of a lower layer, because TOML has no `null`.
+    /// Tells whether `key` has no value. A `null`, an empty string and an empty list clear a value of a lower layer.
     fn is_unset(&self, key: &str) -> bool {
         self.item.node.get(key).is_none_or(|node| match &node.value {
-            Value::String(text) => text.is_empty(),
-            Value::List(items) => items.is_empty(),
+            Value::String(text) | Value::Plain(text) => text.is_empty(),
+            Value::List(items) => items.iter().all(|item| matches!(item.value, Value::Null)),
+            Value::Null => true,
             _ => false,
         })
     }
 
     /// Returns `key` for a problem with a value that can be missing. Then the source is that of `reason`, the key that
-    /// makes it required, or else that of the table.
+    /// makes it required, or else that of the map.
     fn locate(&self, key: &str, reason: Option<&str>) -> Item<'t> {
         let node = self.item.node;
         Item {
@@ -98,7 +100,7 @@ impl<'t> Table<'t> {
 
 impl Decoder {
     /// Reads the whole config.
-    fn config(&mut self, root: &mut Table<'_>) -> Config {
+    fn config(&mut self, root: &mut Map<'_>) -> Config {
         // Jira comes first, because the other keys can need it.
         let jira = self.section(root, "jira", Self::jira);
         self.is_jira_off = self.is_last && !jira.enabled;
@@ -113,9 +115,7 @@ impl Decoder {
                 }
                 Some(path.to_owned())
             }),
-            groups: self.list(root, "groups", |decoder, item| {
-                decoder.table(item, Self::group).flatten()
-            }),
+            groups: self.list(root, "groups", |decoder, item| decoder.map(item, Self::group).flatten()),
             routing: self.list(root, "routing", |decoder, item| decoder.rule(item, &mut rule_names)),
             preprocessors: self.list(root, "preprocessors", |decoder, item| decoder.preprocessor(&item)),
             fail_on: self.list(root, "fail_on", |decoder, item| decoder.fail_check(&item, has_filter)),
@@ -143,25 +143,25 @@ impl Decoder {
         }
     }
 
-    /// Reads the `jira` table.
-    fn jira(&mut self, table: &mut Table<'_>) -> Jira {
+    /// Reads the `jira` section.
+    fn jira(&mut self, map: &mut Map<'_>) -> Jira {
         let jira = Jira {
-            enabled: table.take("enabled").and_then(|item| self.boolean(&item)) == Some(true),
-            base_url: self.text(table, "base_url"),
-            email: self.text(table, "email"),
-            token: self.text(table, "token").map(Secret::new),
-            commit_subject_regex: self.optional_regex(table, "commit_subject_regex"),
-            commit_body_regex: self.optional_regex(table, "commit_body_regex"),
-            projects: self.list(table, "projects", |decoder, item| {
-                let (key, name) = decoder.pair(&item, r#"must be a table with one entry: { KEY = "Name" }"#)?;
+            enabled: map.take("enabled").and_then(|item| self.boolean(&item)) == Some(true),
+            base_url: self.text(map, "base_url"),
+            email: self.text(map, "email"),
+            token: self.text(map, "token").map(Secret::new),
+            commit_subject_regex: self.optional_regex(map, "commit_subject_regex"),
+            commit_body_regex: self.optional_regex(map, "commit_body_regex"),
+            projects: self.list(map, "projects", |decoder, item| {
+                let (key, name) = decoder.pair(&item, "must be a map with one entry: `KEY: Name`")?;
                 Some(Project { key, name })
             }),
-            fields: self.list(table, "fields", |decoder, item| {
-                let (alias, field) = decoder.pair(&item, r#"must be a table with one entry: { alias = "field" }"#)?;
+            fields: self.list(map, "fields", |decoder, item| {
+                let (alias, field) = decoder.pair(&item, "must be a map with one entry: `alias: field`")?;
                 let source = item.node.source.clone();
                 Some(JiraField { alias, field, source })
             }),
-            filter: self.section(table, "filter", |decoder, filter| Filter {
+            filter: self.section(map, "filter", |decoder, filter| Filter {
                 // A blank query is no query.
                 jql: decoder.text(filter, "jql").filter(|jql| !jql.trim().is_empty()),
             }),
@@ -169,7 +169,7 @@ impl Decoder {
         if self.is_last && jira.enabled {
             let mut require = |key, is_valid: bool, message| {
                 if !is_valid {
-                    self.report(&table.locate(key, Some("enabled")), message);
+                    self.report(&map.locate(key, Some("enabled")), message);
                 }
             };
             require(
@@ -183,19 +183,19 @@ impl Decoder {
                 "must be one email address when jira.enabled is true",
             );
             for key in ["token", "commit_subject_regex"] {
-                require(key, !table.is_unset(key), "is required when jira.enabled is true");
+                require(key, !map.is_unset(key), "is required when jira.enabled is true");
             }
         }
         jira
     }
 
     /// Reads one group.
-    fn group(&mut self, table: &mut Table<'_>) -> Option<Group> {
-        if table.is_unset("name") {
-            self.report(&table.locate("name", None), "is required: a group needs a name");
+    fn group(&mut self, map: &mut Map<'_>) -> Option<Group> {
+        if map.is_unset("name") {
+            self.report(&map.locate("name", None), "is required: a group needs a name");
         }
-        let description = self.text(table, "description");
-        let name = self.text(table, "name")?;
+        let description = self.text(map, "description");
+        let name = self.text(map, "name")?;
         Some(Group { name, description })
     }
 
@@ -234,47 +234,52 @@ impl Decoder {
         });
     }
 
-    /// Reads a table, and reports the keys that `read` did not take.
-    fn table<'t, T>(&mut self, item: Item<'t>, read: impl FnOnce(&mut Self, &mut Table<'t>) -> T) -> Option<T> {
-        let Value::Table(entries) = &item.node.value else {
-            self.report(&item, "must be a table");
+    /// Reads a map, and reports the keys that `read` did not take.
+    fn map<'t, T>(&mut self, item: Item<'t>, read: impl FnOnce(&mut Self, &mut Map<'t>) -> T) -> Option<T> {
+        let Value::Map(entries) = &item.node.value else {
+            self.report(&item, "must be a map");
             return None;
         };
         let rest = entries.iter().map(|(key, node)| (key.as_str(), node)).collect();
-        let mut table = Table { item, rest };
-        let value = read(self, &mut table);
-        while let Some((key, node)) = table.rest.pop_first() {
-            let key = join(&table.item.key, key);
+        let mut map = Map { item, rest };
+        let value = read(self, &mut map);
+        while let Some((key, node)) = map.rest.pop_first() {
+            let key = join(&map.item.key, key);
             self.report(&Item { key, node }, "unknown key");
         }
         Some(value)
     }
 
-    /// Reads the table under `key`. A missing one has no values.
+    /// Reads the map under `key`. A missing one has no values.
     fn section<'t, T: Default>(
         &mut self,
-        parent: &mut Table<'t>,
+        parent: &mut Map<'t>,
         key: &str,
-        read: impl FnOnce(&mut Self, &mut Table<'t>) -> T,
+        read: impl FnOnce(&mut Self, &mut Map<'t>) -> T,
     ) -> T {
         let item = parent.take(key);
-        item.and_then(|item| self.table(item, read)).unwrap_or_default()
+        item.and_then(|item| self.map(item, read)).unwrap_or_default()
     }
 
-    /// Reads the list under `key`. A missing one is empty. `read` returns `None` for an item that it reported.
+    /// Reads the list under `key`. A missing one is empty. An item without a value is skipped, because it is a `-` with
+    /// the rest of its line in a comment. `read` returns `None` for an item that it reported.
     fn list<'t, T>(
         &mut self,
-        table: &mut Table<'t>,
+        map: &mut Map<'t>,
         key: &str,
         mut read: impl FnMut(&mut Self, Item<'t>) -> Option<T>,
     ) -> Vec<T> {
-        let Some(item) = table.take(key) else {
+        let Some(item) = map.take(key) else {
             return Vec::new();
         };
         let Some(items) = self.items(&item, "must be a list") else {
             return Vec::new();
         };
-        items.into_iter().filter_map(|item| read(self, item)).collect()
+        items
+            .into_iter()
+            .filter(|item| !matches!(item.node.value, Value::Null))
+            .filter_map(|item| read(self, item))
+            .collect()
     }
 
     /// Returns the items of a list, or reports `message`.
@@ -291,42 +296,50 @@ impl Decoder {
     }
 
     /// Reads the string under `key`. An empty one counts as not set.
-    fn text(&mut self, table: &mut Table<'_>, key: &str) -> Option<String> {
-        let item = table.take(key)?;
+    fn text(&mut self, map: &mut Map<'_>, key: &str) -> Option<String> {
+        let item = map.take(key)?;
         self.string(&item).filter(|text| !text.is_empty()).map(str::to_owned)
     }
 
     /// Reads the regex under `key`. An empty string counts as not set.
-    fn optional_regex(&mut self, table: &mut Table<'_>, key: &str) -> Option<Regex> {
-        let is_unset = table.is_unset(key);
-        let item = table.take(key)?;
+    fn optional_regex(&mut self, map: &mut Map<'_>, key: &str) -> Option<Regex> {
+        let is_unset = map.is_unset(key);
+        let item = map.take(key)?;
         if is_unset { None } else { self.regex(&item) }
     }
 
     /// Reads a string.
     fn string<'t>(&mut self, item: &Item<'t>) -> Option<&'t str> {
-        if let Value::String(text) = &item.node.value {
-            return Some(text);
+        let text = item.node.text();
+        if text.is_none() {
+            self.report(item, "must be a string");
         }
-        self.report(item, "must be a string in quotes");
-        None
+        text
     }
 
     /// Reads `true` or `false`.
     fn boolean(&mut self, item: &Item<'_>) -> Option<bool> {
-        if let Value::Bool(value) = item.node.value {
-            return Some(value);
+        let value = item.node.boolean();
+        if value.is_none() {
+            self.report(item, "must be true or false, without quotes");
         }
-        self.report(item, "must be true or false, without quotes");
-        None
+        value
     }
 
     /// Reads a regex literal.
     fn regex(&mut self, item: &Item<'_>) -> Option<Regex> {
-        let Value::String(literal) = &item.node.value else {
+        let Some(literal) = item.node.text() else {
             self.report(item, "must be one regex, such as '/^fix/i'");
             return None;
         };
+        // YAML and JSON read "\b" as a backspace. No commit has one, so the regex would never match.
+        if literal.contains('\u{8}') {
+            self.report(
+                item,
+                "has a backspace character, because \"\\b\" in double quotes means one. Put the regex in single quotes",
+            );
+            return None;
+        }
         parse_regex(literal)
             .inspect_err(|error| self.report(item, error.to_string()))
             .ok()
@@ -348,14 +361,14 @@ impl Decoder {
         None
     }
 
-    /// Reads a table with one entry that holds a string, or reports `message`.
+    /// Reads a map with one entry that holds a string, or reports `message`.
     fn pair(&mut self, item: &Item<'_>, message: &str) -> Option<(String, String)> {
-        if let Value::Table(entries) = &item.node.value
+        if let Value::Map(entries) = &item.node.value
             && entries.len() == 1
             && let Some((key, node)) = entries.first_key_value()
-            && let Value::String(value) = &node.value
+            && let Some(value) = node.text()
         {
-            return Some((key.clone(), value.clone()));
+            return Some((key.clone(), value.to_owned()));
         }
         self.report(item, message);
         None

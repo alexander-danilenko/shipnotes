@@ -1,25 +1,33 @@
 //! The config as a tree in which each value knows where it came from.
 
 use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
 
+use saphyr_parser::{Event, Parser, ScalarStyle, StrInput, Tag};
 use serde::de::{DeserializeSeed, Deserializer, Error as _, MapAccess, SeqAccess, Visitor};
-use toml::Spanned;
-use toml::de::{DeTable, DeValue};
 
 use super::Gate;
 
 #[cfg(test)]
 mod tests;
 
+/// How deep lists and maps can nest in a YAML file. `serde_json` has the same limit for the JSON of a flag. Each level
+/// uses the stack, and a stack that is full ends the program without a message.
+const MAX_DEPTH: usize = 128;
+
+/// How much the aliases of a YAML file can copy, in bytes of text and one more for each value. Aliases of aliases grow
+/// without limit, so a file of ten lines could use all the memory.
+const MAX_COPIED: usize = 100_000;
+
 /// Where a config value came from. The order is the order of the layers, then the lines.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Source {
     /// The default config in the binary.
     Default {
-        /// The line in `templates/default.toml`.
+        /// The line in `templates/default.yml`.
         line: usize,
     },
     /// A config file.
@@ -40,7 +48,7 @@ pub enum Source {
 impl fmt::Display for Source {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Default { line } => write!(formatter, "built-in default (default.toml line {line})"),
+            Self::Default { line } => write!(formatter, "built-in default (default.yml line {line})"),
             Self::File { path, line, .. } => write!(formatter, "{} line {line}", path.display()),
             Self::Variable(name) => write!(formatter, "variable {name}"),
             Self::Flag(flag) => write!(formatter, "flag {flag}"),
@@ -53,7 +61,7 @@ impl fmt::Display for Source {
 pub struct Problem {
     /// Where the value came from. For a missing value, the place that makes it required.
     pub source: Source,
-    /// The key, such as `routing[3].subject`. Empty for a syntax error, which has only a line.
+    /// The key, such as `routing[3].subject`. Empty for a syntax error, which has only a line, and for the whole file.
     pub key: String,
     /// What is wrong, and what to do.
     pub message: String,
@@ -75,7 +83,7 @@ impl fmt::Display for Problem {
 pub(super) struct Node {
     /// The value.
     pub(super) value: Value,
-    /// Where it came from. A table that several layers fill keeps the source of the lowest one.
+    /// Where it came from. A map that several layers fill keeps the source of the lowest one.
     pub(super) source: Source,
 }
 
@@ -83,53 +91,82 @@ pub(super) struct Node {
 #[derive(Clone)]
 #[cfg_attr(test, derive(Debug, PartialEq))]
 pub(super) enum Value {
-    /// A string.
+    /// A text that is never anything else: in quotes or in a block in YAML, or from JSON or an override.
     String(String),
-    /// `true` or `false`.
+    /// A text without quotes in YAML, such as `Fixes`, `12` or `true`. The key decides how to read it, so a number or a
+    /// date is a string where the config wants a string.
+    Plain(String),
+    /// `true` or `false`, from JSON or an override.
     Bool(bool),
     /// A list.
     List(Vec<Node>),
-    /// A table. TOML gives the order of its keys no meaning, so neither does the config.
-    Table(BTreeMap<String, Node>),
-    /// A number, a date or a JSON `null`, which no config key takes.
+    /// A map. The order of its keys has no meaning.
+    Map(BTreeMap<String, Node>),
+    /// `null`, or nothing at all after the key. It counts as not set.
+    Null,
+    /// Binary data, or a number or a `null` in JSON, which no config key takes.
     Other,
 }
 
 impl Node {
-    /// Parses TOML. `source` makes the source of a value from its line. Returns every syntax error.
-    pub(super) fn parse(text: &str, source: impl Fn(usize) -> Source) -> Result<Self, Vec<Problem>> {
-        let source_at = |offset| source(text.bytes().take(offset).filter(|byte| *byte == b'\n').count() + 1);
-        let (table, errors) = DeTable::parse_recoverable(text);
-        if errors.is_empty() {
-            return Ok(Self {
-                value: Value::from_table(table.into_inner(), &source_at),
-                source: source_at(0),
-            });
-        }
-        // The `Display` of the error shows the line of the file, which can hold the token. Its message does not.
-        Err(errors
-            .iter()
-            .map(|error| Problem {
-                source: source_at(error.span().unwrap_or_default().start),
-                key: String::new(),
-                message: format!("not valid TOML: {}", error.message()),
-            })
-            .collect())
+    /// Parses YAML. `source` makes the source of a value from its line. Adds each repeated key to `problems` and goes
+    /// on, so that the decoder can report the other problems too. Fails at the first error after
+    /// which there is no tree to go on with, such as a syntax error.
+    pub(super) fn parse(
+        text: &str,
+        source: impl Fn(usize) -> Source,
+        problems: &mut Vec<Problem>,
+    ) -> Result<Self, Problem> {
+        let mut yaml = Yaml {
+            parser: Parser::new_from_str(text),
+            source,
+            anchors: BTreeMap::new(),
+            copies_left: MAX_COPIED,
+            problems,
+        };
+        yaml.document()
     }
 
-    /// Converts a parsed TOML value.
-    fn from_toml(node: Spanned<DeValue<'_>>, source_at: &impl Fn(usize) -> Source) -> Self {
-        let source = source_at(node.span().start);
-        let value = match node.into_inner() {
-            DeValue::String(text) => Value::String(text.into_owned()),
-            DeValue::Boolean(value) => Value::Bool(value),
-            DeValue::Array(items) => {
-                Value::List(items.into_iter().map(|item| Self::from_toml(item, source_at)).collect())
-            }
-            DeValue::Table(table) => Value::from_table(table, source_at),
-            DeValue::Integer(_) | DeValue::Float(_) | DeValue::Datetime(_) => Value::Other,
+    /// Returns the text of a string.
+    pub(super) fn text(&self) -> Option<&str> {
+        match &self.value {
+            Value::String(text) | Value::Plain(text) => Some(text),
+            _ => None,
+        }
+    }
+
+    /// Returns the value of a Bool. YAML 1.1 also has `yes`, `no`, `on` and `off`, and people still write them.
+    pub(super) fn boolean(&self) -> Option<bool> {
+        match &self.value {
+            Value::Bool(value) => Some(*value),
+            Value::Plain(text) => match text.to_ascii_lowercase().as_str() {
+                "true" | "yes" | "on" | "y" => Some(true),
+                "false" | "no" | "off" | "n" => Some(false),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// Takes the size of this value from `copies_left`. Returns whether it is small enough, and at most `depth` deep.
+    fn fits(&self, depth: usize, copies_left: &mut usize) -> bool {
+        let mut take = |size| {
+            let left = copies_left.checked_sub(size);
+            *copies_left = left.unwrap_or_default();
+            left.is_some()
         };
-        Self { value, source }
+        let Some(depth) = depth.checked_sub(1) else {
+            return false;
+        };
+        match &self.value {
+            Value::String(text) | Value::Plain(text) => take(text.len() + 1),
+            Value::Bool(_) | Value::Null | Value::Other => take(1),
+            Value::List(items) => take(1) && items.iter().all(|item| item.fits(depth, copies_left)),
+            Value::Map(entries) => {
+                take(1 + entries.keys().map(String::len).sum::<usize>())
+                    && entries.values().all(|entry| entry.fits(depth, copies_left))
+            }
+        }
     }
 
     /// Parses JSON. Everything in it has the same source. The error is a data error only when an object repeats a key.
@@ -140,14 +177,15 @@ impl Node {
         Ok(node)
     }
 
-    /// Lays `over` on top. Tables merge key by key, so an empty table changes nothing. Any other value replaces the
-    /// one below it whole: a joined list would leave no way to remove or reorder an item.
+    /// Lays `over` on top. Maps merge key by key, so an empty map changes nothing. Neither does a `null` over a map: it
+    /// is a section with every key in a comment. Any other value replaces the one below it whole: a joined list would
+    /// leave no way to remove or reorder an item.
     pub(super) fn merge(&mut self, over: Self) {
         match (&mut self.value, over) {
             (
-                Value::Table(entries),
+                Value::Map(entries),
                 Self {
-                    value: Value::Table(over),
+                    value: Value::Map(over),
                     ..
                 },
             ) => {
@@ -160,6 +198,7 @@ impl Node {
                     }
                 }
             }
+            (Value::Map(_), Self { value: Value::Null, .. }) => {}
             (_, over) => *self = over,
         }
     }
@@ -169,19 +208,19 @@ impl Node {
         key.split('.').try_fold(self, |node, name| node.get(name))
     }
 
-    /// Returns the value of `name` when this is a table that has it.
+    /// Returns the value of `name` when this is a map that has it.
     pub(super) fn get(&self, name: &str) -> Option<&Self> {
         match &self.value {
-            Value::Table(entries) => entries.get(name),
+            Value::Map(entries) => entries.get(name),
             _ => None,
         }
     }
 
-    /// Puts this value in one table for each part of a dotted key, ready to merge.
+    /// Puts this value in one map for each part of a dotted key, ready to merge.
     pub(super) fn nested_under(self, key: &str) -> Self {
         key.rsplit('.').fold(self, |node, name| Self {
             source: node.source.clone(),
-            value: Value::Table(BTreeMap::from([(name.to_owned(), node)])),
+            value: Value::Map(BTreeMap::from([(name.to_owned(), node)])),
         })
     }
 }
@@ -249,23 +288,191 @@ impl<'de> Visitor<'de> for Json<'_> {
             }
             nodes.insert(key, entries.next_value_seed(Self(self.0))?);
         }
-        Ok(Value::Table(nodes))
+        Ok(Value::Map(nodes))
+    }
+}
+
+/// Reads the events of the YAML parser into a [`Node`].
+struct Yaml<'t, S> {
+    /// Where the events come from.
+    parser: Parser<'t, StrInput<'t>>,
+    /// Makes the source of a value from its line.
+    source: S,
+    /// The values with an anchor so far, by the number that the parser gives the anchor.
+    anchors: BTreeMap<usize, Node>,
+    /// How much the aliases can still copy.
+    copies_left: usize,
+    /// The repeated keys.
+    problems: &'t mut Vec<Problem>,
+}
+
+impl<'t, S: Fn(usize) -> Source> Yaml<'t, S> {
+    /// Reads the whole file, which is one document.
+    fn document(&mut self) -> Result<Node, Problem> {
+        self.next()?; // The start of the file.
+        let (Event::DocumentStart(_), _) = self.next()? else {
+            // Nothing, or only comments.
+            return Ok(Node {
+                value: Value::Null,
+                source: (self.source)(1),
+            });
+        };
+        let root = self.next()?;
+        let root = self.node(root, "", MAX_DEPTH)?;
+        self.next()?; // The end of the document.
+        match self.next()? {
+            (Event::DocumentStart(_), line) => Err(self.problem(
+                line,
+                "",
+                "a second YAML document starts here, but the config is one document. Remove the line `---` or `...` \
+                between them",
+            )),
+            _ => Ok(root),
+        }
+    }
+
+    /// Returns the next event and its line.
+    fn next(&mut self) -> Result<(Event<'t>, usize), Problem> {
+        match self.parser.next_event() {
+            Some(Ok((event, span))) => Ok((event, span.start.line())),
+            // The messages of the parser have no text of the file, which can be the token. One of them names a
+            // character, but only a `%`, `@` or `` ` `` that needs quotes.
+            Some(Err(error)) => Err(self.problem(
+                error.marker().line(),
+                "",
+                &format!(
+                    "not valid YAML: {}. Check the indentation, and put a regex or a text with special characters in \
+                    single quotes",
+                    error.info()
+                ),
+            )),
+            None => Ok((Event::StreamEnd, 1)),
+        }
+    }
+
+    /// Reads the value that starts with this event. `path` is its key.
+    fn node(&mut self, (event, line): (Event<'t>, usize), path: &str, depth: usize) -> Result<Node, Problem> {
+        let Some(inner) = depth.checked_sub(1) else {
+            return Err(self.problem(line, "", "too many lists and maps inside each other"));
+        };
+        let (value, anchor) = match event {
+            Event::Alias(anchor) => return self.copy(anchor, line, path, depth),
+            Event::SequenceStart(anchor, _) => (self.list(path, inner)?, anchor),
+            Event::MappingStart(anchor, _) => (self.map(path, inner)?, anchor),
+            Event::Scalar(text, style, anchor, tag) => {
+                (Value::scalar(text.into_owned(), style, tag.as_deref()), anchor)
+            }
+            _ => (Value::Null, 0),
+        };
+        let node = Node {
+            value,
+            source: (self.source)(line),
+        };
+        self.remember(anchor, &node);
+        Ok(node)
+    }
+
+    /// Reads the items of a list, up to its end.
+    fn list(&mut self, path: &str, depth: usize) -> Result<Value, Problem> {
+        let mut items = Vec::new();
+        loop {
+            match self.next()? {
+                (Event::SequenceEnd, _) => return Ok(Value::List(items)),
+                event => items.push(self.node(event, &format!("{path}[{}]", items.len()), depth)?),
+            }
+        }
+    }
+
+    /// Reads the entries of a map, up to its end. A repeated key is a problem, because one of its values would be lost.
+    fn map(&mut self, path: &str, depth: usize) -> Result<Value, Problem> {
+        let mut entries = BTreeMap::new();
+        loop {
+            let (key, line) = match self.next()? {
+                (Event::MappingEnd, _) => return Ok(Value::Map(entries)),
+                (Event::Scalar(text, _, anchor, _), line) => {
+                    let key = Node {
+                        value: Value::String(text.to_string()),
+                        source: (self.source)(line),
+                    };
+                    self.remember(anchor, &key);
+                    (text.into_owned(), line)
+                }
+                (_, line) => {
+                    return Err(self.problem(line, path, "a key must be a text, not a list, a map or an alias"));
+                }
+            };
+            let path = join(path, &key);
+            let value = self.next()?;
+            // The value of a section starts on the line after its key, and the user looks for the key.
+            let node = Node {
+                source: (self.source)(line),
+                ..self.node(value, &path, depth)?
+            };
+            match entries.entry(key) {
+                Entry::Vacant(entry) => {
+                    entry.insert(node);
+                }
+                Entry::Occupied(first) => {
+                    let first = &first.get().source;
+                    let message = format!(
+                        "already set at {first}. Keep one of them. In a rule, `or` joins conditions of one kind"
+                    );
+                    self.problems.push(self.problem(line, &path, &message));
+                }
+            }
+        }
+    }
+
+    /// Keeps the value of an anchor. The parser gives the number 0 to a value without one.
+    fn remember(&mut self, anchor: usize, node: &Node) {
+        if anchor != 0 {
+            self.anchors.insert(anchor, node.clone());
+        }
+    }
+
+    /// Returns a copy of the value that an alias names. The values inside keep the lines where they are written.
+    fn copy(&mut self, anchor: usize, line: usize, path: &str, depth: usize) -> Result<Node, Problem> {
+        let Some(node) = self.anchors.get(&anchor) else {
+            return Err(self.problem(line, path, "the alias is inside the value that it names"));
+        };
+        if !node.fits(depth, &mut self.copies_left) {
+            let message = "the aliases of this file copy too much. Write the value here without an alias";
+            return Err(self.problem(line, path, message));
+        }
+        Ok(Node {
+            value: node.value.clone(),
+            source: (self.source)(line),
+        })
+    }
+
+    /// Makes a problem at a line of the file.
+    fn problem(&self, line: usize, key: &str, message: &str) -> Problem {
+        Problem {
+            source: (self.source)(line),
+            key: key.to_owned(),
+            message: message.to_owned(),
+        }
     }
 }
 
 impl Value {
-    /// Converts a parsed TOML table.
-    fn from_table(table: DeTable<'_>, source_at: &impl Fn(usize) -> Source) -> Self {
-        let entries = table.into_iter();
-        Self::Table(
-            entries
-                .map(|(key, value)| (key.into_inner().into_owned(), Node::from_toml(value, source_at)))
-                .collect(),
-        )
+    /// Types a YAML scalar. An explicit tag such as `!!str` wins over the quotes. A tag of another program means
+    /// nothing here.
+    fn scalar(text: String, style: ScalarStyle, tag: Option<&Tag>) -> Self {
+        let kind = tag
+            .filter(|tag| tag.is_yaml_core_schema())
+            .map(|tag| tag.suffix.as_str());
+        let is_plain = kind.map_or(style == ScalarStyle::Plain, |kind| kind != "str");
+        match text.as_str() {
+            _ if kind == Some("binary") => Self::Other,
+            _ if !is_plain => Self::String(text),
+            "" | "~" | "null" | "Null" | "NULL" => Self::Null,
+            _ => Self::Plain(text),
+        }
     }
 }
 
-/// Joins a key to the path of the table that holds it.
+/// Joins a key to the path of the map that holds it.
 pub(super) fn join(path: &str, key: &str) -> String {
     if path.is_empty() {
         key.to_owned()

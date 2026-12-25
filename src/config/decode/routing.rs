@@ -2,16 +2,15 @@
 
 use std::collections::BTreeMap;
 
-use super::{Decoder, Item, Table};
-use crate::config::tree::Value;
+use super::{Decoder, Item, Map};
+use crate::config::tree::{Value, join};
 use crate::routing::{Action, Condition, Definition, Rule, ValueKind};
 
 #[cfg(test)]
 mod tests;
 
 /// What an action can be.
-const ACTIONS: &str =
-    r#"must be "skip", "break", { add_group = "<name>" }, { tag = "<name>" } or { fail = "<reason>" }"#;
+const ACTIONS: &str = "must be `skip`, `break`, `add_group: <name>`, `tag: <name>` or `fail: <reason>`";
 
 /// Says in words what [`is_name`] checks.
 const NAME_RULE: &str = "must have only lowercase letters, digits, _ and -, and start with a letter or a digit";
@@ -21,17 +20,17 @@ impl Decoder {
     /// `names` maps each name to the key of the rule that has it.
     pub(super) fn rule(&mut self, item: Item<'_>, names: &mut BTreeMap<String, String>) -> Option<Rule> {
         let place = item.key.clone();
-        self.table(item, |decoder, table| {
-            let name = table
+        self.map(item, |decoder, map| {
+            let name = map
                 .take("name")
                 .and_then(|item| decoder.rule_name(&item, &place, names));
-            if table.is_unset("actions") {
-                let actions = table.locate("actions", None);
+            if map.is_unset("actions") {
+                let actions = map.locate("actions", None);
                 decoder.report(&actions, "is required: a routing rule needs at least one action");
             }
             Rule {
-                actions: decoder.list(table, "actions", |decoder, item| decoder.action(&item)),
-                when: Condition::All(decoder.conditions(table)),
+                actions: decoder.list(map, "actions", |decoder, item| decoder.action(&item)),
+                when: Condition::All(decoder.conditions(map)),
                 id: name.clone().unwrap_or(place),
                 name,
             }
@@ -55,12 +54,10 @@ impl Decoder {
 
     /// Reads one action.
     fn action(&mut self, item: &Item<'_>) -> Option<Action> {
-        if let Value::String(word) = &item.node.value {
-            match word.as_str() {
-                "skip" => return Some(Action::Skip),
-                "break" => return Some(Action::Break),
-                _ => {}
-            }
+        match item.node.text() {
+            Some("skip") => return Some(Action::Skip),
+            Some("break") => return Some(Action::Break),
+            _ => {}
         }
         let (key, value) = self.pair(item, ACTIONS)?;
         let value = value.trim().to_owned();
@@ -77,11 +74,16 @@ impl Decoder {
         None
     }
 
-    /// Reads the keys that are left in `table`, each as a condition.
-    fn conditions(&mut self, table: &mut Table<'_>) -> Vec<Condition> {
+    /// Reads the keys that are left in `map`, each as a condition.
+    fn conditions(&mut self, map: &mut Map<'_>) -> Vec<Condition> {
         let mut conditions = Vec::new();
-        while let Some(key) = table.rest.keys().next().copied() {
-            conditions.extend(table.take(key).and_then(|item| self.condition(key, item)));
+        // Not with `take`: a condition without a value is a mistake, and without the condition the rule matches more.
+        while let Some((key, node)) = map.rest.pop_first() {
+            let item = Item {
+                key: join(&map.item.key, key),
+                node,
+            };
+            conditions.extend(self.condition(key, item));
         }
         conditions
     }
@@ -91,7 +93,7 @@ impl Decoder {
         match key {
             "and" => return self.condition_list(&item).map(Condition::All),
             "or" => return self.condition_list(&item).map(Condition::Any),
-            "not" => return self.condition_table(item).map(Box::new).map(Condition::Not),
+            "not" => return self.condition_map(item).map(Box::new).map(Condition::Not),
             _ => {}
         }
         let Some(definition) = Definition::find(key) else {
@@ -107,27 +109,22 @@ impl Decoder {
         }
     }
 
-    /// Reads the list of condition tables under `and` or `or`. An empty one is a mistake, not a rule for every commit.
+    /// Reads the list of condition maps under `and` or `or`. An empty one is a mistake, not a rule for every commit.
     fn condition_list(&mut self, item: &Item<'_>) -> Option<Vec<Condition>> {
-        const MESSAGE: &str = "must be a list with at least one table of conditions";
+        const MESSAGE: &str = "must be a list with at least one map of conditions";
         let items = self.items(item, MESSAGE)?;
         if items.is_empty() {
             self.report(item, MESSAGE);
         }
-        Some(
-            items
-                .into_iter()
-                .filter_map(|item| self.condition_table(item))
-                .collect(),
-        )
+        Some(items.into_iter().filter_map(|item| self.condition_map(item)).collect())
     }
 
-    /// Reads a table of conditions inside `and`, `or` or `not`. All of them must hold.
-    fn condition_table(&mut self, item: Item<'_>) -> Option<Condition> {
-        if matches!(&item.node.value, Value::Table(entries) if entries.is_empty()) {
+    /// Reads a map of conditions inside `and`, `or` or `not`. All of them must hold.
+    fn condition_map(&mut self, item: Item<'_>) -> Option<Condition> {
+        if matches!(&item.node.value, Value::Map(entries) if entries.is_empty()) {
             self.report(&item, "must have at least one condition");
         }
-        self.table(item, Self::conditions).map(Condition::All)
+        self.map(item, Self::conditions).map(Condition::All)
     }
 }
 

@@ -14,8 +14,8 @@ mod tests;
 
 /// The part of the help that no single option explains.
 const HELP: &str = r#"Configuration:
-  The config is .shipnotes.toml in the root of the repository, with an optional
-  .shipnotes.local.toml over it. To set a key for one run, use a variable or a
+  The config is .shipnotes.yml in the root of the repository, with an optional
+  .shipnotes.local.yml over it. To set a key for one run, use a variable or a
   flag. A flag wins over a variable, and a variable wins over the files.
 
   Variable: SHIPNOTES_ and the key in upper case, with "_" for each dot:
@@ -55,7 +55,7 @@ Examples:
 /// Generate release notes from git history.
 ///
 /// Reads the commits after REF up to HEAD, sorts them into groups with the
-/// rules in .shipnotes.toml, and writes the notes as Markdown or JSON.
+/// rules in .shipnotes.yml, and writes the notes as Markdown or JSON.
 #[derive(Debug, Parser)]
 #[command(
     name = "shipnotes",
@@ -90,7 +90,7 @@ pub(super) enum Command {
     /// Write a config to start from
     #[command(
         display_name = "shipnotes", // For --version. The default is `shipnotes-init`.
-        long_about = "Write a config to start from, as .shipnotes.toml in the root of the repository"
+        long_about = "Write a config to start from, as .shipnotes.yml in the root of the repository"
     )]
     Init(InitOptions),
     /// Render saved JSON notes to Markdown again

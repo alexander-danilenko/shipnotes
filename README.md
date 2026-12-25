@@ -39,7 +39,7 @@
 ## Quick start
 
 ```bash
-shipnotes init conventional   # write .shipnotes.toml once, then commit it
+shipnotes init conventional   # write .shipnotes.yml once, then commit it
 shipnotes                     # write SHIPNOTES.md for the commits since the newest release tag
 ```
 
@@ -120,65 +120,68 @@ Progress, warnings and errors go to stderr, so a pipe gets only the notes. The e
 
 ## Configuration
 
-`.shipnotes.toml` in the root of the repository holds all settings. Commit it, so that your team shares it. Without it, the notes are one list of all commits. [`templates/default.toml`](templates/default.toml) describes every key with its default. The [JSON Schema](schema/shipnotes.schema.json) gives completion and checks in editors that support it for TOML.
+`.shipnotes.yml` (or `.shipnotes.yaml`) in the root of the repository holds all settings. Commit it, so that your team shares it. Without it, the notes are one list of all commits. [`templates/default.yml`](templates/default.yml) describes every key with its default. The [JSON Schema](schema/shipnotes.schema.json) gives completion and checks in editors that support it for YAML. The first line of a config that `shipnotes init` writes names it.
 
 ### Sort commits with routing rules
 
 `groups` lists the sections in order. Each commit goes through the `routing` rules from top to bottom. A rule matches when all its conditions hold, and then its actions run:
 
-```toml
-[[groups]]
-name = "Breaking Changes"
-[[groups]]
-name = "Features"
-[[groups]]
-name = "Reverts"
+```yaml
+groups:
+  - name: Breaking Changes
+  - name: Features
+  - name: Reverts
 
-# Leave out merge commits.
-[[routing]]
-subject = '/^merge /i'
-actions = ["skip", "break"]
+routing:
+  # Leave out merge commits.
+  - subject: '/^merge /i'
+    actions: [skip, break]
 
-# "feat!: ..." or a BREAKING CHANGE footer. There is no "break", so the commit
-# also joins the group of its type below.
-[[routing]]
-or = [{ subject = '/^[a-z]+(\([^)]*\))?!:/i' }, { body = '/^BREAKING[ -]CHANGE:/m' }]
-actions = [{ add_group = "Breaking Changes" }]
+  # "feat!: ..." or a BREAKING CHANGE footer. There is no break, so the commit
+  # also joins the group of its type below.
+  - or:
+      - subject: '/^[a-z]+(\([^)]*\))?!:/i'
+      - body: '/^BREAKING[ -]CHANGE:/m'
+    actions:
+      - add_group: Breaking Changes
 
-[[routing]]
-subject = '/^feat\b/i'
-actions = [{ add_group = "Features" }]
+  - subject: '/^feat\b/i'
+    actions:
+      - add_group: Features
 
-# A revert, but not the revert of a revert.
-[[routing]]
-subject = '/^revert\b/i'
-not = { subject = '/^revert "revert\b/i' }
-actions = [{ add_group = "Reverts" }]
+  # A revert, but not the revert of a revert.
+  - subject: '/^revert\b/i'
+    not:
+      subject: '/^revert "revert\b/i'
+    actions:
+      - add_group: Reverts
 ```
 
 | Action | What it does |
 |---|---|
-| `{ add_group = "<name>" }` | Adds the commit to a group. A commit can be in more than one. |
-| `{ tag = "<name>" }` | Shows a label beside the commit, as `<kbd>name</kbd>`. |
-| `{ fail = "<reason>" }` | Fails the release gate for the commit. |
-| `"skip"` | Leaves the commit out. The JSON output still lists it, under `skipped_commits`. |
-| `"break"` | Stops the later rules. |
+| `add_group: <name>` | Adds the commit to a group. A commit can be in more than one. |
+| `tag: <name>` | Shows a label beside the commit, as `<kbd>name</kbd>`. |
+| `fail: <reason>` | Fails the release gate for the commit. |
+| `skip` | Leaves the commit out. The JSON output still lists it, under `skipped_commits`. |
+| `break` | Stops the later rules. |
 
 The conditions are:
 
 - `subject` and `body`: a regex on the first line, or on the whole message.
 - `already_shipped`: `true` or `false`. See [Work that already shipped](#work-that-already-shipped).
 - With Jira only: `ticket_status_label`, `ticket_title`, `ticket_project_code`, `ticket_project_name` and `ticket_filter_match`. One matching ticket of the commit is enough.
-- `and = [{...}]`, `or = [{...}]` and `not = {...}` combine conditions.
+- `and` and `or` take a list of conditions, and `not` takes a map of them.
 
-Write a [regex](https://docs.rs/regex/latest/regex/#syntax) as `/pattern/flags` in single quotes, with the flags `i`, `m` and `s`. There is no lookahead: use `not`.
+Write a [regex](https://docs.rs/regex/latest/regex/#syntax) as `'/pattern/flags'`, with the flags `i`, `m` and `s`. The single quotes matter: without them, YAML can end the text at a colon or at a `#`, and in double quotes it changes each backslash. There is no lookahead: use `not`.
 
 ### Change the config for one run
 
-The layers, from the lowest to the highest: the built-in defaults, `.shipnotes.toml`, an optional `.shipnotes.local.toml` that you do not commit, environment variables, flags. An error in the config names the file and line, the variable or the flag.
+The layers, from the lowest to the highest: the built-in defaults, `.shipnotes.yml`, an optional `.shipnotes.local.yml` that you do not commit, environment variables, flags. An error in the config names the file and line, the variable or the flag.
 
 - **Variable:** `SHIPNOTES_` and the key in upper case, with `_` for each dot, such as `SHIPNOTES_JIRA_FILTER_JQL`.
 - **Flag:** the key with its dots, always with `=`, such as `--jira.filter.jql="fixVersion = 1.2"`.
+
+Maps merge key by key, and any other value replaces the one below it whole. To clear a value of a lower layer, set it to `""` or `null`, or a list to `[]`.
 
 A list takes a JSON array: `=` replaces the list, `+=` adds to its end and `^=` adds to its start. For a variable, use the endings `__APPEND` and `__PREPEND`:
 
@@ -194,46 +197,47 @@ SHIPNOTES_ROUTING__PREPEND='[{"subject":"/^chore/i","actions":["skip","break"]}]
 
 Turn Jira on, name your site, and give a regex that finds the ticket keys. Keep the email and the API token out of the committed file:
 
-```toml
-[[groups]]
-name = "Changes"
-[[groups]]
-name = "Incomplete"
-[[groups]]
-name = "Outside Release"
+```yaml
+jira:
+  enabled: true
+  base_url: https://acme.atlassian.net
+  commit_subject_regex: '/\b[A-Z][A-Z0-9]+-[0-9]+\b/'
+  email: ${JIRA_EMAIL} # from the environment or an env file
+  token: ${JIRA_API_TOKEN}
+  filter:
+    jql: fixVersion = earliestUnreleasedVersion(PROJ) # optional
 
-# Commits with a ticket that the query did not return.
-[[routing]]
-ticket_filter_match = false
-actions = [{ add_group = "Outside Release" }, "break"]
+groups:
+  - name: Changes
+  - name: Incomplete
+  - name: Outside Release
 
-# Commits with a ticket that has a status, and no ticket that is done.
-[[routing]]
-ticket_status_label = '/./'
-not = { ticket_status_label = '/^(ready for release|done)$/i' }
-actions = [{ add_group = "Incomplete" }, "break"]
+routing:
+  # Commits with a ticket that the query did not return.
+  - ticket_filter_match: false
+    actions:
+      - add_group: Outside Release
+      - break
 
-# All other commits.
-[[routing]]
-actions = [{ add_group = "Changes" }]
+  # Commits with a ticket that has a status, and no ticket that is done.
+  - ticket_status_label: '/./'
+    not:
+      ticket_status_label: '/^(ready for release|done)$/i'
+    actions:
+      - add_group: Incomplete
+      - break
 
-[jira]
-enabled = true
-base_url = "https://acme.atlassian.net"
-commit_subject_regex = '/\b[A-Z][A-Z0-9]+-[0-9]+\b/'
-email = "${JIRA_EMAIL}" # from the environment or an env file
-token = "${JIRA_API_TOKEN}"
-
-[jira.filter]
-jql = "fixVersion = earliestUnreleasedVersion(PROJ)" # optional
+  # All other commits.
+  - actions:
+      - add_group: Changes
 ```
 
-shipnotes reads the files in `env_files` (default `[".env"]`), and a real environment variable wins over them. See [`.env.example`](.env.example). A plain token in `.shipnotes.toml` gives a warning.
+shipnotes reads the files in `env_files` (default `[".env"]`), and a real environment variable wins over them. See [`.env.example`](.env.example). A plain token in `.shipnotes.yml` gives a warning.
 
 `jira.filter.jql` tells which tickets belong to the release. All tickets of the commits stay in the notes:
 
 - **With a query,** `match_filter` tells whether the query returned the ticket. A ticket that it returned and that no commit carries is listed under "Missing tickets".
-- **Without a query,** every ticket counts as returned. A rule with `ticket_filter_match = false` then does nothing, so you can keep it.
+- **Without a query,** every ticket counts as returned. A rule with `ticket_filter_match: false` then does nothing, so you can keep it.
 - **A commit without tickets** never matches a `ticket_*` condition.
 
 To load more Jira fields for a template, list them in `jira.fields`.
@@ -242,15 +246,19 @@ To load more Jira fields for a template, list them in `jira.fields`.
 
 The action `fail` fails the release gate for a commit. The list `fail_on` adds checks of the whole run: `missing_tickets` (needs `jira.filter.jql`) and `ungrouped`. shipnotes still writes the notes, prints each failure and exits with code `2`. The JSON output lists them under `gate_failures`.
 
-```toml
-fail_on = ["missing_tickets"]
+```yaml
+fail_on:
+  - missing_tickets
 
-[[groups]]
-name = "Outside Release"
+groups:
+  - name: Outside Release
 
-[[routing]]
-ticket_filter_match = false
-actions = [{ fail = "the ticket is not in this release" }, { add_group = "Outside Release" }, "break"]
+routing:
+  - ticket_filter_match: false
+    actions:
+      - fail: the ticket is not in this release
+      - add_group: Outside Release
+      - break
 ```
 
 ```bash
@@ -264,12 +272,14 @@ if [ "$code" -ne 0 ]; then echo "shipnotes failed"; exit "$code"; fi
 
 ## Links in the text
 
-```toml
-preprocessors = ["github_markdown_links", "jira_markdown_links"]
+```yaml
+preprocessors:
+  - github_markdown_links
+  - jira_markdown_links
 ```
 
 - `github_markdown_links` makes links from `(#1234)` and from short commit hashes, if they exist on GitHub. Plain git checks this, without an API token. It needs a repository on `github.com`.
-- `jira_markdown_links` makes links from the ticket keys that the Jira regexes found. It needs `jira.enabled = true`.
+- `jira_markdown_links` makes links from the ticket keys that the Jira regexes found. It needs `jira.enabled: true`.
 
 The rules run first and see the original text. The JSON output has the links too.
 
@@ -282,13 +292,15 @@ A fix lands on `develop`, you cherry-pick it to a release branch, and it ships f
 
 The flag changes nothing until a rule uses it:
 
-```toml
-[[groups]]
-name = "Already shipped"
+```yaml
+groups:
+  - name: Already shipped
 
-[[routing]]
-already_shipped = true
-actions = [{ add_group = "Already shipped" }, "break"]
+routing:
+  - already_shipped: true
+    actions:
+      - add_group: Already shipped
+      - break
 ```
 
 Each run prints the shipped ref that it reads. If you release from `master` but the default branch is `develop`, shipnotes finds nothing until you set `git.shipped_ref`. A copy from before the range that was picked without `-x` leaves no evidence.
@@ -297,29 +309,28 @@ Each run prints the shipped ref that it reads. If you release from `master` but 
 
 `markdown.template` is a [`minijinja`](https://docs.rs/minijinja) template. It reads exactly what `--format=json` writes, so run that to see your data. Each kind of item (`commits`, `groups`, `projects`, `tickets`) is a map with an `*_order` list beside it. Go through the list, and find each item in the map:
 
-```toml
-[markdown]
-template = '''
-# Release notes
-{% for group_name in groups_order %}
-  {%- set group = groups[group_name] %}
-## {{ group_name }}
-{% for commit_hash in group.commits %}
-  {%- set commit = commits[commit_hash] %}
-- [{{ commit.short_hash }}]({{ commit.url }}) {{ commit.topic }} by {{ commit.authors | join(", ") }}
-{%- endfor %}
-{% endfor -%}
-'''
+```yaml
+markdown:
+  template: |
+    # Release notes
+    {% for group_name in groups_order %}
+      {%- set group = groups[group_name] %}
+    ## {{ group_name }}
+    {% for commit_hash in group.commits %}
+      {%- set commit = commits[commit_hash] %}
+    - [{{ commit.short_hash }}]({{ commit.url }}) {{ commit.topic }} by {{ commit.authors | join(", ") }}
+    {%- endfor %}
+    {% endfor -%}
 ```
 
 - This example leaves out the commits without a group. They are in the list `ungrouped`.
 - Links are complete: `commit.url`, `ticket.url` and the `url` of each item in `commit.pull_requests`. A URL is empty when the site is not known.
 - With Jira on, `jira_url` is the address of the Jira site. `[All tickets]({{ run.jira_filter_url }})` links to the Jira page with the tickets of `jira.filter.jql`. Without a query, `run.jira_filter_url` is empty.
-- Each group has its own `tickets` and `tickets_order`, so "a ticket, then its commits" is a plain loop. [`templates/jira_simple.toml`](templates/jira_simple.toml) does this.
+- Each group has its own `tickets` and `tickets_order`, so "a ticket, then its commits" is a plain loop. [`templates/jira_simple.yml`](templates/jira_simple.yml) does this.
 - A key that the data does not have is an error, so a typo leaves no gap in the notes.
 - `{%-` and `-%}` remove the blank space before and after a tag.
 
-The built-in template and more about the language are in [`templates/default.toml`](templates/default.toml). The [JSON Schema of the output](schema/shipnotes-output.schema.json) describes the data.
+The built-in template and more about the language are in [`templates/default.yml`](templates/default.yml). The [JSON Schema of the output](schema/shipnotes-output.schema.json) describes the data.
 
 ## Render saved notes again
 
@@ -341,12 +352,11 @@ shipnotes --format=json -o - | jq '.' | shipnotes render - -o - | gh release cre
 
 ## Breaking changes in 2.0
 
-The config keys, the flags, the `SHIPNOTES_*` variables, the shape of the JSON output and the exit codes are those of version 1. These parts changed:
+The config file, its keys, the flags, the `SHIPNOTES_*` variables, the shape of the JSON output and the exit codes are those of version 1. These parts changed:
 
-- **The config is TOML.** Write `.shipnotes.yml` again as `.shipnotes.toml`, and `.shipnotes.local.yml` as `.shipnotes.local.toml`. A run that finds only the old file stops with an error.
-- **Templates use `minijinja`,** not the Go template language. A Go template stops the run with an error.
+- **Templates use `minijinja`,** not the Go template language. A Go template in `markdown.template` stops the run with an error. A config that `shipnotes init` of version 1 wrote can have one. Remove the key to use the built-in template, or write the template again.
 - **Regexes use the Rust syntax.** `\w`, `\d`, `\s` and `\b` know all of Unicode, and a `[` inside a character class needs a backslash.
-- **There is no `null`.** To clear a value of a lower layer, set it to `""`, or a list to `[]`.
+- **The config is stricter where version 1 ignored a mistake.** These are errors now: a second YAML document, a regex with a backspace (`"\b"` in double quotes), and a `null` as the name of a group or a project, as the value of an action or as a Jira field. In a list or a map in brackets over several lines, indent each line more than the key, with spaces and not with tabs. Only the closing bracket can be level with the key. `'yes'` in quotes is a text, not a Bool.
 - **`generated_at` is in UTC,** not in local time.
 - **An env file sets variables for shipnotes only.** The `git` command does not see them.
 - **Long options need two dashes:** `--format`, not `-format`.

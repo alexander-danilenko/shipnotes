@@ -14,20 +14,28 @@ use crate::render;
 const TESTDATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata");
 
 /// The config behind the case `jira_filter_missing`, where `FE-50` is no ticket: the pattern takes only one digit.
-const CONFIG: &str = r#"
-groups = [{ name = "Ready" }, { name = "Outside release" }]
-routing = [
-  { ticket_filter_match = true, actions = [{ add_group = "Ready" }] },
-  { not = { ticket_filter_match = true }, actions = [{ add_group = "Outside release" }] },
-]
-[jira]
-enabled = true
-email = "ci@example.com"
-token = "t"
-commit_subject_regex = '/\b(?:fe|ops)-[0-9]\b/i'
-projects = [{ FE = "Frontend" }]
-filter.jql = "fixVersion = 1.2.0"
-"#;
+const CONFIG: &str = r"
+groups:
+  - name: Ready
+  - name: Outside release
+routing:
+  - ticket_filter_match: true
+    actions:
+      - add_group: Ready
+  - not:
+      ticket_filter_match: true
+    actions:
+      - add_group: Outside release
+jira:
+  enabled: true
+  email: ci@example.com
+  token: t
+  commit_subject_regex: '/\b(?:fe|ops)-[0-9]\b/i'
+  projects:
+    - FE: Frontend
+  filter:
+    jql: fixVersion = 1.2.0
+";
 
 fn commit(digit: &str, message: &str, authors: &[&str]) -> Commit {
     Commit {
@@ -73,7 +81,7 @@ async fn commits_and_the_answers_of_jira_become_the_golden_notes() {
             .await;
     }
     let dir = TempDir::new().unwrap();
-    fs::write(dir.path().join(".shipnotes.toml"), CONFIG).unwrap();
+    fs::write(dir.path().join(".shipnotes.yml"), CONFIG).unwrap();
     let environment = Environment::from([("SHIPNOTES_JIRA_BASE_URL".to_owned(), server.uri())]);
     let config = Layers::read(dir.path()).unwrap().finalize(&environment, &[]).unwrap();
     let commits = [

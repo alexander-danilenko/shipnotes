@@ -49,7 +49,7 @@ pub(super) fn load_config(
     let layers = Layers::read(dir)?;
     if !layers.has_main_file {
         console.note(
-            "No .shipnotes.toml found, so the defaults apply. They have no groups and no routing rules. To sort the \
+            "No .shipnotes.yml found, so the defaults apply. They have no groups and no routing rules. To sort the \
             commits, run `shipnotes init <template>`.",
         );
     }

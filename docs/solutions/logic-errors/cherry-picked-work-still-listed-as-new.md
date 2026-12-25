@@ -27,7 +27,7 @@ Work that was cherry-picked and released before the current range still reads as
 ## Symptoms
 
 - A commit that the team released weeks earlier is listed as new work: under the group of its type (`Fixes`, for example), or under `Outside Release` when its ticket is not on the release list.
-- The group of an `already_shipped = true` rule (`Already shipped` in `templates/example.toml`) is absent, with no warning that says why.
+- The group of an `already_shipped: true` rule (`Already shipped` in `templates/example.yml`) is absent, with no warning that says why.
 - The same change shows twice, under two different hashes.
 
 ## What did not work
@@ -45,7 +45,7 @@ Two parts, and both are necessary.
 **1. Name the branch that releases really go out from, and show the value in use.**
 
 ```bash
-shipnotes <ref> --git.shipped_ref=origin/master   # or set git.shipped_ref in .shipnotes.toml
+shipnotes <ref> --git.shipped_ref=origin/master   # or set git.shipped_ref in .shipnotes.yml
 ```
 
 Each run now prints the shipped ref, and says when it was inferred (`shipped_ref` in `src/cli/inputs.rs`):
@@ -65,7 +65,7 @@ Both members of a pair get the flag, not one. A merge commit has no patch of its
 
 ## Why this works
 
-Each copy of the change is its own commit, and routing decides each commit alone. With the usual rule (`already_shipped = true`, then `add_group` and `break`), a copy with the flag stops there. A copy without it falls through to the later rules and is listed as new work. So a flag on the original alone still shows the change as new.
+Each copy of the change is its own commit, and routing decides each commit alone. With the usual rule (`already_shipped: true`, then `add_group` and `break`), a copy with the flag stops there. A copy without it falls through to the later rules and is listed as new work. So a flag on the original alone still shows the change as new.
 
 Both signals compare commits inside the range, so nothing outside it has to be readable. Cause 1 needed no change to the detection, only the right ref and a way to see that it is wrong.
 
