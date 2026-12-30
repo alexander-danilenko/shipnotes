@@ -1,6 +1,6 @@
 # `infrastructure` — the adapters
 
-The infrastructure layer: the adapters that implement the domain's and the application's ports with real tools (git, the Jira REST API, the filesystem, the terminal, `text/template`, `encoding/json`), plus the config loader. Each package depends on the domain; none depends on another layer.
+The infrastructure layer: the adapters that implement the domain's and the application's ports with real tools (git, the Jira REST API, the filesystem, the terminal, `minijinja`, `encoding/json`), plus the config loader. Each package depends on the domain; none depends on another layer.
 
 ## File map
 

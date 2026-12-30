@@ -9,30 +9,29 @@ import (
 )
 
 func TestParseTemplate_ErrorCarriesTheTemplateLine(t *testing.T) {
-	_, err := markdown.ParseTemplate("# Notes\n\n{{ range $commit := .commits }}\n")
-
-	var templateErr *markdown.TemplateError
-	if !errors.As(err, &templateErr) {
-		t.Fatalf("err = %v, want a *markdown.TemplateError", err)
+	tests := []struct {
+		name     string
+		template string
+		line     int
+		message  string
+	}{
+		{"unclosed loop", "# Notes\n\n{% for commit_hash in commits_order %}\n", 3, "unexpected end of input"},
+		{"incomplete tag", "# Notes\n{% if %}\n", 2, "unexpected end of block"},
+		{"invalid character", "# Notes\n{{ $commits }}\n", 2, "unexpected character '$'"},
 	}
 
-	if templateErr.Line != 4 || !strings.Contains(templateErr.Message, "unexpected EOF") {
-		t.Errorf("error = line %d %q, want line 4 unexpected EOF", templateErr.Line, templateErr.Message)
-	}
-}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := markdown.ParseTemplate(tt.template)
 
-func TestParseTemplate_JoinJoinsAListWithASeparator(t *testing.T) {
-	parsed, err := markdown.ParseTemplate(`{{ .authors | join ", " }}`)
-	if err != nil {
-		t.Fatal(err)
-	}
+			var templateErr *markdown.TemplateError
+			if !errors.As(err, &templateErr) {
+				t.Fatalf("err = %v, want a *markdown.TemplateError", err)
+			}
 
-	var out strings.Builder
-	if err := parsed.Execute(&out, map[string]any{"authors": []any{"Jane", "Bob"}}); err != nil {
-		t.Fatal(err)
-	}
-
-	if out.String() != "Jane, Bob" {
-		t.Errorf("join = %q, want %q", out.String(), "Jane, Bob")
+			if templateErr.Line != tt.line || !strings.Contains(templateErr.Message, tt.message) {
+				t.Errorf("error = line %d %q, want line %d %q", templateErr.Line, templateErr.Message, tt.line, tt.message)
+			}
+		})
 	}
 }

@@ -232,8 +232,7 @@ func TestRunEndToEndRefAndMarkdown(t *testing.T) {
 // markdown.template shapes the Markdown, and --format=json ignores it.
 func TestRunEndToEndMarkdownTemplate(t *testing.T) {
 	repoDir := releaseRepo(t)
-	template := "--markdown.template={{ range $commit_hash := .commits_order }}" +
-		"{{ (index $.commits $commit_hash).topic }};{{ end }}"
+	template := "--markdown.template={% for commit_hash in commits_order %}{{ commits[commit_hash].topic }};{% endfor %}"
 
 	if code := Run([]string{"--repo-dir", repoDir, template}, "test", io.Discard, io.Discard); code != 0 {
 		t.Fatalf("exit code = %d, want 0", code)

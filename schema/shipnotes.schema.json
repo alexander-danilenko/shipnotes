@@ -103,7 +103,7 @@
           }
         },
         "fields": {
-          "description": "Jira fields to load onto every ticket, in output order (ticket_fields_order), each a one-entry `alias: field` map. The alias is the key a template reads (`$ticket.fields.<alias>`, lowercase letters, digits and _); the field is a Jira field ID such as customfield_10002 or fixVersions, or an exact field name. Each value becomes one readable string. A field that cannot be loaded is blank and warned about, never fatal.",
+          "description": "Jira fields to load onto every ticket, in output order (ticket_fields_order), each a one-entry `alias: field` map. The alias is the key a template reads (`ticket.fields.<alias>`, lowercase letters, digits and _); the field is a Jira field ID such as customfield_10002 or fixVersions, or an exact field name. Each value becomes one readable string. A field that cannot be loaded is blank and warned about, never fatal.",
           "type": "array",
           "items": {
             "type": "object",
@@ -163,7 +163,7 @@
       "additionalProperties": false,
       "properties": {
         "template": {
-          "description": "A Go text/template the notes are rendered with, written as a block scalar (template: |). It reads exactly the data --format=json writes (schema/shipnotes-output.schema.json). A key the data lacks is an error. The one extra function is join: {{ $commit.authors | join \", \" }}. Default: the built-in template in templates/default.config_template.yml. A template set here replaces it whole; an empty one is an error.",
+          "description": "A minijinja (Jinja2-style) template the notes are rendered with, written as a block scalar (template: |). It reads exactly the data --format=json writes (schema/shipnotes-output.schema.json). A key the data lacks is an error. Default: the built-in template in templates/default.config_template.yml. A template set here replaces it whole; an empty one is an error.",
           "type": "string",
           "minLength": 1
         }

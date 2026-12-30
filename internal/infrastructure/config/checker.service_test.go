@@ -553,10 +553,9 @@ func TestNodeAt(t *testing.T) {
 }
 
 func TestGate1_MarkdownTemplateParseErrorNamesTheFileLine(t *testing.T) {
-	// The template's text starts on file line 4. Its range is never closed, so
-	// Go reports where the text ended: template line 4, after the last newline,
-	// which is file line 7.
-	config := "groups: []\nmarkdown:\n  template: |\n    # Release notes\n    {{ range $group_name := .groups_order }}\n    ## {{ $group_name }}\n"
+	// The template's text starts on file line 4. Its loop is never closed, so
+	// minijinja reports the last tag it read: template line 3, which is file line 6.
+	config := "groups: []\nmarkdown:\n  template: |\n    # Release notes\n    {% for group_name in groups_order %}\n    ## {{ group_name }}\n"
 	dir := writeFiles(t, map[string]string{".shipnotes.yml": config})
 
 	_, err := LoadFiles(dir)
@@ -567,27 +566,16 @@ func TestGate1_MarkdownTemplateParseErrorNamesTheFileLine(t *testing.T) {
 	}
 
 	got := problems[0]
-	if got.Path != "markdown.template" || got.Source != filepath.Join(dir, ".shipnotes.yml") || got.Line != 7 ||
-		!strings.Contains(got.Message, "template line 4:") {
-		t.Errorf("problem = %+v, want markdown.template at .shipnotes.yml line 7, naming template line 4", got)
-	}
-}
-
-func TestGate1_MarkdownTemplateUnknownFunctionIsAProblem(t *testing.T) {
-	dir := writeFiles(t, map[string]string{".shipnotes.yml": "markdown:\n  template: '{{ .commits | shout }}'\n"})
-
-	_, err := LoadFiles(dir)
-
-	problems := gateError(t, err, GatePrimary).Problems
-	if len(problems) != 1 || problems[0].Line != 2 || !strings.Contains(problems[0].Message, `"shout" not defined`) {
-		t.Errorf("problems = %+v, want one at line 2 naming the unknown function", problems)
+	if got.Path != "markdown.template" || got.Source != filepath.Join(dir, ".shipnotes.yml") || got.Line != 6 ||
+		!strings.Contains(got.Message, "template line 3:") {
+		t.Errorf("problem = %+v, want markdown.template at .shipnotes.yml line 6, naming template line 3", got)
 	}
 }
 
 func TestGate3_MarkdownTemplateFromEnvNamesEnvVar(t *testing.T) {
 	files := mustLoad(t, map[string]string{".shipnotes.yml": "groups: []\n"})
 	env := EnvOverrides(func(name string) (string, bool) {
-		return "{{ range $group_name := .groups_order }}", name == "SHIPNOTES_MARKDOWN_TEMPLATE"
+		return "{% for group_name in groups_order %}", name == "SHIPNOTES_MARKDOWN_TEMPLATE"
 	})
 
 	_, err := Finalize(files, env)

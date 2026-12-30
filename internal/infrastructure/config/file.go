@@ -77,7 +77,7 @@ func LoadFiles(dir string) (Files, error) {
 
 // defaultDocument parses the embedded default config. It is part of the
 // binary, so a default that is missing or does not parse is a build-time bug,
-// not a user error: it panics, the way template.Must does.
+// not a user error: it panics.
 func defaultDocument() *Document {
 	text, ok := templates.Get(templates.DefaultName)
 	if !ok {
