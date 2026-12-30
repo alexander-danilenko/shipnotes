@@ -98,7 +98,7 @@ func TestRenderTemplateFlagWins(t *testing.T) {
 	}
 
 	templatePath := filepath.Join(dir, "qa.tmpl")
-	if err := os.WriteFile(templatePath, []byte("{{ .generated_at }}\n"), 0o600); err != nil {
+	if err := os.WriteFile(templatePath, []byte("{{ generated_at }}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -259,7 +259,7 @@ func TestRenderErrorsNameTheirSource(t *testing.T) {
 	}
 
 	templatePath := filepath.Join(dir, "broken.tmpl")
-	if err := os.WriteFile(templatePath, []byte("line one\n{{ if }}\n"), 0o600); err != nil {
+	if err := os.WriteFile(templatePath, []byte("line one\n{% if %}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 

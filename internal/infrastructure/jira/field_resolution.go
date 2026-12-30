@@ -18,7 +18,7 @@ import (
 const fieldListPath = "/rest/api/3/field"
 
 // aliasPattern is what an alias must look like to be read in a template as
-// `$ticket.fields.<alias>`.
+// `ticket.fields.<alias>`.
 var aliasPattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
 // fieldProblem is one jira.fields entry that is blank or skipped, and why.

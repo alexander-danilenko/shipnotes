@@ -1,7 +1,7 @@
-// Package markdown renders the shipnotes model to Markdown with a Go
-// text/template. It is the adapter that implements the domain's notes.Renderer
-// port. The template reads exactly the document --format=json writes, decoded
-// into plain maps and lists, so a user's template can use every key that
+// Package markdown renders the shipnotes model to Markdown with a minijinja
+// template. It is the adapter that implements the domain's notes.Renderer port.
+// The template reads exactly the document --format=json writes, decoded into
+// plain maps and lists, so a user's template can use the keys that
 // schema/shipnotes-output.schema.json documents, by the same names.
 package markdown
 
@@ -9,7 +9,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-	"text/template"
+
+	"github.com/mitsuhiko/minijinja/minijinja-go/v3"
 
 	"github.com/alexander-danilenko/shipnotes/internal/domain/notes"
 )
@@ -17,7 +18,7 @@ import (
 // Renderer turns the shipnotes model into Markdown. It satisfies
 // notes.Renderer.
 type Renderer struct {
-	template *template.Template
+	template *minijinja.Template
 	// json writes the model as the --format=json document the template reads.
 	json notes.Renderer
 }
@@ -53,10 +54,5 @@ func (r *Renderer) Render(model notes.ReleaseNotes) (string, error) {
 		return "", fmt.Errorf("read the JSON output back: %w", err)
 	}
 
-	var out strings.Builder
-	if err := r.template.Execute(&out, data); err != nil {
-		return "", err
-	}
-
-	return out.String(), nil
+	return r.template.Render(data)
 }

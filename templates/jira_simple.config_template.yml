@@ -70,62 +70,67 @@ routing:
     actions:
       - add_group: Changes
 
-# The Markdown output (the default format), as a Go text/template
-# (https://pkg.go.dev/text/template). It reads the same data --format=json
+# The Markdown output (the default format), as a minijinja template
+# (https://docs.rs/minijinja/latest/minijinja/syntax/). It reads the same data --format=json
 # writes; schema/shipnotes-output.schema.json describes every key.
 # default.config_template.yml explains how to write one.
 markdown:
   template: |
-    {{- /*
+    {#-
       Release notes grouped by Jira ticket. Under each group, every ticket is
       listed once with its commits from that group; commits without a ticket
       follow. The data is the same that --format=json writes, and
       schema/shipnotes-output.schema.json describes every key.
-    */ -}}
+    -#}
+
+    {%- macro commit_line(commit) -%}
+    - {% if commit.url %}[`{{ commit.short_hash }}`]({{ commit.url }}){% else %}`{{ commit.short_hash }}`{% endif %} {{ commit.topic }}
+      {%- if commit.authors %} by `{{ commit.authors | join(", ") }}`{% endif %}
+      {%- for tag in commit.tags %} <kbd>{{ tag }}</kbd>{% endfor %}
+    {%- endmacro -%}
+
+    {%- macro ticket_line(ticket) -%}
+    - [{{ ticket.key }}]({{ ticket.url }}) - {{ ticket.title }}
+    {%- endmacro -%}
+
     ## Changelog
 
-    {{- range $group_name := .groups_order }}
-      {{- $group := index $.groups $group_name }}
+    {%- for group_name in groups_order %}
+      {%- set group = groups[group_name] %}
 
-    ### {{ $group_name }}
-    {{ range $ticket_key := $group.tickets_order }}
-      {{- $ticket := index $.tickets $ticket_key }}
-    - [{{ $ticket.key }}]({{ $ticket.url }}) - {{ $ticket.title }}
-      {{- range $commit_hash := index $group.tickets $ticket_key }}
-        {{- $commit := index $.commits $commit_hash }}
-      {{ template "commit line" $commit }}
-      {{- end }}
-    {{- end }}
+    ### {{ group_name }}
+    {% for ticket_key in group.tickets_order %}
+      {%- set ticket = tickets[ticket_key] %}
+      {%- set ticket_commits = group.tickets[ticket_key] %}
+    {{ ticket_line(ticket) }}
+      {%- for commit_hash in ticket_commits %}
+        {%- set commit = commits[commit_hash] %}
+      {{ commit_line(commit) }}
+      {%- endfor %}
+    {%- endfor %}
 
-    {{- range $commit_hash := $group.commits }}
-      {{- $commit := index $.commits $commit_hash }}
-      {{- if not $commit.tickets }}
-    {{ template "commit line" $commit }}
-      {{- end }}
-    {{- end }}
-    {{- end }}
+    {%- for commit_hash in group.commits %}
+      {%- set commit = commits[commit_hash] %}
+      {%- if not commit.tickets %}
+    {{ commit_line(commit) }}
+      {%- endif %}
+    {%- endfor %}
+    {%- endfor %}
 
-    {{- if .ungrouped }}
+    {%- if ungrouped %}
 
     ### Ungrouped
-    {{ range $commit_hash := .ungrouped }}
-      {{- $commit := index $.commits $commit_hash }}
-    {{ template "commit line" $commit }}
-    {{- end }}
-    {{- end }}
+    {% for commit_hash in ungrouped %}
+      {%- set commit = commits[commit_hash] %}
+    {{ commit_line(commit) }}
+    {%- endfor %}
+    {%- endif %}
 
-    {{- if .missing_tickets }}
+    {%- if missing_tickets %}
 
     ## Missing tickets
-    {{ range $ticket_key := .missing_tickets }}
-      {{- $ticket := index $.tickets $ticket_key }}
-    - [{{ $ticket.key }}]({{ $ticket.url }}) - {{ $ticket.title }}
-    {{- end }}
-    {{- end }}
-
-    {{- define "commit line" }}
-      {{- $commit := . -}}
-      - {{ if $commit.url }}[`{{ $commit.short_hash }}`]({{ $commit.url }}){{ else }}`{{ $commit.short_hash }}`{{ end }} {{ $commit.topic }}
-      {{- if $commit.authors }} by `{{ $commit.authors | join ", " }}`{{ end }}
-      {{- range $tag := $commit.tags }} <kbd>{{ $tag }}</kbd>{{ end }}
-    {{- end }}
+    {% for ticket_key in missing_tickets %}
+      {%- set ticket = tickets[ticket_key] %}
+    {{ ticket_line(ticket) }}
+    {%- endfor %}
+    {%- endif %}

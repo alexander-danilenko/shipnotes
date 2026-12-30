@@ -48,21 +48,20 @@ A Markdown template (`markdown.template`) reads exactly the `--format=json` docu
 
 ## Writing templates (mandatory)
 
-Every Go `text/template` this project ships or documents — the built-in Markdown template, the `markdown.template` in `templates/`, and examples in docs — is written for a reader who has never used Go templates:
+Markdown templates are written in [minijinja](https://docs.rs/minijinja/latest/minijinja/syntax/) (Jinja2 syntax). Every one this project ships or documents (the built-in template, each `markdown.template` in `templates/`, and the examples in docs) is written for a reader who has never used a template language:
 
-- Name every variable in full. A collection is plural (`$commits`, `$tickets`), an item is the singular of its collection: `range $commit_hash := .commits_order`, `range $ticket_key := .missing_tickets`, `range $group_name := .groups_order`. Never `$t`, `$c`, `$i`, `$item`, `$this`, and never a bare `.` as the loop item: every `range` binds a named variable.
-- Give a looked-up object its own variable (`{{ $commit := index $.commits $commit_hash }}`) rather than nesting `(index …)` inside an output line.
-- Put each action on its own line and trim with `{{-` / `-}}`, so the blank lines in the output are visible in the template. A line used in several places is one `define` block.
-- Use only Go's own functions plus `join`. A new template function needs the same justification as a new dependency.
+- Name every variable in full. A collection is plural (`commits`, `tickets`), an item is the singular of its collection: `for commit_hash in commits_order`, `for ticket_key in missing_tickets`, `for group_name in groups_order`. Never `t`, `c`, `i`, `item` or `this`.
+- Give a looked-up object its own variable (`{%- set commit = commits[commit_hash] %}`) rather than writing the lookup inside an output line.
+- Put each block tag (`{% ... %}`) on its own line and trim with `{%-` / `-%}`, so the blank lines in the output are visible in the template. A line used in several places is one `macro`.
+- Use only minijinja's own [filters](https://docs.rs/minijinja/latest/minijinja/filters/), [tests](https://docs.rs/minijinja/latest/minijinja/tests/) and [functions](https://docs.rs/minijinja/latest/minijinja/functions/). A new one needs the same justification as a new dependency.
 
 ## Guiding principles (read before changing anything)
 
 1. **Optimize for the reader, not the writer.** This code is meant to be understood by people who have *never written Go*. Prefer a few extra lines of obvious code over one clever line. Every exported type and function has a doc comment that says what it does in plain English.
-2. **Use the standard library as hard as possible.** This project has **one external dependency**, `gopkg.in/yaml.v3`, which reads the YAML config file: comments and editor schema support matter for a hand-edited config, and the standard library has no YAML parser. Every other capability is built on a Go built-in:
+2. **Use the standard library as hard as possible.** This project has **two external dependencies**. `gopkg.in/yaml.v3` reads the YAML config file: comments and editor schema support matter for a hand-edited config, and the standard library has no YAML parser. `github.com/mitsuhiko/minijinja/minijinja-go/v3` renders the Markdown templates: people who do not know Go write them, and `text/template` is hard for them to read. Every other capability is built on a Go built-in:
 
    | Need | Go standard library |
    |------|---------------------|
-   | templating | `text/template` |
    | HTTP requests | `net/http` |
    | URL / email validation | `net/url`, `net/mail` |
    | `.env` parsing | a tiny hand-written parser (`internal/infrastructure/config/dotenv.go`) |
@@ -169,8 +168,8 @@ Then review the resulting diff before committing it — the diff *is* the record
 - **One type per file:** each file holds one named struct, interface or enum type, with its constructor, methods and file-private helpers. Exceptions: a small unexported helper type used only in one file stays there; unexported methods that serve only one service may live in a plain companion file named after the work (`release_notes_assembly.go`, like a C# partial class); compiled regexps and constants stay beside their only user.
 - **Linting:** The linter is configured to be as strict as is practical (`.golangci.yml` enables *every* linter, then disables a documented few). Fix issues rather than adding `//nolint` — and when a `//nolint` is truly warranted, it must include a `// reason`.
 - **Naming:** Files are lowercase, one clear responsibility each. Exported names (capitalized) are part of a package's public surface; keep them small.
-- **Errors:** Return errors, don't panic (the exceptions are `template.Must` and the embedded default config at startup, where a broken bundled file is a build-time bug). Handle errors with the early-return guard pattern. User-facing error text is intentionally descriptive prose.
-- **No globals with state.** Package-level `var`s are only used for compiled regular expressions and the parsed template (immutable, shared, idiomatic).
+- **Errors:** Return errors, don't panic (the exception is the embedded default config at startup, where a broken bundled file is a build-time bug). Handle errors with the early-return guard pattern. User-facing error text is intentionally descriptive prose.
+- **No globals with state.** Package-level `var`s are only used for compiled regular expressions (immutable, shared, idiomatic).
 - **Comments explain *why*,** not *what* the next line literally does. Assume the reader knows less Go than you; spell out non-obvious intent.
 
 ## Markdown & docs style
@@ -194,7 +193,7 @@ Then review the resulting diff before committing it — the diff *is* the record
 - **`error` return:** Functions return an `error` as their last value; `nil` means success. Callers check `if err != nil { ... }`.
 - **Interface for "any of several kinds":** `routing.Condition` is an interface with one method, `Holds`; each condition file returns its own type, and `All`, `Any` and `Not` hold other conditions. A `nil` `Rule.When` means "no condition": the rule matches every commit.
 - **Struct tags:** the `` `json:"..."` `` text on struct fields maps Go field names to JSON keys. Ours intentionally match the Jira API (for the `jira` types) and the JSON output shape (for the `notes` model, which the golden-test fixtures in `testdata/cases` also use), so do not "tidy" them.
-- **`text/template` whitespace:** `{{-` trims spaces/newlines before a tag and `-}}` trims after. That is how the template controls exact blank lines — the golden tests will catch any mistake.
+- **Template whitespace:** `{%-` trims spaces and newlines before a tag, and `-%}` trims after it. That is how the template controls exact blank lines. The golden tests will catch any mistake.
 
 ## Releases
 

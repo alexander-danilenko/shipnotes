@@ -28,7 +28,7 @@ The two halves of a run. Gather reads git (and Jira, when enabled), routes the c
 
 ### Ticket field
 
-A Jira field the config names in `jira.fields`, under an alias a template reads as `$ticket.fields.<alias>`. shipnotes copies its value onto every ticket as one readable string and gives it no meaning: the Jira "Flagged" flag, for example, is `"Impediment"` when set and `""` when not, and what a flagged ticket means for a release is the team's call. A field that cannot be loaded is `""`, with a warning.
+A Jira field the config names in `jira.fields`, under an alias a template reads as `ticket.fields.<alias>`. shipnotes copies its value onto every ticket as one readable string and gives it no meaning: the Jira "Flagged" flag, for example, is `"Impediment"` when set and `""` when not, and what a flagged ticket means for a release is the team's call. A field that cannot be loaded is `""`, with a warning.
 
 ## Classification
 

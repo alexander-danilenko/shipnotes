@@ -217,18 +217,18 @@ jira:
 
   # Jira fields to load onto every ticket, as alias: field entries, in the
   # order of ticket_fields_order in the JSON output. None by default. The alias
-  # is the key a template reads, $ticket.fields.<alias> (lowercase letters,
+  # is the key a template reads, ticket.fields.<alias> (lowercase letters,
   # digits and _). The field is a Jira field ID (customfield_10002, labels,
   # fixVersions) or an exact field name (Flagged); an ID is safer, since names
   # can repeat. Any system or custom field works. Each value becomes one
   # readable string: an object shows its displayName, name, value or key; a
   # list joins its items with ", "; empty is "". A bool is "true" or "false",
-  # so test it with {{ if eq $ticket.fields.<alias> "true" }}. Rich-text fields
+  # so test it with {% if ticket.fields.<alias> == "true" %}. Rich-text fields
   # are not supported yet. A field that cannot be loaded is blank on every
   # ticket and shipnotes warns; it never stops the run.
   # The Jira "Flagged" flag (its ID differs per site) is "Impediment" when set
   # and "" when not, so a template can mark flagged tickets:
-  #   {{- if $ticket.fields.flagged }} 🚩{{ end }}
+  #   {%- if ticket.fields.flagged %} 🚩{% endif %}
   # fields:
   #   - flagged: customfield_10002
   #   - fix_versions: fixVersions
@@ -268,9 +268,16 @@ jira:
 
 # The Markdown output, the default format (--format=json writes JSON instead).
 markdown:
-  # A Go text/template (https://pkg.go.dev/text/template) the notes are
-  # rendered with. The default is the built-in template below. A template set
-  # in another layer replaces it whole; an empty template is an error.
+  # A minijinja template the notes are rendered with. Its syntax is that of
+  # Jinja2. The default is the built-in template below. A template set in
+  # another layer replaces it whole; an empty template is an error.
+  #
+  # The documentation of minijinja:
+  # - Syntax: https://docs.rs/minijinja/latest/minijinja/syntax/
+  # - Filters: https://docs.rs/minijinja/latest/minijinja/filters/
+  # - Tests: https://docs.rs/minijinja/latest/minijinja/tests/
+  # - Functions: https://docs.rs/minijinja/latest/minijinja/functions/
+  # - Playground: https://mitsuhiko.github.io/minijinja-playground/
   #
   # The data: the template reads exactly what --format=json writes. Run
   # `shipnotes --format=json` to see it; schema/shipnotes-output.schema.json
@@ -280,68 +287,72 @@ markdown:
   #   shipnotes --format=json
   #   shipnotes render SHIPNOTES.json -o -
   # Each kind of item is a map with a matching *_order list: walk the list,
-  # and look each item up in the map with index:
-  #   {{ range $commit_hash := .commits_order }}
-  #     {{ $commit := index $.commits $commit_hash }}
-  #     {{ $commit.topic }} {{ $commit.url }}
-  #   {{ end }}
-  # Inside a range, $ is the whole data, so $.commits always reaches the top.
-  # Links are ready to print: $commit.url, $ticket.url, $pull_request.url.
+  # and look each item up in the map:
+  #   {%- for commit_hash in commits_order %}
+  #     {%- set commit = commits[commit_hash] %}
+  #   {{ commit.topic }} {{ commit.url }}
+  #   {%- endfor %}
+  # Links are ready to print: commit.url, ticket.url, pull_request.url.
   #
   # Each group indexes its own tickets, so "ticket, then its commits" per
   # group is a plain loop (the jira_simple template does this):
-  #   {{ $group := index $.groups $group_name }}
-  #   {{ range $ticket_key := $group.tickets_order }} ... {{ end }}
-  #   {{ range $commit_hash := index $group.tickets $ticket_key }} ... {{ end }}
+  #   {% set group = groups[group_name] %}
+  #   {% for ticket_key in group.tickets_order %} ... {% endfor %}
+  #   {% for commit_hash in group.tickets[ticket_key] %} ... {% endfor %}
   #
-  # A key the data does not have stops the run with an error, so a typo
-  # cannot print "<no value>". One function is added to Go's own: join, as in
-  # {{ $commit.authors | join ", " }}. {{- and -}} trim the whitespace before
-  # and after an action, which is how the layout controls blank lines.
+  # A key the data does not have stops the run with an error that names the
+  # template's line, so a typo cannot print an empty text. One key cannot be
+  # read: "$schema", because a name cannot hold a "$". The filters of the Go
+  # version of minijinja work, such as {{ commit.authors | join(", ") }}. A
+  # template cannot include another file.
+  #
+  # Blank lines: a tag alone on its line leaves an empty line in the output.
+  # {%- removes the spaces and line breaks before the tag, and -%} removes
+  # those after it. The same works for {{- -}} and {#- -#}.
   #
   # `template: |` keeps the template's final newline; `|-` drops it and `|+`
   # keeps every trailing blank line.
   template: |
-    {{- /*
+    {#-
       The built-in release notes template. It reads the same data that
       --format=json writes; schema/shipnotes-output.schema.json describes every key.
       With no group in groups_order, the commits are one flat list with no headings.
-    */ -}}
+    -#}
+
+    {%- macro commit_line(commit) -%}
+    - {% if commit.url %}[`{{ commit.short_hash }}`]({{ commit.url }}){% else %}`{{ commit.short_hash }}`{% endif %} {{ commit.topic }}
+      {%- if commit.authors %} by `{{ commit.authors | join(", ") }}`{% endif %}
+      {%- for tag in commit.tags %} <kbd>{{ tag }}</kbd>{% endfor %}
+    {%- endmacro -%}
+
     ## Changelog
 
-    {{- range $group_name := .groups_order }}
-      {{- $group := index $.groups $group_name }}
+    {%- for group_name in groups_order %}
+      {%- set group = groups[group_name] %}
 
-    ### {{ $group_name }}
-    {{ range $commit_hash := $group.commits }}
-      {{- $commit := index $.commits $commit_hash }}
-    {{ template "commit line" $commit }}
-    {{- end }}
-    {{- end }}
+    ### {{ group_name }}
+    {% for commit_hash in group.commits %}
+      {%- set commit = commits[commit_hash] %}
+    {{ commit_line(commit) }}
+    {%- endfor %}
+    {%- endfor %}
 
-    {{- if .ungrouped }}
-      {{- if .groups_order }}
+    {%- if ungrouped %}
+      {%- if groups_order %}
 
     ### Ungrouped
-      {{- end }}
-    {{ range $commit_hash := .ungrouped }}
-      {{- $commit := index $.commits $commit_hash }}
-    {{ template "commit line" $commit }}
-    {{- end }}
-    {{- end }}
+      {%- endif %}
+    {% for commit_hash in ungrouped %}
+      {%- set commit = commits[commit_hash] %}
+    {{ commit_line(commit) }}
+    {%- endfor %}
+    {%- endif %}
 
-    {{- if .missing_tickets }}
+    {%- if missing_tickets %}
 
     ## Missing tickets
-    {{ range $ticket_key := .missing_tickets }}
-      {{- $ticket := index $.tickets $ticket_key }}
-    - [{{ $ticket.key }}]({{ $ticket.url }}) - {{ $ticket.title }}
-    {{- end }}
-    {{- end }}
-
-    {{- define "commit line" }}
-      {{- $commit := . -}}
-      - {{ if $commit.url }}[`{{ $commit.short_hash }}`]({{ $commit.url }}){{ else }}`{{ $commit.short_hash }}`{{ end }} {{ $commit.topic }}
-      {{- if $commit.authors }} by `{{ $commit.authors | join ", " }}`{{ end }}
-      {{- range $tag := $commit.tags }} <kbd>{{ $tag }}</kbd>{{ end }}
-    {{- end }}
+    {% for ticket_key in missing_tickets %}
+      {%- set ticket = tickets[ticket_key] %}
+    - [{{ ticket.key }}]({{ ticket.url }}) - {{ ticket.title }}
+    {%- endfor %}
+    {%- endif %}

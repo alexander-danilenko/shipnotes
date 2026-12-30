@@ -8,7 +8,7 @@ import (
 // one-entry map from the alias a template uses to a Jira field ID or exact
 // field name: `- flagged: customfield_10002`.
 type JiraField struct {
-	// Alias is the key the field has in the notes: `$ticket.fields.<alias>`.
+	// Alias is the key the field has in the notes: `ticket.fields.<alias>`.
 	Alias string
 	// Field is a Jira field ID (`customfield_10002`, `labels`) or an exact field name (`Flagged`).
 	Field string
