@@ -74,7 +74,7 @@ How the configuration works:
 2. **Config file.** `.shipnotes.yml` in the repository root holds all settings. An optional, uncommitted `.shipnotes.local.yml` merges over it. Without a config file, shipnotes uses its built-in defaults: it lists every commit with no groups, and tells you to run `shipnotes init`.
 3. **Groups and routing.** `groups` lists the sections in order. `routing` is an ordered list of rules. Each rule has conditions, combined with `and`, `or` and `not`, plus actions: `add_group: <name>`, `tag: <name>`, `fail: <reason>`, `skip` and `break`.
 4. **Preprocessors.** After routing, `github_markdown_links` and `jira_markdown_links` change pull-request numbers, commit hashes and ticket keys into links.
-5. **Output.** `--format=json` writes the release data. The Markdown output is a Go [`text/template`](https://pkg.go.dev/text/template) that reads the same JSON, so you control the layout, and `shipnotes render` turns saved JSON into Markdown again without git or Jira.
+5. **Output.** `--format=json` writes the release data. The Markdown output is a [minijinja](https://docs.rs/minijinja/latest/minijinja/syntax/) template (the syntax of Jinja2) that reads the same JSON, so you control the layout, and `shipnotes render` turns saved JSON into Markdown again without git or Jira.
 6. **Overrides.** Precedence, lowest to highest: the built-in defaults, `.shipnotes.yml`, `.shipnotes.local.yml`, `SHIPNOTES_*` environment variable, `--dotted.key=` flag. shipnotes validates every layer. Each problem names its source: the file and line, the variable, or the flag.
 
 Every key, with its documentation and default, is in [`templates/default.config_template.yml`](templates/default.config_template.yml), the built-in defaults every run starts from; without a `.shipnotes.yml` they apply alone, and every commit is listed with no groups. The config's [JSON Schema](schema/shipnotes.schema.json) gives editors with the YAML language server autocomplete and checks.
@@ -312,19 +312,22 @@ At the start of each run, shipnotes prints the shipped ref that it uses. If your
 
 ### Write your own Markdown template
 
-The template reads exactly what `--format=json` writes, with the same key names. To see your data, run `shipnotes --format=json`. Each kind of item (`commits`, `groups`, `projects`, `tickets`) is a map with a matching `*_order` list. Walk the list and get each item with `index`:
+The template reads exactly what `--format=json` writes, with the same key names. To see your data, run `shipnotes --format=json`. Each kind of item (`commits`, `groups`, `projects`, `tickets`) is a map with a matching `*_order` list. Walk the list and look up each item in the map:
 
 ```yaml
 markdown:
   template: |
-    {{- range $group_name := .groups_order }}
-      {{- $group := index $.groups $group_name }}
-    ## {{ $group_name }}
-    {{ range $commit_hash := $group.commits }}
-      {{- $commit := index $.commits $commit_hash }}
-    - [{{ $commit.short_hash }}]({{ $commit.url }}) {{ $commit.topic }} by {{ $commit.authors | join ", " }}
-    {{ end }}
-    {{- end }}
+    # Release notes
+
+    {%- for group_name in groups_order %}
+      {%- set group = groups[group_name] %}
+
+    ## {{ group_name }}
+    {% for commit_hash in group.commits %}
+      {%- set commit = commits[commit_hash] %}
+    - [{{ commit.short_hash }}]({{ commit.url }}) {{ commit.topic }} by {{ commit.authors | join(", ") }}
+    {%- endfor %}
+    {%- endfor %}
 ```
 
 The Jira templates list each ticket with its commits under every group:
@@ -337,10 +340,10 @@ The Jira templates list each ticket with its commits under every group:
 - `ddddddd` fix flaky upload test by `Bob`
 ```
 
-- Links are complete URLs: `$commit.url`, `$ticket.url` and each item of `$commit.pull_requests`. A URL is empty when the site is unknown.
+- Links are complete URLs: `commit.url`, `ticket.url` and each item of `commit.pull_requests`. A URL is empty when the site is unknown.
 - Each group has its own `tickets` and `tickets_order`, so "ticket, then its commits" in a group is a plain loop.
-- A key that the data does not have is an error, so a typo never prints `<no value>`.
-- `join` is the one function added to the functions of Go.
+- A key that the data does not have is an error that gives the line in the template, so a typo never prints an empty text. The one key that a template cannot read is `$schema`.
+- A tag alone on its line leaves an empty line in the output. `{%-` removes the spaces and line breaks before the tag, and `-%}` removes those after it.
 - `template: |` keeps the final newline. `|-` removes it.
 
 Without `markdown.template`, shipnotes uses its built-in template, the default in `templates/default.config_template.yml`: a heading per group over a list of commits, then Ungrouped and Missing tickets. With no groups, it lists the commits with no headings. [`schema/shipnotes-output.schema.json`](schema/shipnotes-output.schema.json) is the JSON Schema of the output.
