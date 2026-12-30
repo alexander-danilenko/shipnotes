@@ -277,7 +277,9 @@ markdown:
   # - Filters: https://docs.rs/minijinja/latest/minijinja/filters/
   # - Tests: https://docs.rs/minijinja/latest/minijinja/tests/
   # - Functions: https://docs.rs/minijinja/latest/minijinja/functions/
-  # - Playground: https://mitsuhiko.github.io/minijinja-playground/
+  # - Playground: https://mitsuhiko.github.io/minijinja/
+  #   Test your template there on your own data: paste the output of
+  #   `shipnotes --format=json` into its Context tab. The README has the steps.
   #
   # The data: the template reads exactly what --format=json writes. Run
   # `shipnotes --format=json` to see it; schema/shipnotes-output.schema.json
