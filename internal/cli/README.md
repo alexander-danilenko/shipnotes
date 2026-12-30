@@ -34,4 +34,5 @@ Tests
   repo_test.go               Repository directory resolution.
   resolver.service_test.go   Resolver decisions and the run record, with fake git lookups.
   template_markdown_test.go  Each config template's Markdown matches its golden file.
+  website_examples_test.go   The website's template examples are the shipped templates and show their real output.
 ```

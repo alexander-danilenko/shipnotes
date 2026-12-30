@@ -4,7 +4,7 @@ This file tells Claude Code (and any human) how to work in this project.
 
 ## What this is
 
-`shipnotes` generates release notes from git history, as Markdown or JSON. Routing rules in `.shipnotes.yml` sort each commit into groups; with Jira enabled, each commit is also linked to its Jira tickets and their status.
+`shipnotes` generates release notes from git history, as Markdown or JSON. Routing rules in `.shipnotes.yml` put each commit into groups; with Jira enabled, each commit is also linked to its Jira tickets and their status.
 
 It is a single static binary that runs anywhere Go is installed, with no virtual environment or package install step — the only thing it needs at runtime is the `git` command, plus network access to the Jira REST API when Jira is enabled.
 
@@ -28,6 +28,26 @@ The two JSON Schemas are contracts, and each has a Go twin. **A change to either
 - `schema/shipnotes-output.schema.json` ↔ the `notes` model (`internal/domain/notes/*.dto.go`, rooted at `release_notes.dto.go`; its JSON tags) and the JSON golden files. A new, renamed or removed field changes the model, the schema (`properties` and `required`) and the goldens.
 
 `config/schema_sync_test.go` and `jsonoutput/schema_sync_test.go` catch drift in key names and required lists only; types, descriptions and defaults are kept in step by hand.
+
+## Keep the user documentation in sync (mandatory)
+
+The pages in `website/docs/` describe what the tool does today. **A change to anything a user can see or do updates its page in the same change**, never as a follow-up. If the code and a page disagree, find out which one is wrong and fix it; do not leave both.
+
+| When you change… | Update |
+|---|---|
+| A config key, its default or its allowed values | `config-keys.md`, and the page that explains the key |
+| A command, an option or an exit code | `cli.md`, and the page that explains it |
+| A key in the JSON output | `json-output.md` |
+| A routing condition or action | `routing.md`, or `jira.md` for a `ticket_*` condition |
+| A config template or a Markdown template | `quickstart.md`, `template-examples.md` |
+| The Markdown output, a message or an error that a page shows | Every page that shows it: run the example again and copy the real output |
+| A term, or its meaning | `terms.md` and `CONCEPTS.md` |
+| What the tool can do, or how it is installed | `README.md` and the home page (`website/src/pages/index.js`) |
+
+- Before you finish, search for the old name or behavior: `rg '<old name>' website/docs website/src README.md`.
+- Removing a feature removes its documentation too.
+- Only `template-examples.md` is checked by a test (`internal/cli/website_examples_test.go`). Everything else is kept true by hand.
+- A change that no user can notice (a refactor, a test, an internal rename) needs no documentation change.
 
 ## Keep package READMEs in sync (mandatory)
 
@@ -68,7 +88,7 @@ Markdown templates are written in [minijinja](https://docs.rs/minijinja/latest/m
    | colored output | a small ANSI helper (`internal/infrastructure/terminal`) |
    | CLI flags | `flag` |
 
-   Adding a dependency requires a real justification. Beyond the Go toolchain the project uses only dev-only tooling that never ships in the binary: `golangci-lint` (Go linter) and `markdownlint-cli2` (Markdown linter, run via `npx`, needs Node).
+   Adding a dependency requires a real justification. Beyond the Go toolchain the project uses only dev-only tooling that never ships in the binary: `golangci-lint` (Go linter), `markdownlint-cli2` (Markdown linter, run via `npx`, needs Node) and Docusaurus (the documentation website in `website/`, needs Node).
 3. **The output is a stable contract.** The exact Markdown the tool produces is locked by golden-file tests (below). If you change rendering, regenerate the golden files and explain why in the commit — a rendering change should always be a deliberate, reviewed diff, never an accident.
 4. **Always reach for idiomatic Go.** In every aspect of Go development and the Go ecosystem — package and file layout, naming, error handling, interfaces, concurrency, generics, table-driven tests, build tooling, and module management — propose and write the approach an experienced Go author would recognize as idiomatic. Follow [Effective Go](https://go.dev/doc/effective_go), the [Go Code Review Comments](https://go.dev/wiki/CodeReviewComments), and the conventions of the standard library; let `gofmt`/`gofumpt`, `go vet`, and `golangci-lint` be the arbiters. When more than one idiomatic option exists, recommend the one that best serves principle 1 (the non-Go reader) and explain the trade-off rather than silently picking the cleverest form. Reject non-idiomatic patterns even when they would technically work.
 
@@ -125,7 +145,15 @@ Each folder under `internal/` has a `README.md` with what it is for and a File m
 - `templates/`: the config templates `init` writes (`<name>.config_template.yml`; `example` is a worked demo), and `default.config_template.yml`, the embedded defaults and the full key reference, which `init` never writes.
 - `schema/`: `shipnotes.schema.json` (config, for editors) and `shipnotes-output.schema.json` (the JSON output), each kept in step with its Go twin by a test.
 - `testdata/`: test fixtures and golden output (see below).
+- `website/`: the documentation website, a Docusaurus site; its pages are the Markdown files in `website/docs/` (see [Documentation website](#documentation-website)).
 - `docs/solutions/`: documented solutions to past problems, by category, with YAML frontmatter; read them when working in an area they cover. `CONCEPTS.md` is the shared domain vocabulary.
+
+## Documentation website
+
+User documentation lives in `website/docs/`, not in `README.md`. The README holds only the pitch, a short example, the install steps, links to the pages and the development commands. [Keep the user documentation in sync](#keep-the-user-documentation-in-sync-mandatory) says when to update a page.
+
+- [`website/CLAUDE.md`](./website/CLAUDE.md) says how to write, order and check the pages. Read it before you change anything under `website/`.
+- `.github/workflows/website.yml` builds the site on pull requests and pushes to `master` that change it, and publishes it to GitHub Pages on a `v*` tag or a manual run.
 
 ## Plans vs. solutions
 
@@ -238,4 +266,4 @@ Once a `Done` ticket's work is released (a `v*` tag holds it), archive the ticke
 - **When a PR is used**, one that a human opens, or `lfg` or `ce-work` outside a `/afg` run, is a draft (`gh pr create --draft --base master`) and the owner merges it. A `/afg` run opens its PR ready for review, only after a `ce-code-review` receipt with no unresolved P0/P1 findings, linked in the PR body. A PR merges into `master` with a merge commit, which keeps each of its commits, because every commit subject is release copy.
 - **A `Closes #N` line closes its ticket** when it reaches `master`, in a PR body or in the message of a pushed commit.
 - **Every push to `master` and every PR runs `.github/workflows/ci.yml`** (`golangci-lint` and `go test ./...` as parallel jobs, the tests' coverage uploaded to Codecov).
-- **A push or a merge to `master` publishes nothing**; only a pushed `v*` tag releases (see [Releases](#releases)). A `/afg` run merges only the PRs it opened, through its own script and within its saved settings, after `ci.yml` passes in that run; red or unfinished CI parks the PR. It resolves a conflict with `master` by merging `master` into the branch (never a rebase, which needs a force-push), re-running its checks and waiting for CI again; it parks the PR when the checks fail or the conflict touches a judged file. Any other agent pushes or merges to `master` only when the user asks.
+- **A push or a merge to `master` publishes nothing**; only a pushed `v*` tag releases (see [Releases](#releases)) and publishes the website, which a manual run of `website.yml` can also do. A `/afg` run merges only the PRs it opened, through its own script and within its saved settings, after `ci.yml` passes in that run; red or unfinished CI parks the PR. It resolves a conflict with `master` by merging `master` into the branch (never a rebase, which needs a force-push), re-running its checks and waiting for CI again; it parks the PR when the checks fail or the conflict touches a judged file. Any other agent pushes or merges to `master` only when the user asks.

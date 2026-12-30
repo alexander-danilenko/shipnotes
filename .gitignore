@@ -18,3 +18,8 @@ dist/
 .vscode/
 .DS_Store
 coverage.out
+
+# Documentation website: packages, caches and build output.
+website/node_modules/
+website/.docusaurus/
+website/build/

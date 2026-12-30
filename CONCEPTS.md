@@ -100,3 +100,4 @@ How one run chose its inputs, written into the output: the range start (the ref,
 
 - "Release branch" is used loosely in conversation for both the branch a release is cut *from* and the Shipped ref scanned for already-released work. These are frequently different branches; prefer Shipped ref when the scanned branch is meant.
 - "Gate" names two different things. In the v1 sense, a gate relocates commits or issues into a section of their own; in v2 that is a routing rule's job. The config validation passes are also called gates. Say "validation gate" for the second meaning.
+- "Template" names two different things: a ready config that `shipnotes init` writes, and the text that sets the layout of the Markdown output. Say "config template" for the first and "Markdown template" for the second.

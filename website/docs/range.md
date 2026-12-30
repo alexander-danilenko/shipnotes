@@ -1,0 +1,71 @@
+---
+description: Select which commits go in the release notes.
+---
+
+# Choose the range
+
+In this article, you select the commits that go in the release notes.
+
+:::info[Terms in this article]
+
+- **Ref**: a name that git accepts for a commit, such as a hash, a branch, or a tag.
+- **Range**: the commits that one set of release notes describes.
+- **Range start**: the ref that the range starts after.
+
+:::
+
+## Understand the range
+
+The range starts **after** the range start and ends at `HEAD`, your current commit. The commit at the range start is not in the release notes.
+
+For example, the range start is the tag `v1.0.0`:
+
+| Commit | In the range? |
+|---|---|
+| `feat: first version` (tag `v1.0.0`) | No. This is the range start. |
+| `feat: add login form` | Yes |
+| `fix: stop crash on empty cart` (`HEAD`) | Yes |
+
+## Give the range start in the command
+
+Write the ref after `shipnotes`:
+
+| Goal | Command |
+|---|---|
+| All commits after a tag | `shipnotes v1.0.0` |
+| The last 10 commits on a branch without merges | `shipnotes HEAD~10` |
+| The commits of your current branch, after it left `main` | `shipnotes $(git merge-base origin/main HEAD)` |
+
+## Let `shipnotes` find the range start
+
+You can also run `shipnotes` without a ref. `shipnotes` then uses the first range start that it finds:
+
+1. The config key `git.last_ref`, if you set it.
+2. The newest version tag on your git remote that your current commit contains.
+
+If `shipnotes` finds no range start, it stops with an error.
+
+:::important
+
+For the second method, the tag must be on the remote. If the tag is only on your computer, push it first or write it in the command.
+
+:::
+
+## Set the range start in the config
+
+To always start at the same ref, set `git.last_ref`:
+
+```yaml title=".shipnotes.yml"
+# yaml-language-server: $schema=https://raw.githubusercontent.com/alexander-danilenko/shipnotes/master/schema/shipnotes.schema.json
+
+git:
+  last_ref: v1.0.0
+```
+
+A ref in the command wins over this key.
+
+If your repository has more than one remote, set `git.remote` to the name of the remote with the release tags. The default is the first remote.
+
+## Next step
+
+[Group commits](routing.md)

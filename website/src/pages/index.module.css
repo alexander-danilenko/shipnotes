@@ -1,0 +1,20 @@
+.page { max-width: 1140px; padding-block: 2rem 4rem; }
+.page h1 { margin-block-end: 1.5rem; line-height: 0; }
+.page h1 img { height: auto; }
+.lead { font-size: 1.25rem; max-width: 38em; }
+.actions { display: flex; flex-wrap: wrap; gap: .75rem; margin-block-end: 3rem; }
+.compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem; margin-block-end: 3rem; }
+/* Long commit lines wrap, so the short examples never need a horizontal scrollbar. */
+:is(.install, .compare) :is(pre, code) { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+.install { max-width: 38em; margin-block-end: 1.5rem; }
+.install > div { margin-block-end: .5rem; }
+.points { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2rem; }
+.points h2 { font-size: 1.15rem; margin-block-end: .4rem; }
+.points p { margin: 0; }
+.icon { display: grid; place-items: center; width: 64px; height: 64px; margin-block-end: 1rem; border-radius: 16px; color: var(--ifm-color-primary); background: color-mix(in srgb, var(--ifm-color-primary) 12%, transparent); }
+.icon svg { width: 36px; height: 36px; }
+.feature { margin-block-start: 5rem; }
+.feature h2 { font-size: 2rem; }
+.feature .compare { margin-block-end: 1rem; }
+.kudos { max-width: 48em; }
+@media (max-width: 800px) { .compare, .points { grid-template-columns: minmax(0, 1fr); } }

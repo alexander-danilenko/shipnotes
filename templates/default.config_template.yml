@@ -66,7 +66,7 @@ env_files:
 #     description: New things users can do
 #   - name: Fixes
 
-# Routing rules sort commits into groups. Each commit runs through the rules
+# Routing rules put commits into groups. Each commit runs through the rules
 # top to bottom. A rule is a map of conditions and an `actions` list; the rule
 # matches when every condition in it holds, then runs its actions. A rule with
 # no conditions matches every commit. No default.
@@ -279,7 +279,7 @@ markdown:
   # - Functions: https://docs.rs/minijinja/latest/minijinja/functions/
   # - Playground: https://mitsuhiko.github.io/minijinja/
   #   Test your template there on your own data: paste the output of
-  #   `shipnotes --format=json` into its Context tab. The README has the steps.
+  #   `shipnotes --format=json` into its Context tab. The steps: website/docs/test-template.md.
   #
   # The data: the template reads exactly what --format=json writes. Run
   # `shipnotes --format=json` to see it; schema/shipnotes-output.schema.json

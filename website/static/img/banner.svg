@@ -1,6 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 385" role="img" aria-label="shipnotes: git history to release notes, annotated with Jira status">
   <style>
-    :root { --go: #00ADD8; --go-dark: #007D9C; --jira: #1868DB; --text: #1f2328; --muted: #59636e; --bg: #ffffff; }
+    :root { --go: #00ADD8; --go-dark: #007D9C; --jira: #1868DB; --text: #1f2328; --muted: #59636e; --bg: #ffffff; --cap: #001E50; }
+    @media (prefers-color-scheme: dark) { :root { --jira: #669DF1; --text: #e6edf3; --muted: #9198a1; --bg: #0d1117; --cap: #2F5FB3; } }
     text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
     .title { font-weight: 700; font-size: 76px; fill: var(--text); letter-spacing: -2px; }
     .tagline { font-size: 22px; fill: var(--muted); }
@@ -49,7 +50,7 @@
     @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
   </style>
 
-  <!-- The banner is light on every page, so it brings its own background. -->
+  <!-- The banner follows the light or dark theme and brings its own background, so it stays readable on any page. -->
   <rect width="1200" height="385" rx="12" fill="var(--bg)"/>
 
   <!-- The Go gopher was designed by Renee French (CC BY 4.0). This vector is by Takuya Ueda (CC BY 3.0), here only the head, with a cap and a pipe. -->
@@ -73,15 +74,15 @@
       </g>
       <g transform="translate(-262 -298) scale(0.8)">
       <g stroke-linecap="round" stroke-linejoin="round">
-        <path d="M430 415 C385 405 385 345 425 318 C470 288 500 288 540 255 C585 220 640 212 680 232 C720 254 725 300 697 325 Z" fill="#fff" stroke="#001E50" stroke-width="9"/>
-        <path d="M430 408 C500 325 605 282 692 304 Q696 340 704 364 L476 440 L450 447 Q438 452 434 436 Z" fill="#001E50"/>
+        <path d="M430 415 C385 405 385 345 425 318 C470 288 500 288 540 255 C585 220 640 212 680 232 C720 254 725 300 697 325 Z" fill="#fff" stroke="var(--cap)" stroke-width="9"/>
+        <path d="M430 408 C500 325 605 282 692 304 Q696 340 704 364 L476 440 L450 447 Q438 452 434 436 Z" fill="var(--cap)"/>
         <path d="M462 442 C540 390 630 364 704 365" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="butt"/>
-        <path d="M476 439 C550 395 640 369 703 370 C745 376 766 398 750 408 C690 440 570 468 476 439 Z" fill="#001E50"/>
+        <path d="M476 439 C550 395 640 369 703 370 C745 376 766 398 750 408 C690 440 570 468 476 439 Z" fill="var(--cap)"/>
         <g fill="none" stroke="#FDB515" stroke-width="8"><circle cx="623" cy="313" r="7"/><path d="M625 321 L631 358 M610 327 L640 320 M605 347 Q614 361 631 359 Q649 354 653 338"/></g>
       </g>
       </g>
       <g transform="translate(-453 -558) scale(1)">
-      <path d="M690 724 C715 718 735 735 765 740 Q782 742 782 733 V716 Q783 708 800 707 Q830 705 839 711 C842 750 830 770 795 770 C755 770 735 732 692 732 Q686 728 690 724 Z" fill="#001E50"/>
+      <path d="M690 724 C715 718 735 735 765 740 Q782 742 782 733 V716 Q783 708 800 707 Q830 705 839 711 C842 750 830 770 795 770 C755 770 735 732 692 732 Q686 728 690 724 Z" fill="var(--cap)"/>
       <path class="smoke" d="M841 580 C870 590 862 615 843 632 C822 650 812 665 818 691 C795 680 795 650 815 630 C838 610 846 600 841 580 Z" fill="#fff" stroke="#000" stroke-width="3.5"/>
       </g>
   </g>

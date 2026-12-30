@@ -1,0 +1,16 @@
+:root {
+  --ifm-color-primary: #007d9c; --ifm-color-primary-dark: #00718c; --ifm-color-primary-darker: #006a85; --ifm-color-primary-darkest: #00586d;
+  --ifm-color-primary-light: #0089ac; --ifm-color-primary-lighter: #0090b3; --ifm-color-primary-lightest: #00a2cb;
+  --ifm-font-family-base: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  --ifm-font-family-monospace: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --ifm-code-font-size: 88%;
+  --ifm-heading-letter-spacing: -0.02em;
+}
+html[data-theme="dark"] {
+  --ifm-color-primary: #4cc9e8; --ifm-color-primary-dark: #2fc0e4; --ifm-color-primary-darker: #20bce2; --ifm-color-primary-darkest: #189bbb;
+  --ifm-color-primary-light: #69d2ec; --ifm-color-primary-lighter: #78d6ee; --ifm-color-primary-lightest: #a4e4f4;
+  --ifm-background-color: #0d1117; --ifm-navbar-background-color: #151b23; --ifm-footer-background-color: #151b23;
+}
+h1, h2, h3 { letter-spacing: var(--ifm-heading-letter-spacing); text-wrap: balance; }
+.button--primary { --ifm-button-color: #fff; }
+[data-theme="dark"] .button--primary { --ifm-button-color: #0d1117; }
