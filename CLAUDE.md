@@ -53,7 +53,7 @@ Markdown templates are written in [minijinja](https://docs.rs/minijinja/latest/m
 - Name every variable in full. A collection is plural (`commits`, `tickets`), an item is the singular of its collection: `for commit_hash in commits_order`, `for ticket_key in missing_tickets`, `for group_name in groups_order`. Never `t`, `c`, `i`, `item` or `this`.
 - Give a looked-up object its own variable (`{%- set commit = commits[commit_hash] %}`) rather than writing the lookup inside an output line.
 - Put each block tag (`{% ... %}`) on its own line and trim with `{%-` / `-%}`, so the blank lines in the output are visible in the template. A line used in several places is one `macro`.
-- Use only minijinja's own filters and functions. A new one needs the same justification as a new dependency.
+- Use only minijinja's own [filters](https://docs.rs/minijinja/latest/minijinja/filters/), [tests](https://docs.rs/minijinja/latest/minijinja/tests/) and [functions](https://docs.rs/minijinja/latest/minijinja/functions/). A new one needs the same justification as a new dependency.
 
 ## Guiding principles (read before changing anything)
 

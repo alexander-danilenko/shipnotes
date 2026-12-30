@@ -1,6 +1,6 @@
 # `markdown` — Markdown output
 
-The Markdown Renderer adapter (notes.Renderer): runs `markdown.template`, a minijinja template, over the JSON output. The built-in template is not here: it is the default value of `markdown.template` in `templates/default.config_template.yml`, so the renderer always receives a template from the config. ParseTemplate is also used by config validation, so a broken template is reported with its line.
+The Markdown Renderer adapter (notes.Renderer): runs `markdown.template`, a [minijinja](https://docs.rs/minijinja/latest/minijinja/syntax/) template, over the JSON output. The built-in template is not here: it is the default value of `markdown.template` in `templates/default.config_template.yml`, so the renderer always receives a template from the config. ParseTemplate is also used by config validation, so a broken template is reported with its line.
 
 ## File map
 

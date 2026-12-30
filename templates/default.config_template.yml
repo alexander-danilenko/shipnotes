@@ -268,10 +268,16 @@ jira:
 
 # The Markdown output, the default format (--format=json writes JSON instead).
 markdown:
-  # A minijinja template (https://docs.rs/minijinja/latest/minijinja/syntax/)
-  # the notes are rendered with. Its syntax is that of Jinja2. The default is
-  # the built-in template below. A template set in another layer replaces it
-  # whole; an empty template is an error.
+  # A minijinja template the notes are rendered with. Its syntax is that of
+  # Jinja2. The default is the built-in template below. A template set in
+  # another layer replaces it whole; an empty template is an error.
+  #
+  # The documentation of minijinja:
+  # - Syntax: https://docs.rs/minijinja/latest/minijinja/syntax/
+  # - Filters: https://docs.rs/minijinja/latest/minijinja/filters/
+  # - Tests: https://docs.rs/minijinja/latest/minijinja/tests/
+  # - Functions: https://docs.rs/minijinja/latest/minijinja/functions/
+  # - Playground: https://mitsuhiko.github.io/minijinja-playground/
   #
   # The data: the template reads exactly what --format=json writes. Run
   # `shipnotes --format=json` to see it; schema/shipnotes-output.schema.json
@@ -296,9 +302,9 @@ markdown:
   #
   # A key the data does not have stops the run with an error that names the
   # template's line, so a typo cannot print an empty text. One key cannot be
-  # read: "$schema", because a name cannot hold a "$". Every filter of
-  # minijinja works, such as {{ commit.authors | join(", ") }}. A template
-  # cannot include another file.
+  # read: "$schema", because a name cannot hold a "$". The filters of the Go
+  # version of minijinja work, such as {{ commit.authors | join(", ") }}. A
+  # template cannot include another file.
   #
   # Blank lines: a tag alone on its line leaves an empty line in the output.
   # {%- removes the spaces and line breaks before the tag, and -%} removes

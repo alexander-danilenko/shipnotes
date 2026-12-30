@@ -163,7 +163,7 @@
       "additionalProperties": false,
       "properties": {
         "template": {
-          "description": "A minijinja (Jinja2-style) template the notes are rendered with, written as a block scalar (template: |). It reads exactly the data --format=json writes (schema/shipnotes-output.schema.json). A key the data lacks is an error. Default: the built-in template in templates/default.config_template.yml. A template set here replaces it whole; an empty one is an error.",
+          "description": "A minijinja (Jinja2-style) template (https://docs.rs/minijinja/latest/minijinja/syntax/) the notes are rendered with, written as a block scalar (template: |). It reads exactly the data --format=json writes (schema/shipnotes-output.schema.json). A key the data lacks is an error. Default: the built-in template in templates/default.config_template.yml. A template set here replaces it whole; an empty one is an error.",
           "type": "string",
           "minLength": 1
         }

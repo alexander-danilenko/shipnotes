@@ -312,6 +312,8 @@ At the start of each run, shipnotes prints the shipped ref that it uses. If your
 
 ### Write your own Markdown template
 
+Templates use [minijinja](https://github.com/mitsuhiko/minijinja), which has the syntax of [Jinja2](https://jinja.palletsprojects.com/). Its documentation describes the [syntax](https://docs.rs/minijinja/latest/minijinja/syntax/), the [filters](https://docs.rs/minijinja/latest/minijinja/filters/), the [tests](https://docs.rs/minijinja/latest/minijinja/tests/) and the [functions](https://docs.rs/minijinja/latest/minijinja/functions/). shipnotes uses the [Go version](https://pkg.go.dev/github.com/mitsuhiko/minijinja/minijinja-go/v3), which does not have all the filters. You can try a template in the [playground](https://mitsuhiko.github.io/minijinja-playground/).
+
 The template reads exactly what `--format=json` writes, with the same key names. To see your data, run `shipnotes --format=json`. Each kind of item (`commits`, `groups`, `projects`, `tickets`) is a map with a matching `*_order` list. Walk the list and look up each item in the map:
 
 ```yaml
