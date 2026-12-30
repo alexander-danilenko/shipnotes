@@ -79,7 +79,7 @@ func registerFlags(fs *flag.FlagSet, opts *options) {
 // config keys are overridden, and worked examples.
 const usageText = `shipnotes — generate release notes from git history.
 
-It reads the commits from <ref> (exclusive) up to HEAD, sorts them into groups
+It reads the commits from <ref> (exclusive) up to HEAD, puts them into groups
 with the routing rules in .shipnotes.yml, optionally looks their tickets up in
 Jira, and writes the notes as Markdown or JSON.
 

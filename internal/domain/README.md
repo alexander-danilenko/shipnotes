@@ -1,6 +1,6 @@
 # `domain` — the core
 
-The domain layer: the entities, the rules that sort commits into release notes, and the ports (interfaces) the core needs from the outside world. It does no I/O and imports only the standard library and other domain packages; infrastructure implements its ports.
+The domain layer: the entities, the rules that group commits into release notes, and the ports (interfaces) the core needs from the outside world. It does no I/O and imports only the standard library and other domain packages; infrastructure implements its ports.
 
 ## File map
 
