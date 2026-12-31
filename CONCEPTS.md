@@ -54,7 +54,7 @@ A commit a routing rule's `skip` dropped from the notes, unless a `fail` action 
 
 ### Condition
 
-One test a routing rule applies to a commit: on the commit itself (`subject`, `body`, `already_shipped`) or on its tickets (`ticket_status_label`, `ticket_title`, `ticket_project_code`, `ticket_project_name`, `ticket_filter_match`). A ticket condition holds when any of the commit's tickets matches. Conditions combine with `and`, `or` and `not`; there are no negated `*_not` keys. Each condition is one file in `internal/domain/routing/conditions` and one entry in its registry. Not to be confused with `jira.filter`, the JQL query that names the release's tickets.
+One test a routing rule applies to a commit: on the commit itself (`subject`, `body`, `already_shipped`) or on its tickets (`ticket_status_label`, `ticket_title`, `ticket_project_code`, `ticket_project_name`, `ticket_filter_match`). A ticket condition holds when any of the commit's tickets matches. Conditions combine with `and`, `or` and `not`; there are no negated `*_not` keys. Each condition is one `Definition` in `internal/domain/routing/conditions` and one entry in its registry. Not to be confused with `jira.filter`, the JQL query that names the release's tickets.
 
 ### Preprocessor
 
