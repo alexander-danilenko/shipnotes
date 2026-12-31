@@ -11,17 +11,13 @@ import (
 // Rule is one routing rule: conditions that must all hold, and the actions to
 // apply when they do. Rules run in config order. In YAML it is one map: the
 // `actions` key, the optional `name` key, and any number of condition keys.
+//
+// It holds the complete domain rule and adds only the YAML form, because the
+// domain does not import yaml. Decoding fills Name and Actions. The gate
+// checker's rule walk (rule_walk.go) then sets ID and When, and reports every
+// problem in the rule.
 type Rule struct {
-	// Name is the rule's optional name, "" when unset. The rule walk checks
-	// its shape and that no other rule uses it.
-	Name string
-	// ID names the rule in the output: Name when set, otherwise its place in
-	// the list, "routing[<0-based index>]". The rule walk sets it.
-	ID string
-	// When is the rule's conditions, built by the gate checker's rule walk
-	// (rule_walk.go), which also reports every problem in them. Decoding leaves it nil.
-	When    routing.Condition
-	Actions []Action
+	routing.Rule
 }
 
 // UnmarshalYAML reads a rule map's actions and name. The condition keys are
@@ -36,27 +32,31 @@ func (r *Rule) UnmarshalYAML(node *yaml.Node) error {
 	}
 
 	if at := mapValueIndex(node, keyActions); at >= 0 {
-		return node.Content[at].Decode(&r.Actions)
+		var actions []Action
+		if err := node.Content[at].Decode(&actions); err != nil {
+			return err
+		}
+
+		for _, decoded := range actions {
+			r.Actions = append(r.Actions, decoded.Action)
+		}
 	}
 
 	return nil
 }
 
-// Action is one routing action. In YAML it is either a bare word (`skip`,
-// `break`) or a one-entry map (`add_group: Fixes`, `tag: breaking`,
+// Action reads the YAML form of a routing.Action, which is either a bare word
+// (`skip`, `break`) or a one-entry map (`add_group: Fixes`, `tag: breaking`,
 // `fail: "not in this release"`).
 type Action struct {
-	Kind   ActionKind
-	Group  string // set only for ActionAddGroup
-	Tag    string // set only for ActionTag
-	Reason string // set only for ActionFail
+	routing.Action
 }
 
 // UnmarshalYAML reads the bare-word, `add_group:`, `tag:` and `fail:` forms of
 // an action.
 func (a *Action) UnmarshalYAML(node *yaml.Node) error {
 	if node.Kind == yaml.ScalarNode {
-		if kind := ActionKind(node.Value); kind == ActionSkip || kind == ActionBreak {
+		if kind := routing.ActionKind(node.Value); kind == routing.Skip || kind == routing.Break {
 			a.Kind = kind
 
 			return nil
@@ -70,36 +70,23 @@ func (a *Action) UnmarshalYAML(node *yaml.Node) error {
 	if node.Kind == yaml.MappingNode && len(node.Content) == 2 && node.Content[1].Kind == yaml.ScalarNode {
 		value := strings.TrimSpace(node.Content[1].Value)
 
-		switch ActionKind(node.Content[0].Value) {
-		case ActionAddGroup:
-			a.Kind, a.Group = ActionAddGroup, value
+		switch routing.ActionKind(node.Content[0].Value) {
+		case routing.AddGroup:
+			a.Kind, a.Group = routing.AddGroup, value
 
 			return nil
-		case ActionTag:
-			a.Kind, a.Tag = ActionTag, value
+		case routing.Tag:
+			a.Kind, a.Tag = routing.Tag, value
 
 			return nil
-		case ActionFail:
-			a.Kind, a.Reason = ActionFail, value
+		case routing.Fail:
+			a.Kind, a.Reason = routing.Fail, value
 
 			return nil
-		case ActionSkip, ActionBreak:
+		case routing.Skip, routing.Break:
 			// Bare words only; fall through to the shape error below.
 		}
 	}
 
 	return shapeError(node, "an action must be skip, break, add_group: <name>, tag: <name> or fail: <reason>")
 }
-
-// ActionKind names what a routing action does.
-type ActionKind string
-
-// The routing actions. AddGroup carries a group name, Tag a tag name and Fail
-// a reason; Skip and Break are bare words.
-const (
-	ActionAddGroup ActionKind = "add_group"
-	ActionSkip     ActionKind = "skip"
-	ActionBreak    ActionKind = "break"
-	ActionTag      ActionKind = "tag"
-	ActionFail     ActionKind = "fail"
-)

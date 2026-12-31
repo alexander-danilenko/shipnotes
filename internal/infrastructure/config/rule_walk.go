@@ -93,12 +93,12 @@ func (c *checker) ruleID(node *yaml.Node, path string, named map[string]string) 
 
 // rule checks one routing rule, a map of the `actions` key and condition keys,
 // and builds its conditions: every one must hold. The actions were decoded by
-// Action.UnmarshalYAML; this checks that there is at least one, that each
+// Rule.UnmarshalYAML; this checks that there is at least one, that each
 // add_group names a group, that each tag matches tagPattern and that each fail
 // gives a reason.
 //
 //nolint:ireturn // reason: an empty rule is an empty routing.All, a broken one has no condition.
-func (c *checker) rule(node *yaml.Node, path string, actions []Action) routing.Condition {
+func (c *checker) rule(node *yaml.Node, path string, actions []routing.Action) routing.Condition {
 	if node.Kind != yaml.MappingNode {
 		c.addAt(node, path, "a routing rule must be a map of conditions and actions")
 
@@ -115,15 +115,15 @@ func (c *checker) rule(node *yaml.Node, path string, actions []Action) routing.C
 	for i, action := range actions {
 		actionPath := fmt.Sprintf("%s[%d]", actionsPath, i)
 
-		if action.Kind == ActionAddGroup && action.Group == "" {
+		if action.Kind == routing.AddGroup && action.Group == "" {
 			c.add(actionPath, "add_group needs a group name")
 		}
 
-		if action.Kind == ActionFail && action.Reason == "" {
+		if action.Kind == routing.Fail && action.Reason == "" {
 			c.add(actionPath, "fail needs a reason")
 		}
 
-		if action.Kind == ActionTag && !tagPattern.MatchString(action.Tag) {
+		if action.Kind == routing.Tag && !tagPattern.MatchString(action.Tag) {
 			c.add(actionPath, "tag must match "+tagPattern.String()+
 				": lowercase letters, digits, _ and -, starting with a letter or digit")
 		}

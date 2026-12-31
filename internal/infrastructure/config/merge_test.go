@@ -42,7 +42,7 @@ func TestLoadFiles_LocalArrayReplacesWhole(t *testing.T) {
 	}
 
 	rules := files.Config.Routing
-	if len(rules) != 1 || !reflect.DeepEqual(rules[0].Actions, []Action{{Kind: ActionSkip}}) {
+	if len(rules) != 1 || !reflect.DeepEqual(rules[0].Actions, []routing.Action{{Kind: routing.Skip}}) {
 		t.Fatalf("routing = %+v, want only the local file's skip rule", rules)
 	}
 

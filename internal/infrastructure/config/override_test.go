@@ -104,7 +104,7 @@ func TestApplyOverrides_ArrayOperators(t *testing.T) {
 		})
 	}
 
-	if got := applyAndDecode(t, root, nil, "--routing^="+wip).Routing[0].Actions; !reflect.DeepEqual(got, []Action{{Kind: ActionSkip}, {Kind: ActionBreak}}) {
+	if got := applyAndDecode(t, root, nil, "--routing^="+wip).Routing[0].Actions; !reflect.DeepEqual(got, []routing.Action{{Kind: routing.Skip}, {Kind: routing.Break}}) {
 		t.Errorf("prepended actions = %+v, want skip, break", got)
 	}
 }

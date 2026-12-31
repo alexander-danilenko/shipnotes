@@ -3,7 +3,7 @@
 // over the embedded default config (templates/default.config_template.yml, the
 // one source of defaults), applies env-var and flag overrides, runs the three
 // validation gates, and produces a Config the cli turns into the run's
-// settings.
+// settings. The routing rules in it are complete domain rules, ready to run.
 //
 // Load is the one entry point. It runs loadFiles (gates 1 and 2), then
 // loadConfiguredEnvFiles, then finalize with the env and the flag overrides

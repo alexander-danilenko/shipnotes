@@ -2,8 +2,8 @@
 // rules, each a tree of conditions plus the actions to take when it holds. It
 // decides which groups one commit joins, which tags it carries and which gate
 // failures it records, or that the commit is dropped. It is pure domain logic
-// with no I/O: the config layer reads the rule tree, the cli builds Rule values
-// from it, and the notes builder feeds each commit in.
+// with no I/O: the config layer builds the Rule values from YAML, and the notes
+// builder feeds each commit in.
 //
 // All, Any and Not combine conditions. Every leaf condition is in the
 // conditions package.

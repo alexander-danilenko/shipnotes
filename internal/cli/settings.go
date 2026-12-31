@@ -9,7 +9,7 @@ import (
 )
 
 // builderSettings turns the validated config into the builder's settings. The
-// config has already passed gate 3, so its routing conditions are built and
+// config has already passed gate 3, so its routing rules are complete and
 // its Jira regexes compile; an error here would mean validation missed one,
 // and is returned rather than panicking.
 func builderSettings(cfg config.Config) (notes.Settings, error) {
@@ -20,7 +20,7 @@ func builderSettings(cfg config.Config) (notes.Settings, error) {
 	}
 
 	for _, configured := range cfg.Routing {
-		settings.Rules = append(settings.Rules, ruleFrom(configured))
+		settings.Rules = append(settings.Rules, configured.Rule)
 	}
 
 	// The fail_on values are spelled like the notes' gate checks.
@@ -52,26 +52,4 @@ func builderSettings(cfg config.Config) (notes.Settings, error) {
 	}
 
 	return settings, nil
-}
-
-// ruleFrom turns one configured routing rule into a domain rule. The config
-// already built its conditions and its id; only the action kinds are mapped here.
-func ruleFrom(configured config.Rule) routing.Rule {
-	kinds := map[config.ActionKind]routing.ActionKind{
-		config.ActionAddGroup: routing.AddGroup,
-		config.ActionSkip:     routing.Skip,
-		config.ActionBreak:    routing.Break,
-		config.ActionTag:      routing.Tag,
-		config.ActionFail:     routing.Fail,
-	}
-
-	rule := routing.Rule{ID: configured.ID, Name: configured.Name, When: configured.When}
-
-	for _, action := range configured.Actions {
-		rule.Actions = append(rule.Actions, routing.Action{
-			Kind: kinds[action.Kind], Group: action.Group, Tag: action.Tag, Reason: action.Reason,
-		})
-	}
-
-	return rule
 }

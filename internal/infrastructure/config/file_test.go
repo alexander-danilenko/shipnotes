@@ -109,7 +109,7 @@ func TestLoadFiles_MainOnlyDecodesIntoStructs(t *testing.T) {
 		t.Fatalf("got %d routing rules, want 2", len(rules))
 	}
 
-	wantActions := [][]Action{{{Kind: ActionSkip}, {Kind: ActionBreak}}, {{Kind: ActionAddGroup, Group: "Fixes"}}}
+	wantActions := [][]routing.Action{{{Kind: routing.Skip}, {Kind: routing.Break}}, {{Kind: routing.AddGroup, Group: "Fixes"}}}
 	for i, rule := range rules {
 		if !reflect.DeepEqual(rule.Actions, wantActions[i]) {
 			t.Errorf("routing[%d] actions = %+v, want %+v", i, rule.Actions, wantActions[i])
@@ -336,24 +336,24 @@ func TestLoadFiles_RoutingActions(t *testing.T) {
 	tests := []struct {
 		name    string
 		actions string
-		want    []Action
+		want    []routing.Action
 		wantErr string
 	}{
-		{name: "bare words", actions: "[skip, break]", want: []Action{{Kind: ActionSkip}, {Kind: ActionBreak}}},
+		{name: "bare words", actions: "[skip, break]", want: []routing.Action{{Kind: routing.Skip}, {Kind: routing.Break}}},
 		{
 			name:    "add_group map",
 			actions: "[{add_group: Fixes}]",
-			want:    []Action{{Kind: ActionAddGroup, Group: "Fixes"}},
+			want:    []routing.Action{{Kind: routing.AddGroup, Group: "Fixes"}},
 		},
 		{
 			name:    "tag map",
 			actions: "[{tag: breaking}]",
-			want:    []Action{{Kind: ActionTag, Tag: "breaking"}},
+			want:    []routing.Action{{Kind: routing.Tag, Tag: "breaking"}},
 		},
 		{
 			name:    "fail map",
 			actions: `[{fail: "not in this release"}]`,
-			want:    []Action{{Kind: ActionFail, Reason: "not in this release"}},
+			want:    []routing.Action{{Kind: routing.Fail, Reason: "not in this release"}},
 		},
 		{name: "bare fail", actions: "[fail]", wantErr: `unknown action "fail"`},
 		{name: "skip is not a map key", actions: "[{skip: x}]", wantErr: "an action must be"},

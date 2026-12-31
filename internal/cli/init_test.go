@@ -206,40 +206,6 @@ func TestJiraTemplatesFindTicketKeys(t *testing.T) {
 	}
 }
 
-// A rule read from YAML combines and + not, as the revert example does, and
-// its add_group and tag actions both reach the domain rule.
-func TestRoutingRuleFromYAML(t *testing.T) {
-	isolateEnv(t)
-
-	dir := t.TempDir()
-
-	rules := "routing:\n  - and:\n      - subject: /^revert\\b/i\n      - not: {subject: /^reapply\\b/i}\n" +
-		"    actions: [{add_group: Reverted}, {tag: revert}]\n"
-	if err := os.WriteFile(filepath.Join(dir, ".shipnotes.yml"), []byte(rules), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	cfg, _, err := config.Load(dir, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	settings, err := builderSettings(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	for subject, want := range map[string][]string{"revert: x": {"Reverted"}, "reapply: revert x": nil} {
-		if got := routing.Classify(settings.Rules, routing.Commit{Subject: subject}); !slices.Equal(got.Groups, want) {
-			t.Errorf("%q: groups %v, want %v", subject, got.Groups, want)
-		}
-	}
-
-	if got := routing.Classify(settings.Rules, routing.Commit{Subject: "revert: x"}).Tags; !slices.Equal(got, []string{"revert"}) {
-		t.Errorf("tags = %v, want [revert]", got)
-	}
-}
-
 // A dev build has no release tag to pin, so init keeps the $schema on master.
 func TestInitKeepsMasterSchemaForDevBuilds(t *testing.T) {
 	t.Parallel()

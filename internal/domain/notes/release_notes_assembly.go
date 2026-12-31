@@ -52,7 +52,7 @@ func indexRules(configured []routing.Rule) (map[string]Rule, []string) {
 		actions := make([]RuleAction, 0, len(rule.Actions))
 		for _, action := range rule.Actions {
 			actions = append(actions, RuleAction{
-				Kind: action.Kind.String(), Group: action.Group, Tag: action.Tag, Reason: action.Reason,
+				Kind: string(action.Kind), Group: action.Group, Tag: action.Tag, Reason: action.Reason,
 			})
 		}
 
