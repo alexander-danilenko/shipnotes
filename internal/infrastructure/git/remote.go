@@ -187,6 +187,22 @@ func NewestReachableTag(ctx context.Context, dir, remote string) (tag, hash stri
 	return "", "", ErrNoRangeStart
 }
 
+// CheckRepository returns git's own reason when git cannot run or cannot read the
+// repository in dir. Most lookups of a run hide such a failure, because they read
+// it as "nothing found". So the cli calls this before them.
+func CheckRepository(ctx context.Context, dir string) error {
+	_, err := gitIn(ctx, dir, "rev-parse", "--git-dir")
+	if errors.Is(err, exec.ErrNotFound) {
+		return errors.New("the git command was not found: install git, or add its folder to PATH")
+	}
+
+	if err != nil {
+		return fmt.Errorf("git cannot read the repository in %s: %w", dir, err)
+	}
+
+	return nil
+}
+
 // ResolveCommit returns the full hash of the commit ref names — a hash, HEAD~N,
 // or a branch or tag name, a tag peeled to its commit — or "" when ref is
 // malformed or does not resolve. The cli records the range's ends with it.

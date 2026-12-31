@@ -29,11 +29,16 @@ import (
 // needed.
 
 // newAppModule wires the concrete infrastructure adapters into the application
-// service, and resolves the range start.
+// service, and resolves the range start. It first checks that git can read the
+// repository, so the run stops with git's reason before any lookup.
 func newAppModule(
 	ctx context.Context, console *terminal.Console, stdout io.Writer, cfg config.Config, opts options,
 	repoDir, version string,
 ) (*application.Service, string, error) {
+	if err := git.CheckRepository(ctx, repoDir); err != nil {
+		return nil, "", err
+	}
+
 	jiraSettings, searcher, err := provideJira(cfg, console)
 	if err != nil {
 		return nil, "", err

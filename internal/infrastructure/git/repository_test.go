@@ -34,24 +34,6 @@ func TestIsValidHashFormat(t *testing.T) {
 	}
 }
 
-func TestIsNotARepoError(t *testing.T) {
-	if !isNotARepoError(errors.New("fatal: not a git repository (or any parent)")) {
-		t.Error("should detect 'not a git repository'")
-	}
-
-	if !isNotARepoError(errors.New("git: command not found")) {
-		t.Error("should detect 'not found'")
-	}
-
-	if isNotARepoError(errors.New("some other failure")) {
-		t.Error("should not match an unrelated error")
-	}
-
-	if isNotARepoError(nil) {
-		t.Error("nil is not an error")
-	}
-}
-
 func TestRepositoryAgainstRealRepo(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is not installed; skipping integration test")
@@ -91,36 +73,26 @@ func TestLogRejectsARangeStartThatIsNotACommit(t *testing.T) {
 		unknown = "invalid commit hash: %s. The commit does not exist in the current repository. " +
 			"Make sure you're running this command from a git repository"
 		malformed = "invalid range start: %s. Must be HEAD, HEAD~N, 7-40 hex characters, or a branch or tag name"
-		repoHint  = "Make sure you're running this command from a git repository (current dir: "
 	)
 
 	tests := []struct {
-		name     string
-		dir      string
-		ref      string
-		want     string
-		wantHint bool
+		name string
+		ref  string
+		want string
 	}{
-		{name: "unknown short hash", dir: repoDir, ref: "1234567", want: unknown},
+		{name: "unknown short hash", ref: "1234567", want: unknown},
 		// Git takes any 40 hex characters as a valid name, and does not look for the object.
-		{name: "unknown full hash", dir: repoDir, ref: strings.Repeat("1234567890", 4), want: unknown},
-		{name: "hash of a tree", dir: repoDir, ref: gitOutput(t, repoDir, "rev-parse", "HEAD^{tree}"), want: unknown},
-		{name: "too many ancestors", dir: repoDir, ref: "HEAD~50", want: unknown},
-		{name: "badly formed ref", dir: repoDir, ref: "nope; rm -rf", want: malformed},
-		{name: "not a git repository", dir: t.TempDir(), ref: "HEAD", want: unknown, wantHint: true},
+		{name: "unknown full hash", ref: strings.Repeat("1234567890", 4), want: unknown},
+		{name: "hash of a tree", ref: gitOutput(t, repoDir, "rev-parse", "HEAD^{tree}"), want: unknown},
+		{name: "too many ancestors", ref: "HEAD~50", want: unknown},
+		{name: "badly formed ref", ref: "nope; rm -rf", want: malformed},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var progress strings.Builder
-
-			_, err := New(tt.dir, terminal.New(&progress), "").Log(t.Context(), tt.ref)
+			_, err := New(repoDir, terminal.New(io.Discard), "").Log(t.Context(), tt.ref)
 			if want := fmt.Sprintf(tt.want, tt.ref); err == nil || err.Error() != want {
 				t.Errorf("got error %v, want %q", err, want)
-			}
-
-			if got := strings.Contains(progress.String(), repoHint); got != tt.wantHint {
-				t.Errorf("repository hint shown = %v, want %v; progress:\n%s", got, tt.wantHint, progress.String())
 			}
 		})
 	}

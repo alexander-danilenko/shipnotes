@@ -231,13 +231,6 @@ func (r *Repository) checkRangeStart(ctx context.Context, ref string) error {
 	if _, err := commitHash(ctx, r.workingDir, ref); err != nil {
 		r.reporter.Failure("✗ Invalid commit")
 
-		if isNotARepoError(err) {
-			r.reporter.Warn(fmt.Sprintf(
-				"⚠️  Make sure you're running this command from a git repository (current dir: %s)",
-				r.workingDir,
-			))
-		}
-
 		return fmt.Errorf(
 			"invalid commit hash: %s. The commit does not exist in the current repository. "+
 				"Make sure you're running this command from a git repository", ref,
@@ -530,16 +523,4 @@ func (r *Repository) runPiped(ctx context.Context, first, second []string) (stri
 	}
 
 	return stdout.String(), nil
-}
-
-// isNotARepoError detects the "not a git repository" family of errors so we can
-// offer a more helpful hint.
-func isNotARepoError(err error) bool {
-	if err == nil {
-		return false
-	}
-
-	message := strings.ToLower(err.Error())
-
-	return strings.Contains(message, "not a git repository") || strings.Contains(message, "not found")
 }

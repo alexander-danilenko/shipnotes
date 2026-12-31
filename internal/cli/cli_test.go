@@ -410,6 +410,85 @@ func TestRunGithubLinksNeedGitHub(t *testing.T) {
 	}
 }
 
+// When git cannot run or refuses the repository, the run stops with the real
+// reason, with and without a <ref>, instead of a message about the ref or the tag.
+func TestRunShowsWhyGitCannotReadTheRepository(t *testing.T) {
+	tests := map[string]struct {
+		breakGit func(t *testing.T, repoDir string)
+		want     []string
+	}{
+		"repository of another user": {
+			breakGit: func(t *testing.T, _ string) {
+				t.Helper()
+				t.Setenv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
+			},
+			want: []string{"detected dubious ownership in repository", "git config --global --add safe.directory"},
+		},
+		"git not installed": {
+			breakGit: func(t *testing.T, _ string) {
+				t.Helper()
+				t.Setenv("PATH", t.TempDir())
+			},
+			want: []string{"the git command was not found"},
+		},
+		"not a repository": {
+			breakGit: func(t *testing.T, repoDir string) {
+				t.Helper()
+				t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(repoDir))
+
+				if err := os.RemoveAll(filepath.Join(repoDir, ".git")); err != nil {
+					t.Fatal(err)
+				}
+			},
+			want: []string{"not a git repository"},
+		},
+	}
+
+	for name, test := range tests {
+		for run, ref := range map[string][]string{"with a ref": {"HEAD~1"}, "without a ref": nil} {
+			t.Run(name+" "+run, func(t *testing.T) {
+				repoDir := releaseRepo(t)
+				test.breakGit(t, repoDir)
+
+				var stderr strings.Builder
+
+				code := Run(append([]string{"--repo-dir", repoDir}, ref...), "test", io.Discard, &stderr)
+				if code != exitError {
+					t.Errorf("exit code = %d, want %d", code, exitError)
+				}
+
+				for _, want := range test.want {
+					if !strings.Contains(stderr.String(), want) {
+						t.Errorf("the messages do not contain %q:\n%s", want, stderr.String())
+					}
+				}
+
+				for _, wrong := range []string{"invalid commit hash", "no release tag", "No GitHub repository"} {
+					if strings.Contains(stderr.String(), wrong) {
+						t.Errorf("the messages contain %q, which is not the reason:\n%s", wrong, stderr.String())
+					}
+				}
+			})
+		}
+	}
+}
+
+// In a repository that git can read, a ref that names no commit is still the
+// "invalid commit hash" error.
+func TestRunRejectsARefThatIsNotACommit(t *testing.T) {
+	repoDir := releaseRepo(t)
+
+	var stderr strings.Builder
+
+	if code := Run([]string{"HEAD~50", "--repo-dir", repoDir}, "test", io.Discard, &stderr); code != exitError {
+		t.Errorf("exit code = %d, want %d", code, exitError)
+	}
+
+	if want := "invalid commit hash: HEAD~50. The commit does not exist"; !strings.Contains(stderr.String(), want) {
+		t.Errorf("the messages do not contain %q:\n%s", want, stderr.String())
+	}
+}
+
 // With no github.repo and a remote that is not a GitHub URL, GitHub links stop
 // the run.
 func TestRunGithubLinksWithoutAnyRepository(t *testing.T) {
