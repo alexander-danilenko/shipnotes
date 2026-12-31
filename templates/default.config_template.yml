@@ -177,8 +177,8 @@ env_files:
 #       - fail: "ticket not in this release's filter"
 # The JSON output lists every failure under gate_failures.
 # - missing_tickets: fails for each ticket the jira.filter.jql query returned
-#   that no commit in the range carries. Needs jira.enabled and
-#   jira.filter.jql.
+#   that no commit in the range (with --workdir: no selected commit) carries.
+#   Needs jira.enabled and jira.filter.jql.
 # - ungrouped: fails for each commit no routing rule put in a group.
 # Turn the checks off for one run with --fail_on=[].
 fail_on: []

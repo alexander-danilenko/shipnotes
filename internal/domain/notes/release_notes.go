@@ -49,8 +49,8 @@ type ReleaseNotes struct {
 	// jira.fields order: the keys of every ticket's Fields.
 	TicketFieldsOrder []string `json:"ticket_fields_order"`
 	// MissingTickets are the keys of the tickets the Jira filter query returned
-	// that no commit in the range carries, oldest first. Each is in Tickets,
-	// with MissingInRange set.
+	// that no commit in the range (with Run.Workdirs: no selected commit)
+	// carries, oldest first. Each is in Tickets, with MissingInRange set.
 	MissingTickets []string `json:"missing_tickets"`
 	// GateFailures are the reasons the release gate failed, in order: the
 	// routing rules' fail actions, commit by commit, oldest first; then the
