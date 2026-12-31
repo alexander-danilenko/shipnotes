@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -194,6 +195,33 @@ func TestLoadByKeysMalformedJSON(t *testing.T) {
 
 	if _, ok := errors.AsType[*NetworkError](err); !ok {
 		t.Fatalf("expected *NetworkError for bad JSON, got %T (%v)", err, err)
+	}
+}
+
+func TestLoadByKeysUnreachableServer(t *testing.T) {
+	server := httptest.NewServer(http.NotFoundHandler())
+	server.Close() // nothing listens on the address any more
+
+	_, err := newTestClient(server.URL).LoadByKeys(context.Background(), []string{"PROJ-1"})
+
+	networkErr, ok := errors.AsType[*NetworkError](err)
+	if !ok {
+		t.Fatalf("expected *NetworkError, got %T (%v)", err, err)
+	}
+
+	if _, ok := errors.AsType[*net.OpError](err); !ok {
+		t.Errorf("the error should wrap its network cause, got %v", networkErr.Cause)
+	}
+
+	message := networkErr.Error()
+	for _, want := range []string{
+		"Failed to connect to Jira API at " + server.URL,
+		"Error: " + networkErr.Cause.Error(),
+		"Verify DNS resolution for: 127.0.0.1",
+	} {
+		if !strings.Contains(message, want) {
+			t.Errorf("network error should contain %q, got:\n%s", want, message)
+		}
 	}
 }
 
@@ -437,6 +465,7 @@ func TestAPIErrorGuidanceByStatus(t *testing.T) {
 		{"forbidden", http.StatusForbidden, "lacks permission"},
 		{"not found", http.StatusNotFound, "Jira base URL is incorrect"},
 		{"rate limited", http.StatusTooManyRequests, "rate limited"},
+		{"any other status", http.StatusInternalServerError, "Check JIRA status page for service outages"},
 	}
 
 	for _, tc := range cases {
@@ -444,6 +473,30 @@ func TestAPIErrorGuidanceByStatus(t *testing.T) {
 			err := &APIError{Status: tc.status, StatusText: http.StatusText(tc.status)}
 			if !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("status %d guidance should contain %q, got:\n%s", tc.status, tc.want, err.Error())
+			}
+		})
+	}
+}
+
+func TestAPIErrorShortensLongKeyList(t *testing.T) {
+	cases := []struct {
+		name string
+		keys []string
+		want string
+	}{
+		{"five keys", []string{"P-1", "P-2", "P-3", "P-4", "P-5"}, "Issue keys requested: P-1, P-2, P-3, P-4, P-5\n"},
+		{
+			"seven keys",
+			[]string{"P-1", "P-2", "P-3", "P-4", "P-5", "P-6", "P-7"},
+			"Issue keys requested: P-1, P-2, P-3, P-4, P-5 (and 2 more)\n",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := &APIError{Status: http.StatusNotFound, IssueKeys: tc.keys}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("error should contain %q, got:\n%s", tc.want, err.Error())
 			}
 		})
 	}
