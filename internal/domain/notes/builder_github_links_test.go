@@ -45,7 +45,7 @@ func (f *fakeIndex) Commits(_ context.Context, shortHashes []string) (map[string
 }
 
 func linkSettings() notes.Settings {
-	return notes.Settings{Coordinates: notes.Coordinates{GithubBaseURL: repoURL}}
+	return notes.Settings{GithubBaseURL: repoURL}
 }
 
 func buildWithIndex(
@@ -53,7 +53,7 @@ func buildWithIndex(
 ) notes.ReleaseNotes {
 	t.Helper()
 
-	model, err := notes.NewBuilder(nil, index, &warnRecorder{}, settings).Build(context.Background(), commits, nil)
+	model, err := notes.NewBuilder(index, &warnRecorder{}, settings).Build(context.Background(), commits, nil)
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
@@ -163,7 +163,7 @@ func TestSkippedCommitsAreNotLookedUp(t *testing.T) {
 func TestIndexErrorIsReturned(t *testing.T) {
 	index := &fakeIndex{err: errors.New("ls-remote failed")}
 
-	_, err := notes.NewBuilder(nil, index, &warnRecorder{}, linkSettings()).
+	_, err := notes.NewBuilder(index, &warnRecorder{}, linkSettings()).
 		Build(context.Background(), []commit.Commit{mkCommit("a1", "feat: a (#1)")}, nil)
 	if err == nil || err.Error() != "ls-remote failed" {
 		t.Errorf("err = %v, want the index error", err)

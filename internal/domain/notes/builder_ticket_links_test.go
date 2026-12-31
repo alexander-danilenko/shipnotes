@@ -13,12 +13,12 @@ func TestReplaceTicketLinksLinksOnlyTheCommitsOwnKeys(t *testing.T) {
 	c.Message = "FE-1: fix\n\nrefs fe-2, not FE-12 or OPS-9.\n" +
 		"See https://acme.atlassian.net/browse/FE-1 and [FE-1](https://example.com)."
 	provider := &fakeProvider{issues: []issue.Issue{mkIssue("FE-1", "Done", day(1)), mkIssue("FE-2", "Done", day(2))}}
-	settings := notes.Settings{
+	settings := notes.Settings{Jira: &notes.Jira{
 		TicketSubject:      jiraKeys,
 		TicketBody:         mustRegex(t, "/refs ([a-z]+-[0-9]+)/i"),
-		Coordinates:        notes.Coordinates{JiraBaseURL: "https://acme.atlassian.net/jira"},
+		BaseURL:            "https://acme.atlassian.net/jira",
 		ReplaceTicketLinks: true,
-	}
+	}}
 
 	model := build(t, provider, settings, []commit.Commit{c}, nil)
 
@@ -33,7 +33,7 @@ func TestReplaceTicketLinksLinksOnlyTheCommitsOwnKeys(t *testing.T) {
 
 func TestTicketKeysStayPlainWhenReplaceIsOff(t *testing.T) {
 	provider := &fakeProvider{issues: []issue.Issue{mkIssue("FE-1", "Done", day(1))}}
-	settings := notes.Settings{TicketSubject: jiraKeys, Coordinates: notes.Coordinates{JiraBaseURL: "https://acme.atlassian.net"}}
+	settings := notes.Settings{Jira: &notes.Jira{TicketSubject: jiraKeys, BaseURL: "https://acme.atlassian.net"}}
 
 	model := build(t, provider, settings, []commit.Commit{mkCommit("a1", "FE-1: fix")}, nil)
 

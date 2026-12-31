@@ -7,7 +7,6 @@ import (
 
 	"github.com/alexander-danilenko/shipnotes/internal/application"
 	"github.com/alexander-danilenko/shipnotes/internal/domain/commit"
-	"github.com/alexander-danilenko/shipnotes/internal/domain/issue"
 	"github.com/alexander-danilenko/shipnotes/internal/domain/notes"
 )
 
@@ -20,12 +19,6 @@ type fakeRepo struct {
 
 func (f fakeRepo) Log(context.Context, string) ([]commit.Commit, error) {
 	return f.commits, f.err
-}
-
-type fakeProvider struct{ issues []issue.Issue }
-
-func (f fakeProvider) LoadByKeys(context.Context, []string) ([]issue.Issue, error) {
-	return f.issues, nil
 }
 
 type fakeRenderer struct{ out string }
@@ -67,7 +60,7 @@ func (noopReporter) Warn(string)    {}
 func (noopReporter) Dim(string)     {}
 
 func newService(repo commit.Repository, writer application.Writer, searcher application.IssueSearcher) *application.Service {
-	builder := notes.NewBuilder(fakeProvider{}, nil, noopReporter{}, notes.Settings{})
+	builder := notes.NewBuilder(nil, noopReporter{}, notes.Settings{})
 
 	return application.New(repo, builder, fakeRenderer{out: "RENDERED"}, writer, searcher)
 }

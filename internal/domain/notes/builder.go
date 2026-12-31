@@ -14,19 +14,17 @@ import (
 
 // Builder assembles the shipnotes model. Build one with NewBuilder.
 type Builder struct {
-	issues   issue.Provider
 	github   GithubIndex
 	reporter report.Reporter
 	settings Settings
 }
 
-// NewBuilder wires the builder with its ticket provider, GitHub index, progress
-// reporter and settings. The provider may be nil when Jira is off
-// (TicketSubject is nil). A nil index turns the github_markdown_links
-// preprocessor off: "(#123)" and short hashes stay plain text. It must be an
-// untyped nil, since a nil pointer stored in the interface does not equal nil.
-func NewBuilder(issues issue.Provider, github GithubIndex, reporter report.Reporter, settings Settings) *Builder {
-	return &Builder{issues: issues, github: github, reporter: reporter, settings: settings}
+// NewBuilder wires the builder with its GitHub index, progress reporter and
+// settings. A nil index turns the github_markdown_links preprocessor off:
+// "(#123)" and short hashes stay plain text. It must be an untyped nil, since a
+// nil pointer stored in the interface does not equal nil.
+func NewBuilder(github GithubIndex, reporter report.Reporter, settings Settings) *Builder {
+	return &Builder{github: github, reporter: reporter, settings: settings}
 }
 
 // Build turns the range's commits, oldest first, into the model.
@@ -35,10 +33,11 @@ func NewBuilder(issues issue.Provider, github GithubIndex, reporter report.Repor
 // filter is set; a non-nil empty list means the query matched nothing, so every
 // ticket is outside the release.
 func (b *Builder) Build(ctx context.Context, commits []commit.Commit, filterKeys []string) (ReleaseNotes, error) {
-	// With Jira off there is no provider, and an empty key list keeps
-	// loadTickets from ever calling it.
-	if b.settings.TicketSubject == nil {
-		filterKeys = nil
+	// With Jira off the empty settings find no ticket key, so together with no
+	// filter keys they keep loadTickets from calling the missing provider.
+	jira := b.settings.Jira
+	if jira == nil {
+		jira, filterKeys = &Jira{}, nil
 	}
 
 	if filterKeys != nil && len(filterKeys) == 0 {
@@ -50,7 +49,7 @@ func (b *Builder) Build(ctx context.Context, commits []commit.Commit, filterKeys
 	rangeKeys := map[string]bool{}
 
 	for _, c := range commits {
-		keys := b.ticketKeys(c)
+		keys := jira.ticketKeys(c)
 		keysByCommit[c.CanonicalHash] = keys
 
 		for _, key := range keys {
@@ -58,12 +57,12 @@ func (b *Builder) Build(ctx context.Context, commits []commit.Commit, filterKeys
 		}
 	}
 
-	loaded, err := b.loadTickets(ctx, sortedSet(rangeKeys), filterKeys)
+	loaded, err := jira.loadTickets(ctx, sortedSet(rangeKeys), filterKeys)
 	if err != nil {
 		return ReleaseNotes{}, err
 	}
 
-	resolved := resolveTickets(rangeKeys, filterKeys, loaded, b.settings.Projects, b.settings.TicketFields)
+	resolved := resolveTickets(rangeKeys, filterKeys, loaded, jira)
 
 	kept, skipped := b.classify(commits, keysByCommit, resolved)
 
@@ -72,28 +71,28 @@ func (b *Builder) Build(ctx context.Context, commits []commit.Commit, filterKeys
 		texts = append(texts, k.commit.Topic, k.commit.Message)
 	}
 
-	links, err := b.newLinker(ctx, texts)
+	links, err := b.newLinker(ctx, texts, jira)
 	if err != nil {
 		return ReleaseNotes{}, err
 	}
 
 	where := evidenceLocations(kept, skipped)
 
-	model := newModel(b.settings)
+	model := newModel(b.settings, jira)
 	for _, k := range kept {
-		model.addCommit(k, resolved, b.settings.Coordinates, links, where)
+		model.addCommit(k, resolved, b.settings.GithubBaseURL, links, where)
 	}
 
 	for _, s := range skipped {
-		model.addSkippedCommit(s, b.settings.Coordinates.GithubBaseURL, where)
+		model.addSkippedCommit(s, b.settings.GithubBaseURL, where)
 	}
 
 	// Missing tickets join the tickets index before it is ordered, so they get
 	// the same ticket order and projects as every other ticket.
-	model.addMissingTickets(filterKeys, resolved, b.settings.Coordinates.JiraBaseURL)
+	model.addMissingTickets(filterKeys, resolved)
 	model.GroupsOrder = orderNames(model.Groups, b.settings.Groups)
 	model.setTicketsOrder()
-	model.addProjects(b.settings.Projects, resolved)
+	model.addProjects(jira.Projects, resolved)
 	model.addGateFailures(kept, b.settings.FailOn)
 
 	return model, nil
@@ -168,10 +167,10 @@ func evidenceLocations(kept, skipped []routedCommit) map[string]EvidenceLocation
 // GitHub index it asks which pull requests and commits named in the texts
 // exist; with no index it asks nothing and links none of them. With
 // ReplaceTicketLinks on it also links each commit's own ticket keys.
-func (b *Builder) newLinker(ctx context.Context, texts []string) (linker, error) {
-	links := linker{baseURL: b.settings.Coordinates.GithubBaseURL}
-	if b.settings.ReplaceTicketLinks {
-		links.jiraBaseURL = b.settings.Coordinates.JiraBaseURL
+func (b *Builder) newLinker(ctx context.Context, texts []string, jira *Jira) (linker, error) {
+	links := linker{baseURL: b.settings.GithubBaseURL}
+	if jira.ReplaceTicketLinks {
+		links.jiraBaseURL = jira.BaseURL
 	}
 
 	if b.github == nil {
@@ -201,25 +200,20 @@ func (b *Builder) newLinker(ctx context.Context, texts []string) (linker, error)
 
 // ticketKeys returns the ticket keys a commit carries, upper-cased and
 // de-duplicated in first-seen order: the subject's first, then the body's.
-func (b *Builder) ticketKeys(c commit.Commit) []string {
-	if b.settings.TicketSubject == nil {
-		return nil
-	}
-
-	keys := findKeys(b.settings.TicketSubject, c.Topic, nil)
-	if b.settings.TicketBody != nil {
-		keys = findKeys(b.settings.TicketBody, c.Message, keys)
-	}
-
-	return keys
+func (j *Jira) ticketKeys(c commit.Commit) []string {
+	return findKeys(j.TicketBody, c.Message, findKeys(j.TicketSubject, c.Topic, nil))
 }
 
 // findKeys appends the keys pattern finds in text to keys, skipping ones
 // already there. When the pattern has a capture group, the key is the first
 // group (so `/refs ([A-Z]+-[0-9]+)/` yields "FE-1", not "refs FE-1"); otherwise
 // it is the whole match. Keys are upper-cased because Jira's keys always are,
-// and a case-insensitive pattern may match "fe-1".
+// and a case-insensitive pattern may match "fe-1". A nil pattern finds nothing.
 func findKeys(pattern *regexp.Regexp, text string, keys []string) []string {
+	if pattern == nil {
+		return keys
+	}
+
 	for _, match := range pattern.FindAllStringSubmatch(text, -1) {
 		key := match[0]
 		if len(match) > 1 {
@@ -238,7 +232,7 @@ func findKeys(pattern *regexp.Regexp, text string, keys []string) []string {
 // loadTickets asks Jira for every ticket the commits carry and every ticket the
 // filter returned, and indexes them by key. It makes no request when there is
 // nothing to ask for, which is always the case with Jira off.
-func (b *Builder) loadTickets(ctx context.Context, rangeKeys, filterKeys []string) (map[string]issue.Issue, error) {
+func (j *Jira) loadTickets(ctx context.Context, rangeKeys, filterKeys []string) (map[string]issue.Issue, error) {
 	keys := slices.Clone(rangeKeys)
 	for _, key := range filterKeys {
 		if !slices.Contains(keys, key) {
@@ -250,7 +244,7 @@ func (b *Builder) loadTickets(ctx context.Context, rangeKeys, filterKeys []strin
 		return map[string]issue.Issue{}, nil
 	}
 
-	loaded, err := b.issues.LoadByKeys(ctx, keys)
+	loaded, err := j.Issues.LoadByKeys(ctx, keys)
 	if err != nil {
 		return nil, err
 	}

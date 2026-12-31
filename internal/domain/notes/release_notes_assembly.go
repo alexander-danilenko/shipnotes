@@ -10,19 +10,23 @@ import (
 )
 
 // newModel returns a model with no commits, whose lists and maps are all
-// non-nil, stamped with the generation time and repository address.
-func newModel(settings Settings) ReleaseNotes {
+// non-nil, stamped with the generation time, the repository address and the run
+// record.
+func newModel(settings Settings, jira *Jira) ReleaseNotes {
 	generatedAt := ""
 	if !settings.GeneratedAt.IsZero() {
 		generatedAt = settings.GeneratedAt.Format(time.RFC3339)
 	}
 
+	run := settings.Run
+	run.JiraFilterJQL = jira.FilterJQL
+
 	rules, rulesOrder := indexRules(settings.Rules)
 
 	return ReleaseNotes{
 		GeneratedAt:         generatedAt,
-		RepositoryURL:       settings.Coordinates.GithubBaseURL,
-		Run:                 settings.Run,
+		RepositoryURL:       settings.GithubBaseURL,
+		Run:                 run,
 		Commits:             map[string]Commit{},
 		CommitsOrder:        []string{},
 		SkippedCommits:      map[string]SkippedCommit{},
@@ -36,7 +40,7 @@ func newModel(settings Settings) ReleaseNotes {
 		ProjectsOrder:       []string{},
 		Tickets:             map[string]Ticket{},
 		TicketsOrder:        []string{},
-		TicketFieldsOrder:   append([]string{}, settings.TicketFields...),
+		TicketFieldsOrder:   append([]string{}, jira.TicketFields...),
 		MissingTickets:      []string{},
 		GateFailures:        []GateFailure{},
 	}
@@ -69,7 +73,7 @@ func indexRules(configured []routing.Rule) (map[string]Rule, []string) {
 // addCommit records one kept commit in the commits, groups, rules and tickets;
 // each of its tickets also takes the commit's tags.
 func (m *ReleaseNotes) addCommit(
-	kept routedCommit, resolved map[string]resolvedTicket, coords Coordinates, links linker,
+	kept routedCommit, resolved map[string]resolvedTicket, githubBaseURL string, links linker,
 	where map[string]EvidenceLocation,
 ) {
 	c, groups, keys := kept.commit, kept.groups, kept.keys
@@ -78,17 +82,17 @@ func (m *ReleaseNotes) addCommit(
 	m.Commits[hash] = Commit{
 		Hash:            hash,
 		ShortHash:       c.Hash,
-		URL:             commitURL(coords.GithubBaseURL, hash),
+		URL:             commitURL(githubBaseURL, hash),
 		Topic:           links.rewrite(c.Topic, keys),
 		Body:            links.rewrite(c.Message, keys),
 		Authors:         append([]string{}, c.Authors...),
 		Groups:          append([]string{}, groups...),
 		Tags:            append([]string{}, kept.tags...),
 		Tickets:         keys,
-		PullRequests:    pullRequests(c.Topic, coords.GithubBaseURL),
+		PullRequests:    pullRequests(c.Topic, githubBaseURL),
 		RoutedBy:        m.recordSteps(kept.steps, hash, false),
 		AlreadyShipped:  c.IsAlreadyShipped(),
-		ShippedEvidence: shippedEvidence(c.ShippedEvidence, coords.GithubBaseURL, where),
+		ShippedEvidence: shippedEvidence(c.ShippedEvidence, githubBaseURL, where),
 	}
 	m.CommitsOrder = append(m.CommitsOrder, hash)
 
@@ -113,7 +117,7 @@ func (m *ReleaseNotes) addCommit(
 	for _, key := range keys {
 		ticket, ok := m.Tickets[key]
 		if !ok {
-			ticket = resolved[key].modelTicket(coords.JiraBaseURL)
+			ticket = resolved[key].modelTicket()
 		}
 
 		ticket.Commits = append(ticket.Commits, hash)
@@ -244,7 +248,7 @@ func (m *ReleaseNotes) addProjects(configured []ProjectName, resolved map[string
 // missing tickets. A ticket is in the range when any commit carries it, counted
 // before any routing rule skipped a commit, so a ticket whose commits were all
 // skipped is not missing: its work is in the range, the config just hides it.
-func (m *ReleaseNotes) addMissingTickets(filterKeys []string, resolved map[string]resolvedTicket, jiraBaseURL string) {
+func (m *ReleaseNotes) addMissingTickets(filterKeys []string, resolved map[string]resolvedTicket) {
 	missing := map[string]Ticket{}
 
 	for _, key := range filterKeys {
@@ -252,7 +256,7 @@ func (m *ReleaseNotes) addMissingTickets(filterKeys []string, resolved map[strin
 			continue
 		}
 
-		ticket := resolved[key].modelTicket(jiraBaseURL)
+		ticket := resolved[key].modelTicket()
 		ticket.MissingInRange = true
 		missing[key] = ticket
 	}

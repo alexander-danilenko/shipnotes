@@ -11,6 +11,7 @@ import (
 
 	"github.com/alexander-danilenko/shipnotes/internal/domain/routing"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/config"
+	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/terminal"
 	"github.com/alexander-danilenko/shipnotes/templates"
 )
 
@@ -102,7 +103,7 @@ func TestEveryTemplateIsValid(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			cfg := loadTemplate(t, name, credentials)
 
-			if _, err := builderSettings(cfg); err != nil {
+			if _, _, err := provideJira(cfg, terminal.New(io.Discard)); err != nil {
 				t.Fatal(err)
 			}
 		})
@@ -151,14 +152,12 @@ func TestConventionalTemplatesGroupConventionalCommits(t *testing.T) {
 		{subject: "update readme"},
 	}
 
-	settings, err := builderSettings(loadTemplate(t, "conventional", nil))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if settings.TicketSubject != nil {
+	cfg := loadTemplate(t, "conventional", nil)
+	if cfg.Jira.Enabled {
 		t.Error("the conventional template should leave Jira off")
 	}
+
+	settings := builderSettings(cfg, repositoryContext{}, nil)
 
 	// The template names no rule, so each keeps the id of its place in the list.
 	for i, rule := range settings.Rules {
@@ -188,7 +187,7 @@ func TestJiraTemplatesFindTicketKeys(t *testing.T) {
 	}
 
 	for _, tc := range tests {
-		settings, err := builderSettings(loadTemplate(t, tc.template, credentials))
+		settings, _, err := provideJira(loadTemplate(t, tc.template, credentials), terminal.New(io.Discard))
 		if err != nil {
 			t.Fatal(err)
 		}

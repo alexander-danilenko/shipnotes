@@ -1,19 +1,23 @@
 package cli
 
 import (
-	"slices"
+	"time"
 
 	"github.com/alexander-danilenko/shipnotes/internal/domain/notes"
-	"github.com/alexander-danilenko/shipnotes/internal/domain/routing"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/config"
 )
 
-// builderSettings turns the validated config into the builder's settings. The
-// config has already passed gate 3, so its routing rules are complete and
-// its Jira regexes compile; an error here would mean validation missed one,
-// and is returned rather than panicking.
-func builderSettings(cfg config.Config) (notes.Settings, error) {
-	var settings notes.Settings
+// builderSettings builds the complete settings of the builder from the
+// validated config, the resolved repository and the Jira settings that
+// provideJira returned. The config has already passed gate 3, so its routing
+// rules are complete.
+func builderSettings(cfg config.Config, repository repositoryContext, jiraSettings *notes.Jira) notes.Settings {
+	settings := notes.Settings{
+		Jira:          jiraSettings,
+		GithubBaseURL: repository.githubBaseURL,
+		GeneratedAt:   time.Now(),
+		Run:           repository.run,
+	}
 
 	for _, group := range cfg.Groups {
 		settings.Groups = append(settings.Groups, group.Name)
@@ -28,28 +32,5 @@ func builderSettings(cfg config.Config) (notes.Settings, error) {
 		settings.FailOn = append(settings.FailOn, notes.GateCheck(check))
 	}
 
-	// With Jira off there are no tickets: a nil TicketSubject tells the builder so.
-	if !cfg.Jira.Enabled {
-		return settings, nil
-	}
-
-	var err error
-
-	if settings.TicketSubject, err = routing.ParseRegex(cfg.Jira.CommitSubjectRegex); err != nil {
-		return notes.Settings{}, err
-	}
-
-	if cfg.Jira.CommitBodyRegex != "" {
-		if settings.TicketBody, err = routing.ParseRegex(cfg.Jira.CommitBodyRegex); err != nil {
-			return notes.Settings{}, err
-		}
-	}
-
-	settings.ReplaceTicketLinks = slices.Contains(cfg.Preprocessors, config.PreprocessorJiraLinks)
-
-	for _, project := range cfg.Jira.Projects {
-		settings.Projects = append(settings.Projects, notes.ProjectName{Key: project.Key, Title: project.Name})
-	}
-
-	return settings, nil
+	return settings
 }

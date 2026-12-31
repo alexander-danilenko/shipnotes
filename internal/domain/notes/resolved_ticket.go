@@ -19,6 +19,8 @@ type resolvedTicket struct {
 	projectTitle string
 	// createdAt is the creation time as RFC 3339, empty when unknown.
 	createdAt string
+	// url is the ticket's page, empty when the Jira site is unknown.
+	url string
 	// inFilter reports whether the filter query returned the ticket; with no
 	// filter every ticket is in it.
 	inFilter bool
@@ -30,18 +32,16 @@ type resolvedTicket struct {
 // resolveTickets resolves every ticket the commits carry (rangeKeys) and every
 // ticket the filter returned (filterKeys), from what Jira loaded. A nil
 // filterKeys means no filter is set, so every ticket is in it; a non-nil empty
-// one means the query matched nothing. fieldAliases are the configured Jira
-// fields every ticket carries.
+// one means the query matched nothing.
 func resolveTickets(
-	rangeKeys map[string]bool, filterKeys []string, loaded map[string]issue.Issue, configured []ProjectName,
-	fieldAliases []string,
+	rangeKeys map[string]bool, filterKeys []string, loaded map[string]issue.Issue, jira *Jira,
 ) map[string]resolvedTicket {
 	var inFilter map[string]bool
 	if filterKeys != nil {
 		inFilter = toSet(filterKeys)
 	}
 
-	titles := configuredTitles(configured)
+	titles := configuredTitles(jira.Projects)
 	resolved := make(map[string]resolvedTicket, len(rangeKeys)+len(filterKeys))
 
 	resolve := func(key string) {
@@ -60,9 +60,10 @@ func resolveTickets(
 			projectKey:   project,
 			projectTitle: projectTitle(project, titles, found),
 			createdAt:    createdAt,
+			url:          ticketURL(jira.BaseURL, key),
 			inFilter:     inFilter == nil || inFilter[key],
 			inRange:      rangeKeys[key],
-			fields:       ticketFields(fieldAliases, found.Fields),
+			fields:       ticketFields(jira.TicketFields, found.Fields),
 		}
 	}
 
@@ -89,14 +90,14 @@ func (t resolvedTicket) routingTicket() routing.Ticket {
 }
 
 // modelTicket is the ticket as the notes show it, with no commits yet.
-func (t resolvedTicket) modelTicket(jiraBaseURL string) Ticket {
+func (t resolvedTicket) modelTicket() Ticket {
 	return Ticket{
 		Key:         t.key,
 		Project:     t.projectKey,
 		Title:       t.title,
 		Status:      t.status,
 		CreatedAt:   t.createdAt,
-		URL:         ticketURL(jiraBaseURL, t.key),
+		URL:         t.url,
 		MatchFilter: t.inFilter,
 		Commits:     []string{},
 		Tags:        []string{},

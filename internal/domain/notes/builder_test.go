@@ -119,10 +119,15 @@ func mkIssue(key, status string, created time.Time) issue.Issue {
 
 func day(n int) time.Time { return time.Date(2026, 1, n, 9, 0, 0, 0, time.UTC) }
 
+// build runs the builder over commits. With Jira on, the tickets come from provider.
 func build(t *testing.T, provider *fakeProvider, settings notes.Settings, commits []commit.Commit, filter []string) notes.ReleaseNotes {
 	t.Helper()
 
-	model, err := notes.NewBuilder(provider, nil, &warnRecorder{}, settings).Build(context.Background(), commits, filter)
+	if settings.Jira != nil {
+		settings.Jira.Issues = provider
+	}
+
+	model, err := notes.NewBuilder(nil, &warnRecorder{}, settings).Build(context.Background(), commits, filter)
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
@@ -142,7 +147,7 @@ func TestTicketListsItsCommitsInCommitOrder(t *testing.T) {
 	commits := []commit.Commit{mkCommit("a1", "FE-1: one"), mkCommit("b2", "FE-1: two"), mkCommit("c3", "FE-1: three")}
 	provider := &fakeProvider{issues: []issue.Issue{mkIssue("FE-1", "Done", day(1))}}
 
-	model := build(t, provider, notes.Settings{TicketSubject: jiraKeys}, commits, nil)
+	model := build(t, provider, notes.Settings{Jira: &notes.Jira{TicketSubject: jiraKeys}}, commits, nil)
 
 	assertEqual(t, "tickets.FE-1.commits", model.Tickets["FE-1"].Commits, []string{"a1", "b2", "c3"})
 	assertEqual(t, "commits_order", model.CommitsOrder, []string{"a1", "b2", "c3"})
@@ -172,8 +177,10 @@ func TestProjectsOrderIsConfigOrderThenTheRest(t *testing.T) {
 	jiraProject.ProjectName = "Alpha (from Jira)"
 	provider := &fakeProvider{issues: []issue.Issue{mkIssue("ZZ-1", "Done", day(1)), jiraProject, mkIssue("FE-1", "Done", day(3))}}
 	settings := notes.Settings{
-		TicketSubject: jiraKeys,
-		Projects:      []notes.ProjectName{{Key: "FE", Title: "Frontend"}, {Key: "NONE", Title: "Unused"}},
+		Jira: &notes.Jira{
+			TicketSubject: jiraKeys,
+			Projects:      []notes.ProjectName{{Key: "FE", Title: "Frontend"}, {Key: "NONE", Title: "Unused"}},
+		},
 	}
 
 	model := build(t, provider, settings, commits, nil)
@@ -195,7 +202,7 @@ func TestTicketsOrderByCreationThenKey(t *testing.T) {
 		mkIssue("FE-50", "Done", time.Date(2026, 1, 2, 8, 0, 0, 0, time.FixedZone("-0200", -2*3600))), // 10:00 UTC
 	}}
 
-	model := build(t, provider, notes.Settings{TicketSubject: jiraKeys}, commits, nil)
+	model := build(t, provider, notes.Settings{Jira: &notes.Jira{TicketSubject: jiraKeys}}, commits, nil)
 
 	// FE-9 and FE-10 share a date, so the key number decides; FE-50 is an hour
 	// later once its zone is applied; FE-77 has no date, so it goes last.
@@ -211,7 +218,7 @@ func TestTicketFieldsOnEveryTicket(t *testing.T) {
 	flagged := mkIssue("FE-1", "Done", day(1))
 	flagged.Fields = map[string]string{"flagged": "Impediment", "fix_versions": "1.2.0"}
 	provider := &fakeProvider{issues: []issue.Issue{flagged}}
-	settings := notes.Settings{TicketSubject: jiraKeys, TicketFields: []string{"flagged", "fix_versions"}}
+	settings := notes.Settings{Jira: &notes.Jira{TicketSubject: jiraKeys, TicketFields: []string{"flagged", "fix_versions"}}}
 
 	model := build(t, provider, settings, []commit.Commit{mkCommit("a1", "FE-1: x"), mkCommit("b2", "FE-404: y")}, nil)
 
@@ -234,9 +241,8 @@ func TestFilterKeepsOutsideTicketsAndFlagsThem(t *testing.T) {
 	commits := []commit.Commit{mkCommit("a1", "FE-1: in"), mkCommit("b2", "FE-9: both\n\nAlso FE-1")}
 	provider := &fakeProvider{issues: []issue.Issue{mkIssue("FE-1", "Done", day(1)), mkIssue("FE-9", "Done", day(2))}}
 	settings := notes.Settings{
-		TicketSubject: jiraKeys,
-		TicketBody:    regexp.MustCompile(`FE-[0-9]+`),
-		Rules:         []routing.Rule{outsideRule(t, "Outside Release"), {Actions: addTo("All")}},
+		Jira:  &notes.Jira{TicketSubject: jiraKeys, TicketBody: regexp.MustCompile(`FE-[0-9]+`)},
+		Rules: []routing.Rule{outsideRule(t, "Outside Release"), {Actions: addTo("All")}},
 	}
 
 	model := build(t, provider, settings, commits, []string{"FE-1"})
@@ -256,7 +262,7 @@ func TestFilterKeepsOutsideTicketsAndFlagsThem(t *testing.T) {
 func TestNoFilterEveryTicketMatches(t *testing.T) {
 	commits := []commit.Commit{mkCommit("a1", "FE-9: x"), mkCommit("b2", "no ticket")}
 	provider := &fakeProvider{issues: []issue.Issue{mkIssue("FE-9", "Done", day(1))}}
-	settings := notes.Settings{TicketSubject: jiraKeys, Rules: []routing.Rule{
+	settings := notes.Settings{Jira: &notes.Jira{TicketSubject: jiraKeys}, Rules: []routing.Rule{
 		outsideRule(t, "Outside"),
 		{When: routing.Not{Of: when(t, "ticket_filter_match", false)}, Actions: addTo("Release")},
 	}}
@@ -269,7 +275,7 @@ func TestNoFilterEveryTicketMatches(t *testing.T) {
 
 func TestFilterThatMatchedNothingPutsEveryTicketOutside(t *testing.T) {
 	commits := []commit.Commit{mkCommit("a1", "FE-1: x"), mkCommit("b2", "no ticket")}
-	settings := notes.Settings{TicketSubject: jiraKeys, Rules: []routing.Rule{outsideRule(t, "Outside")}}
+	settings := notes.Settings{Jira: &notes.Jira{TicketSubject: jiraKeys}, Rules: []routing.Rule{outsideRule(t, "Outside")}}
 
 	model := build(t, &fakeProvider{}, settings, commits, []string{})
 
@@ -279,7 +285,7 @@ func TestFilterThatMatchedNothingPutsEveryTicketOutside(t *testing.T) {
 
 func TestMissingTickets(t *testing.T) {
 	provider := &fakeProvider{issues: []issue.Issue{mkIssue("FE-1", "Done", day(1)), mkIssue("FE-9", "To Do", day(9))}}
-	settings := notes.Settings{TicketSubject: jiraKeys}
+	settings := notes.Settings{Jira: &notes.Jira{TicketSubject: jiraKeys}}
 
 	t.Run("a filter ticket no commit carries is missing", func(t *testing.T) {
 		model := build(t, provider, settings, []commit.Commit{mkCommit("a1", "FE-1: x")}, []string{"FE-1", "FE-9"})
@@ -364,8 +370,8 @@ func TestSkippedCommitAppearsNowhere(t *testing.T) {
 	commits := []commit.Commit{mkCommit("a1", "FE-1: keep"), mkCommit("b2", "FE-2: Merge branch x")}
 	provider := &fakeProvider{issues: []issue.Issue{mkIssue("FE-1", "Done", day(1)), mkIssue("FE-2", "Done", day(2))}}
 	settings := notes.Settings{
-		TicketSubject: jiraKeys,
-		Rules:         []routing.Rule{skipRule(t, "/merge/i"), rule(t, "/./", "All")},
+		Jira:  &notes.Jira{TicketSubject: jiraKeys},
+		Rules: []routing.Rule{skipRule(t, "/merge/i"), rule(t, "/./", "All")},
 	}
 
 	model := build(t, provider, settings, commits, nil)
@@ -386,8 +392,8 @@ func TestRoutingRecordIsInTheModel(t *testing.T) {
 
 	merge := mkCommit("b2", "Merge branch 'FE-2' (#7)")
 	settings := notes.Settings{
-		TicketSubject: jiraKeys,
-		Coordinates:   notes.Coordinates{GithubBaseURL: base},
+		Jira:          &notes.Jira{TicketSubject: jiraKeys},
+		GithubBaseURL: base,
 		Rules: []routing.Rule{
 			{
 				ID: "skip_merges", Name: "skip_merges", When: when(t, "subject", "/^merge/i"),
@@ -441,7 +447,7 @@ func TestRoutingRecordIsInTheModel(t *testing.T) {
 func TestTagsReachCommitsAndTickets(t *testing.T) {
 	tag := func(name string) routing.Action { return routing.Action{Kind: routing.Tag, Tag: name} }
 	settings := notes.Settings{
-		TicketSubject: jiraKeys,
+		Jira: &notes.Jira{TicketSubject: jiraKeys},
 		Rules: []routing.Rule{
 			{ID: "routing[0]", When: when(t, "subject", "/ui/"), Actions: []routing.Action{tag("ui")}},
 			{ID: "routing[1]", When: when(t, "subject", "/api/"), Actions: []routing.Action{tag("breaking"), tag("ui")}},
@@ -479,8 +485,8 @@ func TestShippedEvidenceLocations(t *testing.T) {
 	skipped.ShippedEvidence = []commit.ShippedEvidence{{Method: commit.PatchID, Hash: "a1", ShortHash: "a1"}}
 
 	settings := notes.Settings{
-		Coordinates: notes.Coordinates{GithubBaseURL: base},
-		Rules:       []routing.Rule{skipRule(t, "/^skip/")},
+		GithubBaseURL: base,
+		Rules:         []routing.Rule{skipRule(t, "/^skip/")},
 	}
 
 	model := build(t, nil, settings, []commit.Commit{kept, skipped, mkCommit("c3", "chore: z")}, nil)
@@ -532,7 +538,7 @@ func TestBodyRegexLinksASecondTicket(t *testing.T) {
 	c := mkCommit("a1", "FE-1: fix")
 	c.Message = "FE-1: fix\n\nAlso refs fe-2 and refs FE-1."
 	provider := &fakeProvider{issues: []issue.Issue{mkIssue("FE-1", "Done", day(1)), mkIssue("FE-2", "Done", day(2))}}
-	settings := notes.Settings{TicketSubject: jiraKeys, TicketBody: mustRegex(t, "/refs ([a-z]+-[0-9]+)/i")}
+	settings := notes.Settings{Jira: &notes.Jira{TicketSubject: jiraKeys, TicketBody: mustRegex(t, "/refs ([a-z]+-[0-9]+)/i")}}
 
 	model := build(t, provider, settings, []commit.Commit{c}, nil)
 
@@ -545,7 +551,7 @@ func TestRoutingSeesTicketStatusesAndAlreadyShipped(t *testing.T) {
 	shipped.ShippedEvidence = []commit.ShippedEvidence{{Method: commit.PatchID, Hash: "c3", ShortHash: "c3"}}
 	provider := &fakeProvider{issues: []issue.Issue{mkIssue("FE-1", "In Review", day(1)), mkIssue("FE-2", "Done", day(2))}}
 	settings := notes.Settings{
-		TicketSubject: jiraKeys,
+		Jira: &notes.Jira{TicketSubject: jiraKeys},
 		Rules: []routing.Rule{
 			{
 				When:    when(t, "already_shipped", true),
@@ -565,8 +571,8 @@ func TestRoutingSeesTicketTitles(t *testing.T) {
 	hotfix.Title = "Hotfix: login crash"
 	provider := &fakeProvider{issues: []issue.Issue{hotfix, mkIssue("FE-2", "Done", day(2))}}
 	settings := notes.Settings{
-		TicketSubject: jiraKeys,
-		Rules:         []routing.Rule{{When: when(t, "ticket_title", "/^hotfix/i"), Actions: addTo("Hotfixes")}},
+		Jira:  &notes.Jira{TicketSubject: jiraKeys},
+		Rules: []routing.Rule{{When: when(t, "ticket_title", "/^hotfix/i"), Actions: addTo("Hotfixes")}},
 	}
 
 	model := build(t, provider, settings, []commit.Commit{mkCommit("a1", "FE-1: x"), mkCommit("b2", "FE-2: y")}, nil)
@@ -578,8 +584,8 @@ func TestRoutingSeesTicketTitles(t *testing.T) {
 // routes the same way the notes show it.
 func TestRoutingSeesTheProjectOfAnUnreturnedTicket(t *testing.T) {
 	settings := notes.Settings{
-		TicketSubject: jiraKeys,
-		Rules:         []routing.Rule{{When: when(t, "ticket_project_code", "/^FE$/"), Actions: addTo("Frontend")}},
+		Jira:  &notes.Jira{TicketSubject: jiraKeys},
+		Rules: []routing.Rule{{When: when(t, "ticket_project_code", "/^FE$/"), Actions: addTo("Frontend")}},
 	}
 
 	model := build(t, &fakeProvider{}, settings, []commit.Commit{mkCommit("a1", "FE-12: x"), mkCommit("b2", "BE-1: y")}, nil)
@@ -594,8 +600,8 @@ func TestProjectTitleComesFromItsFirstTicketWhileRoutingSeesEachTicketsOwn(t *te
 	returned := mkIssue("FE-2", "Done", day(1))
 	returned.ProjectName = "Frontend"
 	settings := notes.Settings{
-		TicketSubject: jiraKeys,
-		Rules:         []routing.Rule{{When: when(t, "ticket_project_name", "/^FE$/"), Actions: addTo("Bare key")}},
+		Jira:  &notes.Jira{TicketSubject: jiraKeys},
+		Rules: []routing.Rule{{When: when(t, "ticket_project_name", "/^FE$/"), Actions: addTo("Bare key")}},
 	}
 	commits := []commit.Commit{mkCommit("a1", "FE-1: not returned"), mkCommit("b2", "FE-2: returned")}
 
@@ -607,7 +613,7 @@ func TestProjectTitleComesFromItsFirstTicketWhileRoutingSeesEachTicketsOwn(t *te
 
 // A custom ticket pattern may find a key with no dash; that key is its own project.
 func TestKeyWithNoDashIsItsOwnProject(t *testing.T) {
-	settings := notes.Settings{TicketSubject: regexp.MustCompile(`^HOTFIX`)}
+	settings := notes.Settings{Jira: &notes.Jira{TicketSubject: regexp.MustCompile(`^HOTFIX`)}}
 
 	model := build(t, &fakeProvider{}, settings, []commit.Commit{mkCommit("a1", "HOTFIX: x")}, nil)
 
@@ -616,9 +622,8 @@ func TestKeyWithNoDashIsItsOwnProject(t *testing.T) {
 
 func TestRoutingSeesTheConfiguredProjectName(t *testing.T) {
 	settings := notes.Settings{
-		TicketSubject: jiraKeys,
-		Projects:      []notes.ProjectName{{Key: "FE", Title: "Consumer"}},
-		Rules:         []routing.Rule{{When: when(t, "ticket_project_name", "/^Consumer$/"), Actions: addTo("Consumer")}},
+		Jira:  &notes.Jira{TicketSubject: jiraKeys, Projects: []notes.ProjectName{{Key: "FE", Title: "Consumer"}}},
+		Rules: []routing.Rule{{When: when(t, "ticket_project_name", "/^Consumer$/"), Actions: addTo("Consumer")}},
 	}
 
 	model := build(t, &fakeProvider{}, settings, []commit.Commit{mkCommit("a1", "FE-12: x"), mkCommit("b2", "BE-1: y")}, nil)
@@ -655,8 +660,8 @@ func TestGroupIndexesItsTicketsWithOnlyItsOwnCommits(t *testing.T) {
 	}
 	provider := &fakeProvider{issues: []issue.Issue{mkIssue("FE-1", "Done", day(1)), mkIssue("FE-2", "Done", day(2))}}
 	settings := notes.Settings{
-		TicketSubject: mustRegex(t, "/^[a-z]+-[0-9]+/i"),
-		Rules:         []routing.Rule{rule(t, "/feat/", "Features"), rule(t, "/fix|chore/", "Fixes")},
+		Jira:  &notes.Jira{TicketSubject: mustRegex(t, "/^[a-z]+-[0-9]+/i")},
+		Rules: []routing.Rule{rule(t, "/feat/", "Features"), rule(t, "/fix|chore/", "Fixes")},
 	}
 
 	model := build(t, provider, settings, commits, nil)
@@ -687,8 +692,8 @@ func TestLinksAndGenerationTimeAreInTheModel(t *testing.T) {
 	provider := &fakeProvider{issues: []issue.Issue{mkIssue("FE-1", "Done", day(1)), mkIssue("FE-9", "To Do", day(2))}}
 	generated := time.Date(2026, 12, 8, 10, 30, 0, 0, time.UTC)
 	settings := notes.Settings{
-		TicketSubject: jiraKeys,
-		Coordinates:   notes.Coordinates{GithubBaseURL: "https://github.com/acme/widgets", JiraBaseURL: "https://acme.atlassian.net/jira"},
+		Jira:          &notes.Jira{TicketSubject: jiraKeys, BaseURL: "https://acme.atlassian.net/jira"},
+		GithubBaseURL: "https://github.com/acme/widgets",
 		GeneratedAt:   generated,
 	}
 
@@ -709,7 +714,7 @@ func TestLinksAndGenerationTimeAreInTheModel(t *testing.T) {
 func TestLinksAreEmptyWhenTheSitesAreUnknown(t *testing.T) {
 	provider := &fakeProvider{issues: []issue.Issue{mkIssue("FE-1", "Done", day(1))}}
 
-	model := build(t, provider, notes.Settings{TicketSubject: jiraKeys}, []commit.Commit{mkCommit("a1", "FE-1: x (#7)")}, nil)
+	model := build(t, provider, notes.Settings{Jira: &notes.Jira{TicketSubject: jiraKeys}}, []commit.Commit{mkCommit("a1", "FE-1: x (#7)")}, nil)
 
 	assertEqual(t, "generated_at", model.GeneratedAt, "")
 	assertEqual(t, "repository_url", model.RepositoryURL, "")
@@ -732,22 +737,23 @@ func TestUngroupedCommitHasEmptyGroups(t *testing.T) {
 }
 
 func TestWarnsWhenFilterMatchesNothing(t *testing.T) {
+	jiraOn := &notes.Jira{Issues: &fakeProvider{}, TicketSubject: jiraKeys}
 	tests := []struct {
 		name     string
-		subject  *regexp.Regexp
+		jira     *notes.Jira
 		filter   []string
 		wantWarn bool
 	}{
-		{name: "empty filter with Jira on", subject: jiraKeys, filter: []string{}, wantWarn: true},
-		{name: "no filter", subject: jiraKeys, filter: nil, wantWarn: false},
-		{name: "empty filter with Jira off", subject: nil, filter: []string{}, wantWarn: false},
+		{name: "empty filter with Jira on", jira: jiraOn, filter: []string{}, wantWarn: true},
+		{name: "no filter", jira: jiraOn, filter: nil, wantWarn: false},
+		{name: "empty filter with Jira off", jira: nil, filter: []string{}, wantWarn: false},
 	}
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			reporter := &warnRecorder{}
 
-			_, err := notes.NewBuilder(&fakeProvider{}, nil, reporter, notes.Settings{TicketSubject: test.subject}).
+			_, err := notes.NewBuilder(nil, reporter, notes.Settings{Jira: test.jira}).
 				Build(context.Background(), []commit.Commit{mkCommit("a1", "FE-1: x")}, test.filter)
 			if err != nil {
 				t.Fatal(err)
@@ -767,9 +773,9 @@ func TestWarnsWhenFilterMatchesNothing(t *testing.T) {
 }
 
 func TestProviderErrorIsReturned(t *testing.T) {
-	provider := &fakeProvider{err: errors.New("boom")}
+	jira := &notes.Jira{Issues: &fakeProvider{err: errors.New("boom")}, TicketSubject: jiraKeys}
 
-	_, err := notes.NewBuilder(provider, nil, &warnRecorder{}, notes.Settings{TicketSubject: jiraKeys}).
+	_, err := notes.NewBuilder(nil, &warnRecorder{}, notes.Settings{Jira: jira}).
 		Build(context.Background(), []commit.Commit{mkCommit("a1", "FE-1: x")}, nil)
 	if err == nil || err.Error() != "boom" {
 		t.Errorf("err = %v, want boom", err)
@@ -782,8 +788,8 @@ func TestProviderErrorIsReturned(t *testing.T) {
 func TestGateFailures(t *testing.T) {
 	fail := func(reason string) routing.Action { return routing.Action{Kind: routing.Fail, Reason: reason} }
 	settings := notes.Settings{
-		TicketSubject: jiraKeys,
-		FailOn:        []notes.GateCheck{notes.GateUngrouped, notes.GateMissingTickets},
+		Jira:   &notes.Jira{TicketSubject: jiraKeys},
+		FailOn: []notes.GateCheck{notes.GateUngrouped, notes.GateMissingTickets},
 		Rules: []routing.Rule{
 			{ID: "routing[0]", When: when(t, "subject", "/wip/"), Actions: []routing.Action{fail("wip"), {Kind: routing.Skip}}},
 			{ID: "routing[1]", When: when(t, "subject", "/^FE-1/"), Actions: []routing.Action{fail("late"), fail("wip")}},

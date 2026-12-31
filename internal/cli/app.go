@@ -6,12 +6,12 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"slices"
-	"time"
 
 	"github.com/alexander-danilenko/shipnotes/internal/application"
-	"github.com/alexander-danilenko/shipnotes/internal/domain/issue"
 	"github.com/alexander-danilenko/shipnotes/internal/domain/notes"
+	"github.com/alexander-danilenko/shipnotes/internal/domain/routing"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/config"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/fileoutput"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/git"
@@ -34,7 +34,7 @@ func newAppModule(
 	ctx context.Context, console *terminal.Console, stdout io.Writer, cfg config.Config, opts options,
 	repoDir, version string,
 ) (*application.Service, string, error) {
-	settings, err := builderSettings(cfg)
+	jiraSettings, searcher, err := provideJira(cfg, console)
 	if err != nil {
 		return nil, "", err
 	}
@@ -51,30 +51,16 @@ func newAppModule(
 		return nil, "", err
 	}
 
-	settings.Coordinates = notes.Coordinates{GithubBaseURL: repository.githubBaseURL}
-	if cfg.Jira.Enabled {
-		settings.Coordinates.JiraBaseURL = cfg.Jira.BaseURL
-	}
-
-	settings.GeneratedAt = time.Now()
-
-	settings.Run = repository.run
-	if cfg.Jira.Enabled {
-		settings.Run.JiraFilterJQL = cfg.Jira.Filter.JQL
-	}
-
 	renderer, err := provideRenderer(cfg, opts.format, version)
 	if err != nil {
 		return nil, "", err
 	}
 
-	provider, searcher, ticketFields := provideIssueClient(cfg, console)
-	settings.TicketFields = ticketFields
 	githubIndex := provideGithubIndex(ctx, githubLinks, repoDir, repository.githubBaseURL)
 
 	service := application.New(
 		git.New(repoDir, console, repository.shippedRef),
-		notes.NewBuilder(provider, githubIndex, console, settings),
+		notes.NewBuilder(githubIndex, console, builderSettings(cfg, repository, jiraSettings)),
 		renderer,
 		provideWriter(opts.output, stdout),
 		searcher,
@@ -118,19 +104,35 @@ func provideWriter(output string, stdout io.Writer) application.Writer {
 	return fileoutput.New()
 }
 
-// provideIssueClient returns the Jira client as both the issue provider and
-// the issue searcher, or two untyped nils when Jira is off, so a Jira-off run
-// never makes a network request (KTD7). The nils must stay untyped: a nil
-// *jira.Client stored in an interface would not compare equal to nil. It also
-// returns the aliases of the jira.fields entries every ticket carries; the
-// client leaves out an alias a template cannot use.
+// provideJira returns the builder's Jira settings and the issue searcher, both
+// backed by one Jira client. With Jira off both are nil, so the run never makes
+// a network request (KTD7). The nil searcher must stay untyped: a nil
+// *jira.Client stored in the interface would not compare equal to nil.
 //
-//nolint:ireturn // reason: the caller needs the two ports, and an untyped nil for each when Jira is off.
-func provideIssueClient(
-	cfg config.Config, console *terminal.Console,
-) (issue.Provider, application.IssueSearcher, []string) {
+// The config has already passed gate 3, so its Jira regexes compile; an error
+// here would mean validation missed one, and is returned rather than panicking.
+//
+//nolint:ireturn // reason: the caller needs the searcher port, and an untyped nil when Jira is off.
+func provideJira(cfg config.Config, console *terminal.Console) (*notes.Jira, application.IssueSearcher, error) {
 	if !cfg.Jira.Enabled {
 		return nil, nil, nil
+	}
+
+	ticketSubject, err := routing.ParseRegex(cfg.Jira.CommitSubjectRegex)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	var ticketBody *regexp.Regexp
+	if cfg.Jira.CommitBodyRegex != "" {
+		if ticketBody, err = routing.ParseRegex(cfg.Jira.CommitBodyRegex); err != nil {
+			return nil, nil, err
+		}
+	}
+
+	projects := make([]notes.ProjectName, 0, len(cfg.Jira.Projects))
+	for _, project := range cfg.Jira.Projects {
+		projects = append(projects, notes.ProjectName{Key: project.Key, Title: project.Name})
 	}
 
 	fields := make([]jira.ConfiguredField, 0, len(cfg.Jira.Fields))
@@ -140,7 +142,17 @@ func provideIssueClient(
 
 	client := jira.New(cfg.Jira.BaseURL, cfg.Jira.Email, cfg.Jira.Token, fields, console)
 
-	return client, client, client.FieldAliases()
+	return &notes.Jira{
+		Issues:        client,
+		BaseURL:       cfg.Jira.BaseURL,
+		FilterJQL:     cfg.Jira.Filter.JQL,
+		TicketSubject: ticketSubject,
+		TicketBody:    ticketBody,
+		Projects:      projects,
+		// The client leaves out an alias that a template cannot use.
+		TicketFields:       client.FieldAliases(),
+		ReplaceTicketLinks: slices.Contains(cfg.Preprocessors, config.PreprocessorJiraLinks),
+	}, client, nil
 }
 
 // provideRenderer returns the renderer --format picks: the JSON renderer, or the
