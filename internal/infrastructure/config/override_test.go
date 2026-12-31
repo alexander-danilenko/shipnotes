@@ -40,12 +40,7 @@ func applyAndDecode(t *testing.T, root *yaml.Node, env map[string]string, flags 
 	overrides := envOverrides(lookupIn(env))
 
 	for _, arg := range flags {
-		override, ok := FlagOverride(arg)
-		if !ok {
-			t.Fatalf("FlagOverride(%q) = false, want an override", arg)
-		}
-
-		overrides = append(overrides, override)
+		overrides = append(overrides, mustFlag(t, arg))
 	}
 
 	final, problems := applyOverrides(root, overrides)
