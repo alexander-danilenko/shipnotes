@@ -124,7 +124,9 @@ func build(t *testing.T, provider *fakeProvider, settings notes.Settings, commit
 	t.Helper()
 
 	if settings.Jira != nil {
-		settings.Jira.Issues = provider
+		jira := *settings.Jira // a copy, because subtests share the settings
+		jira.Issues = provider
+		settings.Jira = &jira
 	}
 
 	model, err := notes.NewBuilder(nil, &warnRecorder{}, settings).Build(context.Background(), commits, filter)
@@ -350,14 +352,10 @@ func TestMissingTickets(t *testing.T) {
 
 // Covers AE5.
 func TestJiraOffGroupsBySubjectOnly(t *testing.T) {
-	provider := &fakeProvider{err: errors.New("jira must not be called")}
 	settings := notes.Settings{Rules: []routing.Rule{rule(t, "/^feat/i", "Features")}}
 
-	model := build(t, provider, settings, []commit.Commit{mkCommit("a1", "feat: FE-1 thing")}, []string{"FE-1"})
-
-	if len(provider.requests) != 0 {
-		t.Errorf("Jira was asked for %v", provider.requests)
-	}
+	// There is no provider, so a request for the filter's key would panic.
+	model := build(t, nil, settings, []commit.Commit{mkCommit("a1", "feat: FE-1 thing")}, []string{"FE-1"})
 
 	assertEqual(t, "groups", groupCommits(model), map[string][]string{"Features": {"a1"}})
 	assertEqual(t, "tickets", model.Tickets, map[string]notes.Ticket{})

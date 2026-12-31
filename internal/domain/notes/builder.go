@@ -35,10 +35,12 @@ func NewBuilder(github GithubIndex, reporter report.Reporter, settings Settings)
 func (b *Builder) Build(ctx context.Context, commits []commit.Commit, filterKeys []string) (ReleaseNotes, error) {
 	// With Jira off the empty settings find no ticket key, so together with no
 	// filter keys they keep loadTickets from calling the missing provider.
-	jira := b.settings.Jira
-	if jira == nil {
-		jira, filterKeys = &Jira{}, nil
+	settings := b.settings
+	if settings.Jira == nil {
+		settings.Jira, filterKeys = &Jira{}, nil
 	}
+
+	jira := settings.Jira
 
 	if filterKeys != nil && len(filterKeys) == 0 {
 		// Printed first, so it follows the Jira client's "matched no issues".
@@ -78,7 +80,7 @@ func (b *Builder) Build(ctx context.Context, commits []commit.Commit, filterKeys
 
 	where := evidenceLocations(kept, skipped)
 
-	model := newModel(b.settings, jira)
+	model := newModel(settings)
 	for _, k := range kept {
 		model.addCommit(k, resolved, b.settings.GithubBaseURL, links, where)
 	}

@@ -33,7 +33,7 @@ type Settings struct {
 	Run Run
 }
 
-// Jira is the Jira part of the settings. It exists only when Jira is on.
+// Jira is the Jira part of the settings.
 type Jira struct {
 	// Issues loads the tickets.
 	Issues issue.Provider

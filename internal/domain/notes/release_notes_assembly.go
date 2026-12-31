@@ -11,15 +11,15 @@ import (
 
 // newModel returns a model with no commits, whose lists and maps are all
 // non-nil, stamped with the generation time, the repository address and the run
-// record.
-func newModel(settings Settings, jira *Jira) ReleaseNotes {
+// record. settings.Jira must not be nil.
+func newModel(settings Settings) ReleaseNotes {
 	generatedAt := ""
 	if !settings.GeneratedAt.IsZero() {
 		generatedAt = settings.GeneratedAt.Format(time.RFC3339)
 	}
 
 	run := settings.Run
-	run.JiraFilterJQL = jira.FilterJQL
+	run.JiraFilterJQL = settings.Jira.FilterJQL
 
 	rules, rulesOrder := indexRules(settings.Rules)
 
@@ -40,7 +40,7 @@ func newModel(settings Settings, jira *Jira) ReleaseNotes {
 		ProjectsOrder:       []string{},
 		Tickets:             map[string]Ticket{},
 		TicketsOrder:        []string{},
-		TicketFieldsOrder:   append([]string{}, jira.TicketFields...),
+		TicketFieldsOrder:   append([]string{}, settings.Jira.TicketFields...),
 		MissingTickets:      []string{},
 		GateFailures:        []GateFailure{},
 	}
