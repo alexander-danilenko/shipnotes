@@ -451,8 +451,9 @@ func (r *Repository) runPiped(ctx context.Context, first, second []string) (stri
 	}
 
 	if err := consumer.Run(); err != nil {
-		// The producer still holds the pipe; releasing it keeps the process from
-		// lingering when the consumer died early.
+		// Nobody reads the pipe now. Closing it ends a producer that still
+		// writes; without that, Wait would block for ever.
+		_ = pipe.Close()
 		_ = producer.Wait()
 
 		return "", fmt.Errorf("%w: %s", err, strings.TrimSpace(consumerErr.String()))

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/alexander-danilenko/shipnotes/internal/domain/commit"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/terminal"
@@ -638,6 +639,27 @@ func TestLogAcceptsATagAsTheRangeStart(t *testing.T) {
 
 	if got, want := topics(commits), []string{"feat: b", "feat: c"}; !slices.Equal(got, want) {
 		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+// TestRunPipedEndsWhenTheSecondCommandFails: the first command must not wait
+// forever to write more output than the pipe holds.
+func TestRunPipedEndsWhenTheSecondCommandFails(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed; skipping integration test")
+	}
+
+	dir := t.TempDir()
+	runGit(t, dir, "init")
+	writeAndCommit(t, dir, "big.txt", strings.Repeat("x", 1<<20), "Base commit")
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	_, err := New(dir, terminal.New(io.Discard), "").
+		runPiped(ctx, []string{"cat-file", "blob", "HEAD:big.txt"}, []string{"patch-id", "--no-such-option"})
+	if err == nil || ctx.Err() != nil {
+		t.Errorf("err = %v, context: %v; want the second command's error before the timeout", err, ctx.Err())
 	}
 }
 
