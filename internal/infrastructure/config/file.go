@@ -175,7 +175,7 @@ func readDocument(path string, gate Gate) (*configDocument, error) {
 func parseDocument(source string, data []byte, gate Gate) (*configDocument, error) {
 	var document yaml.Node
 	if err := yaml.Unmarshal(data, &document); err != nil {
-		return nil, failGate(gate, []Problem{{Source: source, Message: err.Error()}})
+		return nil, failGate(gate, []Problem{{Source: source, Message: hideValue(err.Error())}})
 	}
 
 	root := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"} // an empty file is an empty config
@@ -226,11 +226,12 @@ func decode(root *yaml.Node) (Config, error) {
 }
 
 // decodeProblems splits a yaml decode error into one problem per message,
-// moving each message's leading "line N:" into Problem.Line.
+// moving each message's leading "line N:" into Problem.Line and hiding the
+// config value that a message quotes.
 func decodeProblems(err error) []Problem {
 	var typeErr *yaml.TypeError
 	if !errors.As(err, &typeErr) {
-		return []Problem{{Message: err.Error()}}
+		return []Problem{{Message: hideValue(err.Error())}}
 	}
 
 	problems := make([]Problem, 0, len(typeErr.Errors))
@@ -245,10 +246,34 @@ func decodeProblems(err error) []Problem {
 			}
 		}
 
+		problem.Message = hideValue(problem.Message)
 		problems = append(problems, problem)
 	}
 
 	return problems
+}
+
+// wrongType is the problem message for a value its key cannot hold.
+const wrongType = "wrong type of value for this key"
+
+// hideValue rewrites the yaml.v3 messages that quote text from the config: a
+// value, a tag, an anchor name or a duplicate key, which can be inside a value.
+// Any of them may be a secret under the wrong key. It keeps the expected type or
+// the line, which comes last in a message. Every other message passes unchanged:
+// yaml.v3's syntax errors are fixed texts.
+func hideValue(message string) string {
+	switch {
+	case strings.HasPrefix(message, "cannot unmarshal "), strings.HasPrefix(message, "yaml: cannot decode "):
+		return wrongType + ": want " + message[strings.LastIndex(message, " ")+1:]
+	case strings.HasPrefix(message, "mapping key "):
+		return "this key is already defined at line " + message[strings.LastIndex(message, " ")+1:]
+	case strings.HasPrefix(message, "yaml: unknown anchor "):
+		return "yaml: unknown anchor referenced; put a value that starts with * in quotes"
+	case strings.HasPrefix(message, "yaml: anchor "):
+		return "yaml: the value of an anchor contains itself"
+	default:
+		return message
+	}
 }
 
 // unknownKey is the problem message for a key the config does not have.

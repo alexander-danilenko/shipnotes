@@ -494,6 +494,78 @@ func TestLoadFiles_ShapeProblems(t *testing.T) {
 	}
 }
 
+// yaml.v3 quotes the config value in these errors, and the value may be a
+// secret under the wrong key. The problem keeps the line, when yaml.v3 gives
+// one, and the expected type.
+func TestLoadFiles_YAMLErrorHidesTheValue(t *testing.T) {
+	const anchorMessage = "yaml: unknown anchor referenced; put a value that starts with * in quotes"
+
+	tests := map[string]struct {
+		content string
+		line    int
+		message string
+	}{
+		"short value for a map": {
+			content: "jira: hunter2\n", line: 1,
+			message: "wrong type of value for this key: want config.Jira",
+		},
+		"long value, which yaml.v3 cuts": {
+			content: "git:\n  remote: x\njira: hunter2-and-more\n", line: 3,
+			message: "wrong type of value for this key: want config.Jira",
+		},
+		"value that looks like the end of the message": {
+			content: "jira: \"` into hunter2\"\n", line: 1,
+			message: "wrong type of value for this key: want config.Jira",
+		},
+		"value read as a tag": {
+			content: "jira:\n  enabled: !hunter2 x\n", line: 2,
+			message: "wrong type of value for this key: want bool",
+		},
+		"value inside a routing rule": {
+			content: "routing:\n  - actions: hunter2\n", line: 2,
+			message: "wrong type of value for this key: want []config.Action",
+		},
+		"value that does not fit its tag": {
+			content: "jira:\n  enabled: !!bool hunter2\n",
+			message: "wrong type of value for this key: want !!bool",
+		},
+		"duplicate key inside a value": {
+			content: "jira:\n  token:\n    hunter2: a\n    hunter2: b\n", line: 4,
+			message: "this key is already defined at line 3",
+		},
+		"value read as an alias": {
+			content: "jira:\n  token: *hunter2-and-more\n",
+			message: anchorMessage,
+		},
+		"anchor that contains itself": {
+			// The << key is reported as unknown too, before this problem.
+			content: "jira: &hunter2\n  <<: *hunter2\n",
+			message: "yaml: the value of an anchor contains itself",
+		},
+	}
+
+	for name, test := range tests {
+		for file, gate := range map[string]Gate{".shipnotes.yml": GatePrimary, ".shipnotes.local.yml": GateFileSystem} {
+			t.Run(name+" in "+file, func(t *testing.T) {
+				dir := writeFiles(t, map[string]string{file: test.content})
+
+				_, err := loadFiles(dir)
+
+				problems := gateError(t, err, gate).Problems
+
+				want := Problem{Gate: gate, Source: filepath.Join(dir, file), Line: test.line, Message: test.message}
+				if got := problems[len(problems)-1]; got != want {
+					t.Errorf("last problem = %+v, want %+v", got, want)
+				}
+
+				if strings.Contains(err.Error(), "hunter2") {
+					t.Errorf("error %q prints the value", err)
+				}
+			})
+		}
+	}
+}
+
 func TestLoadFiles_UnreadableDirIsAnError(t *testing.T) {
 	dir := writeFiles(t, map[string]string{".shipnotes.yml": "{}\n"})
 	if err := os.Chmod(dir, 0o000); err != nil {

@@ -107,11 +107,12 @@ func applyOverrides(root *yaml.Node, overrides []Override) (*yaml.Node, []Proble
 
 		if found := typeProblems(tree); len(found) > 0 {
 			for _, problem := range found {
-				// The line is in the override's own text, not in a file, and
-				// yaml's message quotes the value, which may be a secret.
+				// The line is in the override's own text, not in a file. A
+				// message can quote the value, such as an unknown action, and
+				// the value may be a secret.
 				problem.Source, problem.Line = override.Source, 0
 				if !isUnknownKey(problem.Message) {
-					problem.Message = "wrong type of value for this key"
+					problem.Message = wrongType
 				}
 
 				if problem.Path == "" {

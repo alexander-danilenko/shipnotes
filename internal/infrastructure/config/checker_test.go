@@ -457,12 +457,14 @@ func TestGate3_OverrideTypeErrorNamesOverride(t *testing.T) {
 	_, err := finalize(files, []Override{
 		mustFlag(t, "--jira.enabled=hunter2"),
 		mustFlag(t, `--routing=[{"subjet": "/x/", "actions": ["skip"]}]`),
+		mustFlag(t, `--routing=[{"actions": ["hunter2"]}]`), // shipnotes' own message quotes the action
 	})
 
 	problems := gateError(t, err, GateOverrides).Problems
-	if len(problems) != 2 ||
+	if len(problems) != 3 ||
 		problems[0].Source != "flag --jira.enabled=" || problems[0].Line != 0 ||
-		problems[1].Source != "flag --routing=" || problems[1].Path != "routing[0].subjet" {
+		problems[1].Source != "flag --routing=" || problems[1].Path != "routing" ||
+		problems[2].Source != "flag --routing=" || problems[2].Path != "routing[0].subjet" {
 		t.Errorf("problems = %+v, want a type error from each flag", problems)
 	}
 
