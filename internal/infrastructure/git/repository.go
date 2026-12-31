@@ -163,9 +163,7 @@ func (r *Repository) checkRangeStart(ctx context.Context, ref string) error {
 
 	r.reporter.Status("Validating commit...")
 
-	// Without ^{commit}, git accepts any 40 hex characters, also when no such
-	// object exists.
-	if _, err := r.run(ctx, "rev-parse", "--verify", "--quiet", ref+"^{commit}"); err != nil {
+	if _, err := commitHash(ctx, r.workingDir, ref); err != nil {
 		r.reporter.Failure("✗ Invalid commit")
 
 		if isNotARepoError(err) {
@@ -206,9 +204,9 @@ func (r *Repository) fullHashes(ctx context.Context, hashes []string) []string {
 
 	for _, hash := range hashes {
 		if len(hash) < fullLength {
-			output, err := r.run(ctx, "rev-parse", "--verify", "--quiet", hash+"^{commit}")
+			full, err := commitHash(ctx, r.workingDir, hash)
 			// A branch or tag named like the hash wins in git; the prefix rejects it.
-			if full := strings.TrimSpace(output); err == nil && strings.HasPrefix(full, hash) {
+			if err == nil && strings.HasPrefix(full, hash) {
 				hash = full
 			}
 		}

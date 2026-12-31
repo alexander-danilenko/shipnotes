@@ -204,12 +204,24 @@ func ResolveCommit(ctx context.Context, dir, ref string) string {
 		return ""
 	}
 
-	output, err := gitIn(ctx, dir, "rev-parse", "--verify", "--quiet", ref+"^{commit}")
+	hash, err := commitHash(ctx, dir, ref)
 	if err != nil {
 		return ""
 	}
 
-	return strings.TrimSpace(output)
+	return hash
+}
+
+// commitHash returns the full hash of the commit ref names, or git's error when
+// it names none. The caller format-checks ref.
+//
+// The "^{commit}" suffix makes git look for a commit. Without it, git accepts
+// the hash of a file or a tree, and any 40 hex characters, also when no such
+// object exists.
+func commitHash(ctx context.Context, dir, ref string) (string, error) {
+	output, err := gitIn(ctx, dir, "rev-parse", "--verify", "--quiet", ref+"^{commit}")
+
+	return strings.TrimSpace(output), err
 }
 
 // firstRemote returns the first remote `git remote` lists, or "" when there is

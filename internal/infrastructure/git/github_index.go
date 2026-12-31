@@ -85,13 +85,10 @@ func (g *GithubIndex) Commits(ctx context.Context, shortHashes []string) (map[st
 			continue
 		}
 
-		// "^{commit}" makes git refuse a hash that names a file or tree.
-		full, err := gitIn(ctx, g.dir, "rev-parse", "--verify", "--quiet", short+"^{commit}")
+		full, err := commitHash(ctx, g.dir, short)
 		if err != nil {
 			continue
 		}
-
-		full = strings.TrimSpace(full)
 
 		branches, err := gitIn(ctx, g.dir, "for-each-ref", "--count=1", "--contains", full,
 			"--format=%(refname)", "refs/remotes/"+g.remote+"/")
