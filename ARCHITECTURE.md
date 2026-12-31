@@ -46,7 +46,7 @@ flowchart LR
 | The user | in: an optional `<ref>` + flags, or for `shipnotes render` a saved JSON document (a file, or stdin with `-`); out: a Markdown or JSON file, or the same bytes on stdout with `-o -`, + console progress on stderr | `flag` (after the config-override pre-scan), stdout (notes, `--help`, `--version`), stderr (messages) |
 | A git repository | in: refs, commit log | the `git` CLI as a subprocess |
 | Jira (opt-in) | in: issue fields (summary, status, created, project, plus the fields `jira.fields` lists), the field list (only when `jira.fields` is set) and JQL search results | Jira REST API, read-only, over HTTPS |
-| Configuration | in: groups, routing rules, preprocessors, Jira and git settings, an optional GitHub repo (inferable from the git remote) | `.shipnotes.yml` < `.shipnotes.local.yml` < env (`SHIPNOTES_*`, real env over the nearest `.env`) < `--<dotted.key>=` flags |
+| Configuration | in: groups, routing rules, preprocessors, Jira and git settings, an optional GitHub repo (inferable from the git remote) | `.shipnotes.yml` < `.shipnotes.local.yml` < env (`SHIPNOTES_*`, real env over the files in `env_files`, first file wins) < `--<dotted.key>=` flags |
 
 ## 4. Solution strategy
 
