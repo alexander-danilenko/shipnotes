@@ -11,6 +11,9 @@
 // a commit counts as already shipped, and the gate failures that block the
 // release.
 //
+// Everything it needs from Jira is one optional value, Settings.Jira. Nil means
+// Jira is off: no commit has a ticket, and Jira is never asked for anything.
+//
 // ReleaseNotes is the root of the model. It is exactly what the JSON output and
 // every Markdown template read.
 package notes
