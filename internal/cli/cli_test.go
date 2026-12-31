@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/alexander-danilenko/shipnotes/internal/domain/notes"
+	"github.com/alexander-danilenko/shipnotes/internal/domain/report"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/terminal"
 )
 
@@ -448,16 +449,16 @@ func TestGateFailureLine(t *testing.T) {
 	}
 }
 
-// printNotices keeps the resolver's order and puts the warning sign on
+// printNotices keeps the order and puts the warning sign on
 // warnings only; the console wording users saw before must not change.
 func TestPrintNotices(t *testing.T) {
 	t.Parallel()
 
 	var out bytes.Buffer
 
-	printNotices(terminal.New(&out), []notice{
-		{noticeWarning, "No GitHub repository found."},
-		{noticeNote, "Reading already-released work from origin/main."},
+	printNotices(terminal.New(&out), []report.Notice{
+		warning("No GitHub repository found."),
+		note("Reading already-released work from origin/main."),
 	})
 
 	want := "⚠️  No GitHub repository found.\nReading already-released work from origin/main.\n"

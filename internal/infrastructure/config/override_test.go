@@ -19,7 +19,7 @@ func lookupIn(env map[string]string) func(string) (string, bool) {
 }
 
 // parseRoot parses YAML text into a config tree merged over the default
-// config, as LoadFiles would.
+// config, as loadFiles would.
 func parseRoot(t *testing.T, text string) *yaml.Node {
 	t.Helper()
 
@@ -37,7 +37,7 @@ func parseRoot(t *testing.T, text string) *yaml.Node {
 func applyAndDecode(t *testing.T, root *yaml.Node, env map[string]string, flags ...string) Config {
 	t.Helper()
 
-	overrides := EnvOverrides(lookupIn(env))
+	overrides := envOverrides(lookupIn(env))
 
 	for _, arg := range flags {
 		override, ok := FlagOverride(arg)
@@ -50,7 +50,7 @@ func applyAndDecode(t *testing.T, root *yaml.Node, env map[string]string, flags 
 
 	final, problems := applyOverrides(root, overrides)
 	if len(problems) > 0 {
-		t.Fatalf("ApplyOverrides problems: %v", problems)
+		t.Fatalf("applyOverrides problems: %v", problems)
 	}
 
 	config, problems := validateTree(GateFileSystem, final, sources{overrides: overrides})
@@ -239,7 +239,7 @@ func TestApplyOverrides_DoesNotModifyInput(t *testing.T) {
 
 func TestEnvOverrides_IgnoresUnknownNames(t *testing.T) {
 	// SHIPNOTES_JIRA_FILTER_GROUP names a removed key, so it is ignored too.
-	overrides := EnvOverrides(lookupIn(map[string]string{
+	overrides := envOverrides(lookupIn(map[string]string{
 		"SHIPNOTES_UNKNOWN_THING": "x", "SHIPNOTES_JIRA_FILTER_GROUP": "Out", "SHIPNOTES_JIRA_FILTER_JQL": "",
 	}))
 

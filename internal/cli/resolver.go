@@ -6,6 +6,7 @@ import (
 	"net/url"
 
 	"github.com/alexander-danilenko/shipnotes/internal/domain/notes"
+	"github.com/alexander-danilenko/shipnotes/internal/domain/report"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/config"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/git"
 )
@@ -247,29 +248,13 @@ type repositoryContext struct {
 	shippedRef    string
 	rangeStart    string
 	run           notes.Run
-	notices       []notice
+	notices       []report.Notice
 }
 
 func (c *repositoryContext) warn(text string) {
-	c.notices = append(c.notices, notice{severity: noticeWarning, text: text})
+	c.notices = append(c.notices, report.Notice{Severity: report.Warning, Text: text})
 }
 
 func (c *repositoryContext) note(text string) {
-	c.notices = append(c.notices, notice{severity: noticeNote, text: text})
+	c.notices = append(c.notices, report.Notice{Severity: report.Note, Text: text})
 }
-
-// notice is one message the resolver wants shown to the user. The text holds
-// no emoji: the printer adds the warning sign to warnings.
-type notice struct {
-	severity noticeSeverity
-	text     string
-}
-
-// noticeSeverity says how a notice is printed: a note is dimmed, a warning is
-// highlighted with a warning sign.
-type noticeSeverity int
-
-const (
-	noticeNote noticeSeverity = iota
-	noticeWarning
-)

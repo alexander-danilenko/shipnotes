@@ -15,7 +15,7 @@ func TestFinalize_ExpandsEnvReferences(t *testing.T) {
 			"  filter:\n    jql: project = $NOT_A_REF and x\n",
 	})
 
-	config, err := Finalize(files, nil)
+	config, err := finalize(files, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +32,7 @@ func TestFinalize_ExpandsEnvReferences(t *testing.T) {
 func TestFinalize_UnsetEnvReferenceNamesKeyAndVariable(t *testing.T) {
 	files := mustLoad(t, map[string]string{".shipnotes.yml": "jira:\n  token: ${SHIPNOTES_TEST_UNSET}\n"})
 
-	_, err := Finalize(files, nil)
+	_, err := finalize(files, nil)
 
 	problems := gateError(t, err, GateOverrides).Problems
 	if len(problems) != 1 || problems[0].Path != "jira.token" || problems[0].Line != 2 ||

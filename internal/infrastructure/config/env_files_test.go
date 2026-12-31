@@ -1,11 +1,9 @@
-package config_test
+package config
 
 import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/config"
 )
 
 // envFileVar is the variable the env-file tests read. It is not a config key,
@@ -14,10 +12,10 @@ const envFileVar = "SHIPNOTES_TEST_ENV_FILE_VALUE"
 
 // repoWithEnvFiles writes a config and the named env files (each setting
 // envFileVar to its own name) into a temp repo root and loads the config.
-func repoWithEnvFiles(t *testing.T, configBody string, envFiles ...string) config.Files {
+func repoWithEnvFiles(t *testing.T, configBody string, envFiles ...string) configFiles {
 	t.Helper()
 
-	// LoadEnvFiles writes into the real environment via os.Setenv, which
+	// loadConfiguredEnvFiles writes into the real environment via os.Setenv, which
 	// t.Setenv cannot restore, so unset the variable when the test finishes.
 	t.Cleanup(func() { _ = os.Unsetenv(envFileVar) })
 
@@ -32,15 +30,15 @@ func repoWithEnvFiles(t *testing.T, configBody string, envFiles ...string) confi
 		}
 	}
 
-	files, err := config.LoadFiles(dir)
+	files, err := loadFiles(dir)
 	if err != nil {
-		t.Fatalf("LoadFiles: %v", err)
+		t.Fatalf("loadFiles: %v", err)
 	}
 
 	return files
 }
 
-func TestLoadEnvFiles(t *testing.T) {
+func TestLoadConfiguredEnvFiles(t *testing.T) {
 	tests := []struct {
 		name      string
 		config    string
@@ -88,19 +86,14 @@ func TestLoadEnvFiles(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			files := repoWithEnvFiles(t, test.config, test.envFiles...)
 
-			var overrides []config.Override
+			var overrides []Override
 
 			for _, arg := range test.overrides {
-				override, ok := config.FlagOverride(arg)
-				if !ok {
-					t.Fatalf("FlagOverride(%q) not recognized", arg)
-				}
-
-				overrides = append(overrides, override)
+				overrides = append(overrides, mustFlag(t, arg))
 			}
 
-			if err := config.LoadEnvFiles(files, overrides); err != nil {
-				t.Fatalf("LoadEnvFiles: %v", err)
+			if err := loadConfiguredEnvFiles(files, overrides); err != nil {
+				t.Fatalf("loadConfiguredEnvFiles: %v", err)
 			}
 
 			if got := os.Getenv(envFileVar); got != test.want {

@@ -70,7 +70,7 @@ type checker struct {
 	gate     Gate
 	root     *yaml.Node
 	from     sources
-	owners   map[*yaml.Node]*Document
+	owners   map[*yaml.Node]*configDocument
 	problems []Problem
 
 	// ticketsOff is true at gate 3 when jira.enabled is false; the rule walk

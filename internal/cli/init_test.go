@@ -96,12 +96,7 @@ func TestInitRefusesUnknownTemplate(t *testing.T) {
 // Every template passes all three gates once the Jira credentials it leaves
 // to the environment are set, and pins $schema to the release.
 func TestEveryTemplateIsValid(t *testing.T) {
-	credentials := config.EnvOverrides(func(name string) (string, bool) {
-		values := map[string]string{"SHIPNOTES_JIRA_EMAIL": "me@acme.com", "SHIPNOTES_JIRA_TOKEN": "t"}
-		value, ok := values[name]
-
-		return value, ok
-	})
+	credentials := jiraCredentials()
 
 	for _, name := range templates.Names() {
 		t.Run(name, func(t *testing.T) {
@@ -117,6 +112,7 @@ func TestEveryTemplateIsValid(t *testing.T) {
 // loadTemplate writes the named template and runs it through all three gates.
 func loadTemplate(t *testing.T, name string, overrides []config.Override) config.Config {
 	t.Helper()
+	isolateEnv(t)
 
 	dir := t.TempDir()
 
@@ -129,14 +125,9 @@ func loadTemplate(t *testing.T, name string, overrides []config.Override) config
 		t.Errorf("the $schema line does not name the release:\n%s", text)
 	}
 
-	files, err := config.LoadFiles(dir)
+	cfg, _, err := config.Load(dir, overrides)
 	if err != nil {
-		t.Fatalf("gates 1-2: %v", err)
-	}
-
-	cfg, err := config.Finalize(files, overrides)
-	if err != nil {
-		t.Fatalf("gate 3: %v", err)
+		t.Fatal(err)
 	}
 
 	return cfg
@@ -186,9 +177,7 @@ func TestConventionalTemplatesGroupConventionalCommits(t *testing.T) {
 
 // The Jira templates find the ticket key where their commits put it.
 func TestJiraTemplatesFindTicketKeys(t *testing.T) {
-	credentials := config.EnvOverrides(func(name string) (string, bool) {
-		return "me@acme.com", name == "SHIPNOTES_JIRA_EMAIL" || name == "SHIPNOTES_JIRA_TOKEN"
-	})
+	credentials := jiraCredentials()
 
 	tests := []struct{ template, subject, want string }{
 		{"jira_simple", "PROJ-123 Fix the login page", "PROJ-123"},
@@ -220,6 +209,8 @@ func TestJiraTemplatesFindTicketKeys(t *testing.T) {
 // A rule read from YAML combines and + not, as the revert example does, and
 // its add_group and tag actions both reach the domain rule.
 func TestRoutingRuleFromYAML(t *testing.T) {
+	isolateEnv(t)
+
 	dir := t.TempDir()
 
 	rules := "routing:\n  - and:\n      - subject: /^revert\\b/i\n      - not: {subject: /^reapply\\b/i}\n" +
@@ -228,12 +219,7 @@ func TestRoutingRuleFromYAML(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	files, err := config.LoadFiles(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	cfg, err := config.Finalize(files, nil)
+	cfg, _, err := config.Load(dir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

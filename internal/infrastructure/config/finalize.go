@@ -18,13 +18,13 @@ func failGate(gate Gate, problems []Problem) error {
 	return &ValidationError{Gate: gate, Problems: problems}
 }
 
-// Finalize applies the overrides (env first, then flags) to the files'
+// finalize applies the overrides (env first, then flags) to the files'
 // merged config and runs gate 3: every rule of gates 1 and 2 again, plus the
 // values a run requires, which are checked only here because they usually come
 // from the local file or the environment. A value that is wholly $NAME or
 // ${NAME} is replaced by that environment variable first. The returned Config
 // is ready to use.
-func Finalize(files Files, overrides []Override) (Config, error) {
+func finalize(files configFiles, overrides []Override) (Config, error) {
 	final, problems := applyOverrides(files.Merged, overrides)
 
 	check := newChecker(GateOverrides, final, sources{files: files.documents(), overrides: overrides})

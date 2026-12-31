@@ -30,13 +30,13 @@ const (
 	OpPrepend Op = "^="
 )
 
-// EnvOverrides returns the overrides set in the environment, read through
+// envOverrides returns the overrides set in the environment, read through
 // lookup (os.LookupEnv in production). For each known key it reads
 // SHIPNOTES_<KEY>, then SHIPNOTES_<KEY>__PREPEND, then SHIPNOTES_<KEY>__APPEND,
 // in key order, so the result does not depend on the environment's order. A
 // variable set to the empty string counts as set. Other SHIPNOTES_* variables
 // are ignored, because the environment is shared with other tools.
-func EnvOverrides(lookup func(string) (string, bool)) []Override {
+func envOverrides(lookup func(string) (string, bool)) []Override {
 	forms := []struct {
 		suffix string
 		op     Op

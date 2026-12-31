@@ -13,9 +13,9 @@ func TestLoadFiles_LocalScalarOverridesKeyByKey(t *testing.T) {
 		".shipnotes.local.yml": "jira:\n  filter:\n    jql: project = B\n",
 	})
 
-	files, err := LoadFiles(dir)
+	files, err := loadFiles(dir)
 	if err != nil {
-		t.Fatalf("LoadFiles: %v", err)
+		t.Fatalf("loadFiles: %v", err)
 	}
 
 	want := Jira{
@@ -36,9 +36,9 @@ func TestLoadFiles_LocalArrayReplacesWhole(t *testing.T) {
 		".shipnotes.local.yml": "routing:\n  - subject: /^chore/\n    actions: [skip]\n",
 	})
 
-	files, err := LoadFiles(dir)
+	files, err := loadFiles(dir)
 	if err != nil {
-		t.Fatalf("LoadFiles: %v", err)
+		t.Fatalf("loadFiles: %v", err)
 	}
 
 	rules := files.Config.Routing
@@ -62,9 +62,9 @@ func TestLoadFiles_EmptySectionKeepsTheDefaults(t *testing.T) {
 		".shipnotes.yml": "markdown:\n  # template: |\njira:\n  # enabled: true\n",
 	})
 
-	files, err := LoadFiles(dir)
+	files, err := loadFiles(dir)
 	if err != nil {
-		t.Fatalf("LoadFiles: %v", err)
+		t.Fatalf("loadFiles: %v", err)
 	}
 
 	if files.Config.Markdown.Template == "" {
@@ -82,9 +82,9 @@ func TestMergeNodes_KeepsLineNumbersAndInputs(t *testing.T) {
 		".shipnotes.local.yml": "\n\ngit:\n  remote: upstream\n",
 	})
 
-	files, err := LoadFiles(dir)
+	files, err := loadFiles(dir)
 	if err != nil {
-		t.Fatalf("LoadFiles: %v", err)
+		t.Fatalf("loadFiles: %v", err)
 	}
 
 	// git.remote comes from the local file, at its line 4; github.repo from the main file, at line 2.

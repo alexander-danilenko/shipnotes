@@ -21,6 +21,7 @@ import (
 
 	"github.com/alexander-danilenko/shipnotes/internal/application"
 	"github.com/alexander-danilenko/shipnotes/internal/domain/notes"
+	"github.com/alexander-danilenko/shipnotes/internal/domain/report"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/config"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/terminal"
 )
@@ -195,33 +196,13 @@ func usageError(console *terminal.Console, err error) int {
 	return exitError
 }
 
-// loadConfig reads the config files over the embedded default (gates 1 and 2),
-// notes when there is no .shipnotes.yml, loads the env files, and
-// applies the env and flag overrides (gate 3), in that order (R7): env
-// overrides first, so a flag wins.
+// loadConfig loads the config and prints its notices, before the caller sees
+// an error, so a warning that came first is still shown.
 func loadConfig(console *terminal.Console, opts options, repoDir string) (config.Config, error) {
-	files, err := config.LoadFiles(repoDir)
-	if err != nil {
-		return config.Config{}, err
-	}
+	cfg, notices, err := config.Load(repoDir, opts.overrides)
+	printNotices(console, notices)
 
-	if files.Main == nil {
-		console.Dim("No .shipnotes.yml found; using an empty config. Run 'shipnotes init <template>' to group commits.")
-	}
-
-	if warning, ok := config.CommittedTokenWarning(files.Main); ok {
-		console.Warn("⚠️  " + warning)
-	}
-
-	// env_files itself may be overridden, so the overrides are read twice:
-	// once to find the env files, and again with the variables they set.
-	if err := config.LoadEnvFiles(files, append(config.EnvOverrides(os.LookupEnv), opts.overrides...)); err != nil {
-		return config.Config{}, err
-	}
-
-	overrides := append(config.EnvOverrides(os.LookupEnv), opts.overrides...)
-
-	return config.Finalize(files, overrides)
+	return cfg, err
 }
 
 // outputSchemaURL is the JSON Schema of the JSON output, pinned to the tag of
@@ -257,14 +238,14 @@ func schemaRef(version string) string {
 	return "v" + version
 }
 
-// printNotices shows the resolver's notices in order: a warning with a warning
-// sign, a note dimmed.
-func printNotices(console *terminal.Console, notices []notice) {
+// printNotices shows the notices in order: a warning with a warning sign,
+// a note dimmed.
+func printNotices(console *terminal.Console, notices []report.Notice) {
 	for _, notice := range notices {
-		if notice.severity == noticeWarning {
-			console.Warn("⚠️  " + notice.text)
+		if notice.Severity == report.Warning {
+			console.Warn("⚠️  " + notice.Text)
 		} else {
-			console.Dim(notice.text)
+			console.Dim(notice.Text)
 		}
 	}
 }

@@ -8,12 +8,12 @@ import (
 )
 
 // mustLoad runs gates 1 and 2 and fails the test on any problem.
-func mustLoad(t *testing.T, files map[string]string) Files {
+func mustLoad(t *testing.T, files map[string]string) configFiles {
 	t.Helper()
 
-	loaded, err := LoadFiles(writeFiles(t, files))
+	loaded, err := loadFiles(writeFiles(t, files))
 	if err != nil {
-		t.Fatalf("LoadFiles: %v", err)
+		t.Fatalf("loadFiles: %v", err)
 	}
 
 	return loaded
@@ -41,7 +41,7 @@ func TestGate1_RemovedFilterGroupPointsAtRoutingRule(t *testing.T) {
 		".shipnotes.yml": "jira:\n  filter:\n    jql: fixVersion = earliestUnreleasedVersion(PROJ)\n    group: Outside\n",
 	})
 
-	_, err := LoadFiles(dir)
+	_, err := loadFiles(dir)
 
 	problems := gateError(t, err, GatePrimary).Problems
 	if len(problems) != 1 || problems[0].Path != "jira.filter.group" || problems[0].Line != 4 ||
@@ -53,7 +53,7 @@ func TestGate1_RemovedFilterGroupPointsAtRoutingRule(t *testing.T) {
 func TestGate3_RemovedFilterGroupFlagPointsAtRoutingRule(t *testing.T) {
 	files := mustLoad(t, map[string]string{".shipnotes.yml": "jira:\n  filter:\n    jql: x\n"})
 
-	_, err := Finalize(files, []Override{mustFlag(t, "--jira.filter.group=Outside")})
+	_, err := finalize(files, []Override{mustFlag(t, "--jira.filter.group=Outside")})
 
 	problems := gateError(t, err, GateOverrides).Problems
 	if len(problems) != 1 || problems[0].Path != "jira.filter.group" ||
@@ -76,7 +76,7 @@ func TestGate1_RemovedKeysPointAtReplacement(t *testing.T) {
 	}
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
-			_, err := LoadFiles(writeFiles(t, map[string]string{".shipnotes.yml": test.content}))
+			_, err := loadFiles(writeFiles(t, map[string]string{".shipnotes.yml": test.content}))
 
 			problems := gateError(t, err, GatePrimary).Problems
 			if len(problems) != 1 || problems[0].Path != test.path ||
@@ -103,7 +103,7 @@ func TestGate1_RoutingShapeProblems(t *testing.T) {
 	}
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
-			_, err := LoadFiles(writeFiles(t, map[string]string{
+			_, err := loadFiles(writeFiles(t, map[string]string{
 				".shipnotes.yml": "routing:\n  - " + test.rule + "\n    actions: [skip]\n",
 			}))
 
@@ -134,9 +134,9 @@ func TestRuleIDs(t *testing.T) {
 	}
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
-			cfg, err := Finalize(mustLoad(t, map[string]string{".shipnotes.yml": "routing:\n" + test.routing}), nil)
+			cfg, err := finalize(mustLoad(t, map[string]string{".shipnotes.yml": "routing:\n" + test.routing}), nil)
 			if err != nil {
-				t.Fatalf("Finalize: %v", err)
+				t.Fatalf("finalize: %v", err)
 			}
 
 			got := make([]string, 0, len(cfg.Routing))
@@ -174,7 +174,7 @@ func TestGate1_RuleNameProblems(t *testing.T) {
 	}
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
-			_, err := LoadFiles(writeFiles(t, map[string]string{".shipnotes.yml": "routing:\n" + test.routing}))
+			_, err := loadFiles(writeFiles(t, map[string]string{".shipnotes.yml": "routing:\n" + test.routing}))
 
 			problems := gateError(t, err, GatePrimary).Problems
 			if len(problems) != 1 || problems[0].Path != test.path || problems[0].Line != test.line ||
@@ -189,7 +189,7 @@ func TestGate1_RuleNameProblems(t *testing.T) {
 func TestGate3_RuleNameFromFlagIsCheckedAgainstTheFile(t *testing.T) {
 	files := mustLoad(t, map[string]string{".shipnotes.yml": "routing:\n  - name: deps\n    actions: [skip]\n"})
 
-	_, err := Finalize(files, []Override{mustFlag(t, `--routing+=[{"name":"deps","actions":["break"]}]`)})
+	_, err := finalize(files, []Override{mustFlag(t, `--routing+=[{"name":"deps","actions":["break"]}]`)})
 
 	problems := gateError(t, err, GateOverrides).Problems
 	if len(problems) != 1 || problems[0].Path != "routing[1].name" || problems[0].Source != "flag --routing+=" ||
@@ -201,7 +201,7 @@ func TestGate3_RuleNameFromFlagIsCheckedAgainstTheFile(t *testing.T) {
 func TestGate1_RoutingRuleNotAMap(t *testing.T) {
 	dir := writeFiles(t, map[string]string{".shipnotes.yml": "routing:\n  - actions: [skip]\n  - skip\n"})
 
-	_, err := LoadFiles(dir)
+	_, err := loadFiles(dir)
 
 	problems := gateError(t, err, GatePrimary).Problems
 	want := Problem{
@@ -227,7 +227,7 @@ func TestGate1_RepeatedConditionKey(t *testing.T) {
 	}
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
-			_, err := LoadFiles(writeFiles(t, map[string]string{
+			_, err := loadFiles(writeFiles(t, map[string]string{
 				".shipnotes.yml": "routing:\n  - " + test.rule + "\n    actions: [skip]\n",
 			}))
 
@@ -240,7 +240,7 @@ func TestGate1_RepeatedConditionKey(t *testing.T) {
 }
 
 func TestGate1_UnknownPreprocessor(t *testing.T) {
-	_, err := LoadFiles(writeFiles(t, map[string]string{".shipnotes.yml": "preprocessors: [github_links]\n"}))
+	_, err := loadFiles(writeFiles(t, map[string]string{".shipnotes.yml": "preprocessors: [github_links]\n"}))
 
 	problems := gateError(t, err, GatePrimary).Problems
 	if len(problems) != 1 || problems[0].Path != "preprocessors[0]" || !strings.Contains(problems[0].Message, "github_links") {
@@ -249,7 +249,7 @@ func TestGate1_UnknownPreprocessor(t *testing.T) {
 }
 
 func TestGate1_UnknownFailOnCheck(t *testing.T) {
-	_, err := LoadFiles(writeFiles(t, map[string]string{".shipnotes.yml": "fail_on: [filter_mismatch]\n"}))
+	_, err := loadFiles(writeFiles(t, map[string]string{".shipnotes.yml": "fail_on: [filter_mismatch]\n"}))
 
 	problems := gateError(t, err, GatePrimary).Problems
 	if len(problems) != 1 || problems[0].Path != "fail_on[0]" || !strings.Contains(problems[0].Message, "filter_mismatch") {
@@ -271,7 +271,7 @@ func TestGate3_MissingTicketsCheckNeedsJiraAndFilter(t *testing.T) {
 
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
-			_, err := Finalize(mustLoad(t, map[string]string{".shipnotes.yml": test.file}), nil)
+			_, err := finalize(mustLoad(t, map[string]string{".shipnotes.yml": test.file}), nil)
 			if test.want == "" {
 				if err != nil {
 					t.Fatalf("err = %v, want none", err)
@@ -303,8 +303,8 @@ routing:
     actions: [{add_group: Outside}]
 `})
 
-	if _, err := Finalize(files, nil); err != nil {
-		t.Errorf("Finalize: %v", err)
+	if _, err := finalize(files, nil); err != nil {
+		t.Errorf("finalize: %v", err)
 	}
 }
 
@@ -324,7 +324,7 @@ func TestGates_TokenInLocalFile(t *testing.T) {
 			// Gates 1 and 2 pass with no token anywhere in the files.
 			files := mustLoad(t, map[string]string{".shipnotes.yml": main, ".shipnotes.local.yml": test.local})
 
-			config, err := Finalize(files, nil)
+			config, err := finalize(files, nil)
 
 			if !test.wantErr {
 				if err != nil || config.Jira.Token != "secret" {
@@ -357,7 +357,7 @@ func TestGate3_TicketConditionWithJiraOffNamesRuleIndex(t *testing.T) {
 preprocessors: [jira_markdown_links]
 `})
 
-	_, err := Finalize(files, nil)
+	_, err := finalize(files, nil)
 
 	problems := gateError(t, err, GateOverrides).Problems
 
@@ -384,7 +384,7 @@ func TestGates_TicketConditionWithJiraOffWaitsForGate3(t *testing.T) {
 		".shipnotes.local.yml": "jira:\n  enabled: false\n",
 	})
 
-	_, err := Finalize(files, nil)
+	_, err := finalize(files, nil)
 
 	problems := gateError(t, err, GateOverrides).Problems
 	if len(problems) != 1 || problems[0].Path != "routing[0].ticket_status_label" {
@@ -405,7 +405,7 @@ func TestGate1_RegexProblems(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			rules := strings.Repeat("  - actions: [skip]\n", 3)
 
-			_, err := LoadFiles(writeFiles(t, map[string]string{
+			_, err := loadFiles(writeFiles(t, map[string]string{
 				".shipnotes.yml": "routing:\n" + rules + "  - or:\n      - subject: '" + test.literal + "'\n    actions: [skip]\n",
 			}))
 
@@ -422,18 +422,18 @@ func TestGate1_RegexProblems(t *testing.T) {
 func TestGate3_JiraOffNeedsNoJiraValues(t *testing.T) {
 	files := mustLoad(t, map[string]string{".shipnotes.yml": "jira:\n  base_url: ''\n"})
 
-	if _, err := Finalize(files, nil); err != nil {
+	if _, err := finalize(files, nil); err != nil {
 		t.Errorf("err = %v, want none", err)
 	}
 }
 
 func TestGate3_JiraOnRequiresValuesPointingAtEnabled(t *testing.T) {
 	files := mustLoad(t, map[string]string{".shipnotes.yml": "{}\n"})
-	env := EnvOverrides(func(name string) (string, bool) {
+	env := envOverrides(func(name string) (string, bool) {
 		return "true", name == "SHIPNOTES_JIRA_ENABLED"
 	})
 
-	_, err := Finalize(files, env)
+	_, err := finalize(files, env)
 
 	problems := gateError(t, err, GateOverrides).Problems
 	paths := make([]string, 0, len(problems))
@@ -454,7 +454,7 @@ func TestGate3_JiraOnRequiresValuesPointingAtEnabled(t *testing.T) {
 func TestGate3_OverrideTypeErrorNamesOverride(t *testing.T) {
 	files := mustLoad(t, map[string]string{".shipnotes.yml": "{}\n"})
 
-	_, err := Finalize(files, []Override{
+	_, err := finalize(files, []Override{
 		mustFlag(t, "--jira.enabled=hunter2"),
 		mustFlag(t, `--routing=[{"subjet": "/x/", "actions": ["skip"]}]`),
 	})
@@ -476,9 +476,9 @@ func TestGate3_OverrideTypeErrorNamesOverride(t *testing.T) {
 func TestGate3_JiraFieldSourcesNameFileLineAndOverride(t *testing.T) {
 	files := mustLoad(t, map[string]string{".shipnotes.yml": "jira:\n  fields:\n    - flagged: Flagged\n"})
 
-	config, err := Finalize(files, []Override{mustFlag(t, `--jira.fields+=[{"team": "customfield_1"}]`)})
+	config, err := finalize(files, []Override{mustFlag(t, `--jira.fields+=[{"team": "customfield_1"}]`)})
 	if err != nil {
-		t.Fatalf("Finalize: %v", err)
+		t.Fatalf("finalize: %v", err)
 	}
 
 	want := []JiraField{
@@ -491,7 +491,7 @@ func TestGate3_JiraFieldSourcesNameFileLineAndOverride(t *testing.T) {
 }
 
 func TestGate1_JiraFieldShape(t *testing.T) {
-	_, err := LoadFiles(writeFiles(t, map[string]string{".shipnotes.yml": "jira:\n  fields: [flagged]\n"}))
+	_, err := loadFiles(writeFiles(t, map[string]string{".shipnotes.yml": "jira:\n  fields: [flagged]\n"}))
 
 	if err == nil || !strings.Contains(err.Error(), "a Jira field must be one `alias: field` entry") {
 		t.Errorf("err = %v, want the jira.fields shape problem", err)
@@ -499,7 +499,7 @@ func TestGate1_JiraFieldShape(t *testing.T) {
 }
 
 func TestGate1_ReportsEveryProblemTogether(t *testing.T) {
-	_, err := LoadFiles(writeFiles(t, map[string]string{".shipnotes.yml": `jira:
+	_, err := loadFiles(writeFiles(t, map[string]string{".shipnotes.yml": `jira:
   filter:
     jql: x
 routing:
@@ -530,7 +530,7 @@ func TestGate2_ProblemFromLocalFileNamesLocalFile(t *testing.T) {
 		".shipnotes.local.yml": "jira:\n  filter:\n    group: Out\n",
 	})
 
-	_, err := LoadFiles(dir)
+	_, err := loadFiles(dir)
 
 	problems := gateError(t, err, GateFileSystem).Problems
 	if len(problems) != 1 || problems[0].Source != filepath.Join(dir, ".shipnotes.local.yml") || problems[0].Line != 3 {
@@ -558,7 +558,7 @@ func TestGate1_MarkdownTemplateParseErrorNamesTheFileLine(t *testing.T) {
 	config := "groups: []\nmarkdown:\n  template: |\n    # Release notes\n    {% for group_name in groups_order %}\n    ## {{ group_name }}\n"
 	dir := writeFiles(t, map[string]string{".shipnotes.yml": config})
 
-	_, err := LoadFiles(dir)
+	_, err := loadFiles(dir)
 
 	problems := gateError(t, err, GatePrimary).Problems
 	if len(problems) != 1 {
@@ -574,11 +574,11 @@ func TestGate1_MarkdownTemplateParseErrorNamesTheFileLine(t *testing.T) {
 
 func TestGate3_MarkdownTemplateFromEnvNamesEnvVar(t *testing.T) {
 	files := mustLoad(t, map[string]string{".shipnotes.yml": "groups: []\n"})
-	env := EnvOverrides(func(name string) (string, bool) {
+	env := envOverrides(func(name string) (string, bool) {
 		return "{% for group_name in groups_order %}", name == "SHIPNOTES_MARKDOWN_TEMPLATE"
 	})
 
-	_, err := Finalize(files, env)
+	_, err := finalize(files, env)
 
 	problems := gateError(t, err, GateOverrides).Problems
 	if len(problems) != 1 || problems[0].Source != "env SHIPNOTES_MARKDOWN_TEMPLATE" ||
@@ -593,7 +593,7 @@ func TestGate2_LocalMarkdownTemplateReplacesMain(t *testing.T) {
 		".shipnotes.local.yml": "markdown:\n  template: |\n    local\n",
 	})
 
-	config, err := Finalize(files, nil)
+	config, err := finalize(files, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -606,7 +606,7 @@ func TestGate2_LocalMarkdownTemplateReplacesMain(t *testing.T) {
 func TestGate3_JiraLinksPreprocessorNeedsJira(t *testing.T) {
 	files := mustLoad(t, map[string]string{".shipnotes.yml": "preprocessors: [jira_markdown_links]\n"})
 
-	_, err := Finalize(files, nil)
+	_, err := finalize(files, nil)
 
 	problems := gateError(t, err, GateOverrides).Problems
 	if len(problems) != 1 || problems[0].Path != "preprocessors[0]" {

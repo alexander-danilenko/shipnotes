@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/alexander-danilenko/shipnotes/internal/domain/notes"
+	"github.com/alexander-danilenko/shipnotes/internal/domain/report"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/config"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/git"
 )
@@ -19,6 +20,14 @@ const (
 	inferredShippedRefNote = "Reading already-released work from origin/main " +
 		"(the repository's default branch; set git.shipped_ref to change it)."
 )
+
+func note(text string) report.Notice {
+	return report.Notice{Severity: report.Note, Text: text}
+}
+
+func warning(text string) report.Notice {
+	return report.Notice{Severity: report.Warning, Text: text}
+}
 
 // fakeLookups describes what each fake git lookup returns. A nil field means
 // the lookup must not be called: the fake fails the test when it is.
@@ -173,7 +182,7 @@ func TestResolve(t *testing.T) {
 				githubBaseURL: "https://github.com/acme/widgets",
 				shippedRef:    "origin/release",
 				rangeStart:    "v1.0.0",
-				notices:       []notice{{noticeNote, "Reading already-released work from origin/release."}},
+				notices:       []report.Notice{note("Reading already-released work from origin/release.")},
 			},
 		},
 		{
@@ -192,7 +201,7 @@ func TestResolve(t *testing.T) {
 				githubBaseURL: "https://github.com/acme/inferred",
 				shippedRef:    "origin/main",
 				rangeStart:    "v1.0.0",
-				notices:       []notice{{noticeNote, "Reading already-released work from origin/main."}},
+				notices:       []report.Notice{note("Reading already-released work from origin/main.")},
 			},
 		},
 		{
@@ -203,9 +212,9 @@ func TestResolve(t *testing.T) {
 			want: repositoryContext{
 				shippedRef: "origin/main",
 				rangeStart: "v1.0.0",
-				notices: []notice{
-					{noticeWarning, noRepositoryWarning},
-					{noticeNote, "Reading already-released work from origin/main."},
+				notices: []report.Notice{
+					warning(noRepositoryWarning),
+					note("Reading already-released work from origin/main."),
 				},
 			},
 		},
@@ -218,10 +227,10 @@ func TestResolve(t *testing.T) {
 				githubBaseURL: "https://gitlab.com/acme/widgets",
 				shippedRef:    "origin/main",
 				rangeStart:    "v1.0.0",
-				notices: []notice{
-					{noticeWarning, "https://gitlab.com/acme/widgets is not on github.com; commit and " +
-						"pull-request links use GitHub's URL format and may not resolve for this host."},
-					{noticeNote, "Reading already-released work from origin/main."},
+				notices: []report.Notice{
+					warning("https://gitlab.com/acme/widgets is not on github.com; commit and " +
+						"pull-request links use GitHub's URL format and may not resolve for this host."),
+					note("Reading already-released work from origin/main."),
 				},
 			},
 		},
@@ -249,7 +258,7 @@ func TestResolve(t *testing.T) {
 				githubBaseURL: "https://github.com/acme/widgets",
 				shippedRef:    "origin/main",
 				rangeStart:    "v1.0.0",
-				notices:       []notice{{noticeNote, "Reading already-released work from origin/main."}},
+				notices:       []report.Notice{note("Reading already-released work from origin/main.")},
 			},
 		},
 		{
@@ -265,7 +274,7 @@ func TestResolve(t *testing.T) {
 			lookups:       fakeLookups{remoteBaseURL: new("")},
 			gitConfig:     config.Git{ShippedRef: "-bad-ref"},
 			positionalRef: "v1.0.0",
-			want:          repositoryContext{notices: []notice{{noticeWarning, noRepositoryWarning}}},
+			want:          repositoryContext{notices: []report.Notice{warning(noRepositoryWarning)}},
 			wantErr: `could not use git.shipped_ref "-bad-ref": ` +
 				`expected a branch or tag name such as "origin/main"`,
 		},
@@ -278,7 +287,7 @@ func TestResolve(t *testing.T) {
 				githubBaseURL: "https://github.com/acme/widgets",
 				shippedRef:    "origin/main",
 				rangeStart:    "v1.0.0",
-				notices:       []notice{{noticeNote, inferredShippedRefNote}},
+				notices:       []report.Notice{note(inferredShippedRefNote)},
 			},
 		},
 		{
@@ -289,7 +298,7 @@ func TestResolve(t *testing.T) {
 			want: repositoryContext{
 				githubBaseURL: "https://github.com/acme/widgets",
 				rangeStart:    "v1.0.0",
-				notices:       []notice{{noticeWarning, noReleaseBranchWarning}},
+				notices:       []report.Notice{warning(noReleaseBranchWarning)},
 			},
 		},
 		{
@@ -300,7 +309,7 @@ func TestResolve(t *testing.T) {
 				githubBaseURL: "https://github.com/acme/widgets",
 				shippedRef:    "origin/main",
 				rangeStart:    "abc123",
-				notices:       []notice{{noticeNote, "Reading already-released work from origin/main."}},
+				notices:       []report.Notice{note("Reading already-released work from origin/main.")},
 			},
 		},
 		{
@@ -313,7 +322,7 @@ func TestResolve(t *testing.T) {
 				githubBaseURL: "https://github.com/acme/widgets",
 				shippedRef:    "origin/main",
 				rangeStart:    "v1.0.0",
-				notices:       []notice{{noticeNote, "Reading already-released work from origin/main."}},
+				notices:       []report.Notice{note("Reading already-released work from origin/main.")},
 			},
 		},
 		{
@@ -325,9 +334,9 @@ func TestResolve(t *testing.T) {
 				githubBaseURL: "https://github.com/acme/widgets",
 				shippedRef:    "origin/main",
 				rangeStart:    "deadbeef",
-				notices: []notice{
-					{noticeNote, "Reading already-released work from origin/main."},
-					{noticeNote, "Starting after the last release tag, v1.2.3."},
+				notices: []report.Notice{
+					note("Reading already-released work from origin/main."),
+					note("Starting after the last release tag, v1.2.3."),
 				},
 			},
 		},
@@ -378,7 +387,7 @@ func TestResolveTagErrorPassesThrough(t *testing.T) {
 		t.Fatalf("error = %v, want git.ErrNoRangeStart", err)
 	}
 
-	want := []notice{{noticeWarning, noReleaseBranchWarning}}
+	want := []report.Notice{warning(noReleaseBranchWarning)}
 	if !slices.Equal(got.notices, want) {
 		t.Errorf("notices = %+v, want %+v", got.notices, want)
 	}

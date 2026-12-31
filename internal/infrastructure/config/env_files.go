@@ -1,7 +1,7 @@
 package config
 
-// LoadEnvFiles copies the variables of every file in env_files into the
-// process environment, so EnvOverrides sees them as if they were real
+// loadConfiguredEnvFiles copies the variables of every file in env_files into
+// the process environment, so envOverrides sees them as if they were real
 // environment variables. The list is read from the config files with
 // overrides applied, so SHIPNOTES_ENV_FILES and --env_files= can change it.
 //
@@ -10,9 +10,9 @@ package config
 // is relative to the config file's folder, the project directory; `~/` is the
 // home folder. The default list, `.env`, is in the default config. A missing
 // file is skipped, so a list can name optional files; a file that exists but
-// cannot be read is an error. Call it once, before EnvOverrides.
-func LoadEnvFiles(files Files, overrides []Override) error {
-	// A bad override is reported by Finalize at gate 3, with its source.
+// cannot be read is an error. Call it once, before envOverrides.
+func loadConfiguredEnvFiles(files configFiles, overrides []Override) error {
+	// A bad override is reported by finalize at gate 3, with its source.
 	root, _ := applyOverrides(files.Merged, overrides)
 
 	var paths []string

@@ -5,9 +5,10 @@
 // validation gates, and produces a Config the cli turns into the run's
 // settings.
 //
-// The flow is LoadFiles (gates 1 and 2), then LoadEnvFiles, then Finalize with
-// EnvOverrides and the flag overrides (gate 3). Each gate reports every problem
-// at once, with its key and source, so the user can fix them in a single pass.
+// Load is the one entry point. It runs loadFiles (gates 1 and 2), then
+// loadConfiguredEnvFiles, then finalize with the env and the flag overrides
+// (gate 3). Each gate reports every problem at once, with its key and source,
+// so the user can fix them in a single pass.
 //
 // The yaml tags of Config and the types it holds are the config file format. A
 // test keeps them in step with schema/shipnotes.schema.json.
