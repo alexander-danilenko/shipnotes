@@ -182,25 +182,57 @@ func TestParseGithubSpec(t *testing.T) {
 	}
 }
 
-func TestMatchingRemote(t *testing.T) {
+func TestFindGithubRepository(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is not installed; skipping integration test")
 	}
 
-	dir := t.TempDir()
-	runGit(t, dir, "init", "-b", "master")
-	runGit(t, dir, "remote", "add", "origin", "https://github.com/me/widgets.git")
-	runGit(t, dir, "remote", "add", "upstream", "https://github.com/Acme/widgets.git")
+	const (
+		fork     = "https://github.com/me/widgets"
+		original = "https://github.com/Acme/widgets"
+	)
 
-	tests := map[string]string{
-		"https://github.com/me/widgets":   "origin",
-		"https://github.com/acme/widgets": "upstream", // case does not matter
-		"https://github.com/acme/other":   "",
+	tests := []struct {
+		name             string
+		origin, upstream string // the remote's URL, or "" for no such remote
+		wantURL          string
+		baseURL, remote  string
+	}{
+		{name: "origin only", origin: fork + ".git", baseURL: fork, remote: "origin"},
+		{name: "upstream only", upstream: original + ".git", baseURL: original, remote: "upstream"},
+		{name: "both", origin: fork, upstream: original, baseURL: fork, remote: "origin"},
+		{name: "origin cannot be parsed", origin: "/srv/mirror", upstream: original, baseURL: original, remote: "upstream"},
+		{name: "neither can be parsed", origin: "/srv/mirror", upstream: "/srv/other"},
+		{name: "no remote"},
+		{name: "github.repo matches origin", origin: fork, upstream: original, wantURL: fork, baseURL: fork, remote: "origin"},
+		{
+			name: "github.repo matches upstream in another case", origin: fork, upstream: original,
+			wantURL: "https://github.com/acme/widgets", baseURL: original, remote: "upstream",
+		},
+		{
+			name: "github.repo matches no remote", origin: fork, upstream: original,
+			wantURL: "https://github.com/acme/other",
+		},
 	}
-	for baseURL, want := range tests {
-		if got := MatchingRemote(t.Context(), dir, baseURL); got != want {
-			t.Errorf("MatchingRemote(%q) = %q, want %q", baseURL, got, want)
-		}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			runGit(t, dir, "init")
+
+			if test.origin != "" {
+				runGit(t, dir, "remote", "add", "origin", test.origin)
+			}
+
+			if test.upstream != "" {
+				runGit(t, dir, "remote", "add", "upstream", test.upstream)
+			}
+
+			baseURL, remote := FindGithubRepository(t.Context(), dir, test.wantURL)
+			if baseURL != test.baseURL || remote != test.remote {
+				t.Errorf("got (%q, %q), want (%q, %q)", baseURL, remote, test.baseURL, test.remote)
+			}
+		})
 	}
 }
 

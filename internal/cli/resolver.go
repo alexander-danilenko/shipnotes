@@ -18,9 +18,10 @@ const rangeEndRef = "HEAD"
 // when the config leaves a value open. The lookups are fields, not direct
 // calls, so a test can replace them with fakes and run no git process.
 type resolver struct {
-	// remoteBaseURL infers the GitHub base URL from the repository's git
-	// remote; it returns "" when none resolves.
-	remoteBaseURL func(ctx context.Context) string
+	// githubRepository finds the GitHub base URL and the name of the git remote
+	// it comes from; both are "" when none resolves. With wantURL set, only a
+	// remote that points there counts.
+	githubRepository func(ctx context.Context, wantURL string) (baseURL, remote string)
 
 	// defaultBranchRef infers the remote's default branch, such as
 	// "origin/main"; it returns "" when none resolves.
@@ -38,8 +39,8 @@ type resolver struct {
 // newResolver returns a resolver whose lookups run git in repoDir.
 func newResolver(repoDir string) resolver {
 	return resolver{
-		remoteBaseURL: func(ctx context.Context) string {
-			return git.InferRemoteBaseURL(ctx, repoDir)
+		githubRepository: func(ctx context.Context, wantURL string) (string, string) {
+			return git.FindGithubRepository(ctx, repoDir, wantURL)
 		},
 		defaultBranchRef: func(ctx context.Context) string {
 			return git.InferDefaultBranchRef(ctx, repoDir)
@@ -96,6 +97,7 @@ func (r resolver) resolve(
 
 // githubBaseURL determines the GitHub web base URL used to build commit and
 // pull-request links: github.repo when set, else the repository's git remote.
+// It also records the name of the remote that points there, when it looked one up.
 //
 // An explicit value that cannot be parsed is fatal: the user named a specific
 // repository and a typo should not be silently ignored. When nothing
@@ -113,8 +115,14 @@ func (r resolver) githubBaseURL(
 		}
 
 		baseURL = parsed
+
+		// Only the GitHub index needs the remote's name, and the lookup can
+		// start an ssh process.
+		if requireGitHub {
+			_, result.githubRemote = r.githubRepository(ctx, baseURL)
+		}
 	} else {
-		baseURL = r.remoteBaseURL(ctx)
+		baseURL, result.githubRemote = r.githubRepository(ctx, "")
 	}
 
 	if requireGitHub {
@@ -245,6 +253,7 @@ func (r resolver) rangeStart(
 // notices to print, in order.
 type repositoryContext struct {
 	githubBaseURL string
+	githubRemote  string // the remote that points at githubBaseURL; "" when none does or none was needed
 	shippedRef    string
 	rangeStart    string
 	run           notes.Run

@@ -22,38 +22,29 @@ var schemePrefix = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9+.-]*://`)
 // "-oProxyCommand=…" into the `ssh -G` argument list (argv flag injection).
 var validHost = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
-// InferRemoteBaseURL inspects the repository's git remote and derives the web
-// base URL from it (e.g. https://github.com/acme/widgets).
+// FindGithubRepository finds the clone's GitHub repository: the first of the
+// remotes "origin" and "upstream" whose URL can be parsed. It returns the
+// repository's web base URL (e.g. https://github.com/acme/widgets) and the name
+// of that remote. With wantURL set, only a remote that points at that base URL
+// counts.
 //
-// It is best-effort: when there is no remote, or its URL cannot be parsed, it
-// returns an empty string (and never an error). This lets the tool work with
-// zero configuration in the common case while still allowing the user to
-// override it with the github.repo key (the --github.repo= flag, or
-// SHIPNOTES_GITHUB_REPO).
-func InferRemoteBaseURL(ctx context.Context, dir string) string {
-	return baseURLFromRemote(ctx, remoteURL(ctx, dir))
-}
-
-// remoteNames lists the remotes that name the repository's own GitHub
-// repository, in the order they are tried: origin, then upstream.
-var remoteNames = []string{"origin", "upstream"}
-
-// MatchingRemote returns the name of the remote ("origin", then "upstream")
-// whose URL points at the repository with web base baseURL, or "" when neither
-// does, as when github.repo names a different repository than the clone's.
-func MatchingRemote(ctx context.Context, dir, baseURL string) string {
-	for _, remote := range remoteNames {
+// It is best-effort: when no remote qualifies, both results are "" (and there
+// is never an error), so the tool works with zero configuration in the common
+// case and the user can still name a repository with the github.repo key.
+func FindGithubRepository(ctx context.Context, dir, wantURL string) (baseURL, remote string) {
+	for _, remote := range []string{"origin", "upstream"} {
 		out, err := gitIn(ctx, dir, "remote", "get-url", remote)
 		if err != nil {
 			continue
 		}
 
-		if found := baseURLFromRemote(ctx, out); found != "" && strings.EqualFold(found, baseURL) {
-			return remote
+		found := baseURLFromRemote(ctx, out)
+		if found != "" && (wantURL == "" || strings.EqualFold(found, wantURL)) {
+			return found, remote
 		}
 	}
 
-	return ""
+	return "", ""
 }
 
 // baseURLFromRemote turns a git remote URL into the repository's web base URL,
@@ -89,7 +80,7 @@ func baseURLFromRemote(ctx context.Context, raw string) string {
 //	org/repo                            (shorthand; assumed to live on github.com)
 //
 // It returns ok=false when the value matches none of these. Unlike
-// InferRemoteBaseURL it does not resolve SSH host aliases (there is no ambient
+// FindGithubRepository it does not resolve SSH host aliases (there is no ambient
 // repository to ask about); a value that needs that should be given as a full
 // URL instead.
 func ParseGithubSpec(spec string) (baseURL string, ok bool) {
@@ -289,23 +280,6 @@ func gitWithEnv(ctx context.Context, dir string, env []string, args ...string) (
 	}
 
 	return stdout.String(), nil
-}
-
-// remoteURL returns the fetch URL of the repository's "origin" remote, falling
-// back to "upstream". It returns an empty string when neither exists.
-func remoteURL(ctx context.Context, dir string) string {
-	for _, remote := range remoteNames {
-		out, err := gitIn(ctx, dir, "remote", "get-url", remote)
-		if err != nil {
-			continue
-		}
-
-		if trimmed := strings.TrimSpace(out); trimmed != "" {
-			return trimmed
-		}
-	}
-
-	return ""
 }
 
 // parseRemoteURL pulls the host, organization, and repository name out of a git

@@ -56,7 +56,7 @@ func newAppModule(
 		return nil, "", err
 	}
 
-	githubIndex := provideGithubIndex(ctx, githubLinks, repoDir, repository.githubBaseURL)
+	githubIndex := provideGithubIndex(githubLinks, repoDir, repository)
 
 	service := application.New(
 		git.New(repoDir, console, repository.shippedRef),
@@ -180,10 +180,10 @@ func provideRenderer(cfg config.Config, format, version string) (notes.Renderer,
 // preprocessor is off, so a run without it asks the remote nothing more.
 //
 //nolint:ireturn // reason: an untyped nil is needed; a nil *git.GithubIndex in the interface would not equal nil.
-func provideGithubIndex(ctx context.Context, githubLinks bool, repoDir, baseURL string) notes.GithubIndex {
+func provideGithubIndex(githubLinks bool, repoDir string, repository repositoryContext) notes.GithubIndex {
 	if !githubLinks {
 		return nil
 	}
 
-	return git.NewGithubIndex(repoDir, git.MatchingRemote(ctx, repoDir, baseURL), baseURL)
+	return git.NewGithubIndex(repoDir, repository.githubRemote, repository.githubBaseURL)
 }

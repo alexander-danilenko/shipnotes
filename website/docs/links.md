@@ -23,7 +23,12 @@ There are two types of links:
 
 ## Link the commit hashes
 
-`shipnotes` finds your GitHub repository from the git remote `origin`. Usually, you do not need to configure it.
+`shipnotes` finds your GitHub repository from your git remotes. Usually, you do not need to configure it. It tries these remotes in this order:
+
+1. `origin`
+2. `upstream`
+
+It uses the first one with the URL of a repository on a server. For example, if `origin` is a local folder, the links go to the repository of `upstream`. `shipnotes` does not try other remotes, and `git.remote` does not change this order.
 
 If `shipnotes` finds no repository, it prints a warning and writes the release notes without links. To correct this, set `github.repo`:
 

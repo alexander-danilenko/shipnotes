@@ -15,7 +15,7 @@ import (
 func TestProvideGithubIndexIsUntypedNilWhenLinksAreOff(t *testing.T) {
 	t.Parallel()
 
-	if index := provideGithubIndex(t.Context(), false, t.TempDir(), "https://github.com/acme/app"); index != nil {
+	if index := provideGithubIndex(false, t.TempDir(), repositoryContext{}); index != nil {
 		t.Errorf("provideGithubIndex(links off) = %#v, want an untyped nil", index)
 	}
 }

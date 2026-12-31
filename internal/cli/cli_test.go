@@ -97,6 +97,7 @@ func releaseRepo(t *testing.T) (repoDir string) {
 type jsonNotes struct {
 	Commits map[string]struct {
 		Topic string `json:"topic"`
+		URL   string `json:"url"`
 	} `json:"commits"`
 	Schema string `json:"$schema"`
 	Groups map[string]struct {
@@ -162,6 +163,25 @@ func TestRunEndToEndJSON(t *testing.T) {
 	for _, group := range []string{"Features", "Fixes", "Chore"} {
 		if len(notes.Groups[group].Commits) != 1 {
 			t.Errorf("group %q has %d commits, want 1", group, len(notes.Groups[group].Commits))
+		}
+	}
+}
+
+// An origin whose URL cannot be parsed, here a local path, leaves the links to
+// upstream.
+func TestRunEndToEndLinksToUpstream(t *testing.T) {
+	repoDir := releaseRepo(t)
+	gitRun(t, repoDir, "remote", "add", "upstream", "https://github.com/acme/widgets.git")
+
+	notes := runJSON(t, repoDir)
+
+	if len(notes.Commits) == 0 {
+		t.Fatal("the notes have no commits")
+	}
+
+	for hash, commit := range notes.Commits {
+		if want := "https://github.com/acme/widgets/commit/" + hash; commit.URL != want {
+			t.Errorf("url of %q = %q, want %q", commit.Topic, commit.URL, want)
 		}
 	}
 }

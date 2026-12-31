@@ -133,7 +133,7 @@
       "additionalProperties": false,
       "properties": {
         "remote": {
-          "description": "The git remote to read tags and the GitHub repository from.",
+          "description": "The git remote with the release tags. Empty means the first remote.",
           "type": "string"
         },
         "last_ref": {
@@ -152,7 +152,7 @@
       "additionalProperties": false,
       "properties": {
         "repo": {
-          "description": "A URL, an SSH remote, or org/repo. Empty means infer it from the git remote.",
+          "description": "A URL, an SSH remote, or org/repo. Empty means infer it from the git remote (origin, then upstream).",
           "type": "string"
         }
       }

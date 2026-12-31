@@ -4,8 +4,9 @@
 // GithubIndex implements the notes.GithubIndex port: it tells which pull
 // requests and commits exist on GitHub.
 //
-// The functions in remote.go infer the GitHub base URL, the default branch and
-// the newest reachable tag, and resolve a ref to its commit.
+// The functions in remote.go find the GitHub repository and the remote it comes
+// from, infer the default branch and the newest reachable tag, and resolve a ref
+// to its commit.
 package git
 
 import (

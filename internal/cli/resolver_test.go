@@ -29,10 +29,14 @@ func warning(text string) report.Notice {
 	return report.Notice{Severity: report.Warning, Text: text}
 }
 
+// githubLookup is the answer of the fake GitHub repository lookup, and the
+// wantURL the lookup must be called with.
+type githubLookup struct{ wantURL, baseURL, remote string }
+
 // fakeLookups describes what each fake git lookup returns. A nil field means
 // the lookup must not be called: the fake fails the test when it is.
 type fakeLookups struct {
-	remoteBaseURL    *string
+	github           *githubLookup
 	defaultBranchRef *string
 	tag, hash        string
 	tagErr           error
@@ -43,14 +47,18 @@ func (f fakeLookups) resolver(t *testing.T) resolver {
 	t.Helper()
 
 	return resolver{
-		remoteBaseURL: func(context.Context) string {
-			if f.remoteBaseURL == nil {
-				t.Error("remote base URL looked up although github.repo is set")
+		githubRepository: func(_ context.Context, wantURL string) (string, string) {
+			if f.github == nil {
+				t.Error("GitHub repository looked up although github.repo is set and no remote is needed")
 
-				return ""
+				return "", ""
 			}
 
-			return *f.remoteBaseURL
+			if wantURL != f.github.wantURL {
+				t.Errorf("GitHub repository looked up with wantURL %q, want %q", wantURL, f.github.wantURL)
+			}
+
+			return f.github.baseURL, f.github.remote
 		},
 		defaultBranchRef: func(context.Context) string {
 			if f.defaultBranchRef == nil {
@@ -194,11 +202,12 @@ func TestResolve(t *testing.T) {
 		},
 		{
 			name:          "github repository inferred from the remote",
-			lookups:       fakeLookups{remoteBaseURL: new("https://github.com/acme/inferred")},
+			lookups:       fakeLookups{github: &githubLookup{baseURL: "https://github.com/acme/inferred", remote: "upstream"}},
 			gitConfig:     config.Git{ShippedRef: "origin/main"},
 			positionalRef: "v1.0.0",
 			want: repositoryContext{
 				githubBaseURL: "https://github.com/acme/inferred",
+				githubRemote:  "upstream",
 				shippedRef:    "origin/main",
 				rangeStart:    "v1.0.0",
 				notices:       []report.Notice{note("Reading already-released work from origin/main.")},
@@ -206,7 +215,7 @@ func TestResolve(t *testing.T) {
 		},
 		{
 			name:          "no github repository warns",
-			lookups:       fakeLookups{remoteBaseURL: new("")},
+			lookups:       fakeLookups{github: &githubLookup{}},
 			gitConfig:     config.Git{ShippedRef: "origin/main"},
 			positionalRef: "v1.0.0",
 			want: repositoryContext{
@@ -220,11 +229,12 @@ func TestResolve(t *testing.T) {
 		},
 		{
 			name:          "repository not on github.com warns",
-			lookups:       fakeLookups{remoteBaseURL: new("https://gitlab.com/acme/widgets")},
+			lookups:       fakeLookups{github: &githubLookup{baseURL: "https://gitlab.com/acme/widgets", remote: "origin"}},
 			gitConfig:     config.Git{ShippedRef: "origin/main"},
 			positionalRef: "v1.0.0",
 			want: repositoryContext{
 				githubBaseURL: "https://gitlab.com/acme/widgets",
+				githubRemote:  "origin",
 				shippedRef:    "origin/main",
 				rangeStart:    "v1.0.0",
 				notices: []report.Notice{
@@ -236,26 +246,31 @@ func TestResolve(t *testing.T) {
 		},
 		{
 			name:          "required github repository missing is fatal",
-			lookups:       fakeLookups{remoteBaseURL: new("")},
+			lookups:       fakeLookups{github: &githubLookup{}},
 			requireGitHub: true,
 			wantErr: "the github_markdown_links preprocessor needs a GitHub repository, " +
 				"but none was found via github.repo or the git remote",
 		},
 		{
 			name:          "required github repository not on github.com is fatal without a warning",
-			lookups:       fakeLookups{remoteBaseURL: new("https://gitlab.com/acme/widgets")},
+			lookups:       fakeLookups{github: &githubLookup{baseURL: "https://gitlab.com/acme/widgets", remote: "origin"}},
 			requireGitHub: true,
 			wantErr: "the github_markdown_links preprocessor needs a repository on github.com, " +
 				"but https://gitlab.com/acme/widgets is not",
 		},
 		{
-			name:          "required github repository on github.com passes",
+			// The links keep the spelling of github.repo, not the remote's.
+			name: "required github repository on github.com passes, with its remote",
+			lookups: fakeLookups{github: &githubLookup{
+				wantURL: "https://github.com/acme/widgets", baseURL: "https://github.com/Acme/widgets", remote: "upstream",
+			}},
 			github:        config.Github{Repo: "acme/widgets"},
 			gitConfig:     config.Git{ShippedRef: "origin/main"},
 			positionalRef: "v1.0.0",
 			requireGitHub: true,
 			want: repositoryContext{
 				githubBaseURL: "https://github.com/acme/widgets",
+				githubRemote:  "upstream",
 				shippedRef:    "origin/main",
 				rangeStart:    "v1.0.0",
 				notices:       []report.Notice{note("Reading already-released work from origin/main.")},
@@ -271,7 +286,7 @@ func TestResolve(t *testing.T) {
 		},
 		{
 			name:          "a warning before a fatal error is kept",
-			lookups:       fakeLookups{remoteBaseURL: new("")},
+			lookups:       fakeLookups{github: &githubLookup{}},
 			gitConfig:     config.Git{ShippedRef: "-bad-ref"},
 			positionalRef: "v1.0.0",
 			want:          repositoryContext{notices: []report.Notice{warning(noRepositoryWarning)}},
@@ -360,8 +375,8 @@ func TestResolve(t *testing.T) {
 			// With an error the caller ignores the values, so only the
 			// notices are compared.
 			if test.wantErr == "" {
-				if got.githubBaseURL != test.want.githubBaseURL || got.shippedRef != test.want.shippedRef ||
-					got.rangeStart != test.want.rangeStart {
+				if got.githubBaseURL != test.want.githubBaseURL || got.githubRemote != test.want.githubRemote ||
+					got.shippedRef != test.want.shippedRef || got.rangeStart != test.want.rangeStart {
 					t.Errorf("got %+v, want %+v", got, test.want)
 				}
 			}
