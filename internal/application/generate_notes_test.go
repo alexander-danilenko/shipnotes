@@ -110,8 +110,8 @@ func TestRunSearchesWhenJQLProvided(t *testing.T) {
 		t.Errorf("jql: got %q, want %q", searcher.gotJQL, "key IN (PROJ-1)")
 	}
 
-	if result.CommitCount != 1 {
-		t.Errorf("commit count: got %d, want 1", result.CommitCount)
+	if result.Notes.Run.CommitsSelected != 1 {
+		t.Errorf("commit count: got %d, want 1", result.Notes.Run.CommitsSelected)
 	}
 
 	if writer.gotContent != "RENDERED" {
@@ -156,7 +156,7 @@ func TestRunSkipsSearchWithoutSearcher(t *testing.T) {
 		t.Fatalf("run: %v", err)
 	}
 
-	if result.CommitCount != 1 || writer.gotContent != "RENDERED" {
+	if result.Notes.Run.CommitsSelected != 1 || writer.gotContent != "RENDERED" {
 		t.Errorf("result = %+v, content = %q; want 1 commit and RENDERED", result, writer.gotContent)
 	}
 }

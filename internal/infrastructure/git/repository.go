@@ -1,6 +1,7 @@
 // Package git runs the git command. Repository implements the commit.Repository
 // port: it checks the range start, reads and parses the log, and records the
-// evidence of already-shipped work from cherry-pick trailers and patch ids.
+// evidence of already-shipped work from cherry-pick trailers and patch ids. It
+// also marks the commits outside the folders that the run selects.
 // GithubIndex implements the notes.GithubIndex port: it tells which pull
 // requests and commits exist on GitHub.
 //
@@ -11,7 +12,9 @@ package git
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"regexp"
 	"slices"
@@ -67,13 +70,17 @@ type Repository struct {
 	// "origin/main". Commits it says it cherry-picked are marked as already
 	// shipped. Empty turns that detection off.
 	shippedRef string
+	// workdirs are the folders whose commits the run selects. A relative one
+	// starts at workingDir. Empty selects every commit.
+	workdirs []string
 }
 
 // New returns a Repository bound to the given repository directory. shippedRef
 // is the already-released branch or tag (see the field); pass "" to disable
-// already-shipped detection.
-func New(workingDir string, reporter report.Reporter, shippedRef string) *Repository {
-	return &Repository{workingDir: workingDir, reporter: reporter, shippedRef: shippedRef}
+// already-shipped detection. With workdirs, Log marks every commit that changes
+// no file in one of these folders as filtered out.
+func New(workingDir string, reporter report.Reporter, shippedRef string, workdirs ...string) *Repository {
+	return &Repository{workingDir: workingDir, reporter: reporter, shippedRef: shippedRef, workdirs: workdirs}
 }
 
 // isValidHashFormat reports whether ref has an acceptable shape. It does not
@@ -101,10 +108,11 @@ func (r *Repository) Log(ctx context.Context, ref string) ([]commit.Commit, erro
 
 	r.reporter.Status("Fetching commits...")
 
-	// Three independent reads of the same repository: the range itself, what the
-	// release branch says it cherry-picked, and the patch ids of the range. None
-	// needs another's answer, and the last two walk history that can be long, so
-	// they run together and the slowest one sets the wait.
+	// Independent reads of the same repository: the range itself, what the
+	// release branch says it cherry-picked, the patch ids of the range, and the
+	// commits that the selected folders keep. None needs another's answer, and
+	// all but the first can be slow, so they run together and the slowest one
+	// sets the wait.
 	//
 	// Nothing here touches the reporter — progress stays on this goroutine, so
 	// the console is never written to from two places at once.
@@ -114,6 +122,8 @@ func (r *Repository) Log(ctx context.Context, ref string) ([]commit.Commit, erro
 		err         error
 		released    map[string][]string
 		patchGroups map[string][]string
+		selected    map[string]bool
+		selectErr   error
 	)
 
 	wait.Go(func() {
@@ -136,9 +146,15 @@ func (r *Repository) Log(ctx context.Context, ref string) ([]commit.Commit, erro
 		patchGroups = r.patchIDs(ctx, ref)
 	})
 
+	wait.Go(func() {
+		if len(r.workdirs) > 0 {
+			selected, selectErr = r.commitsInWorkdirs(ctx, ref)
+		}
+	})
+
 	wait.Wait()
 
-	if err != nil {
+	if err = errors.Join(err, selectErr); err != nil {
 		r.reporter.Failure("✗ Failed to fetch commits")
 
 		return nil, err
@@ -150,7 +166,55 @@ func (r *Repository) Log(ctx context.Context, ref string) ([]commit.Commit, erro
 	markAlreadyShipped(commits, released, r.shippedRef)
 	r.markDuplicates(ctx, commits, patchGroups)
 
+	markFilteredOut(commits, selected)
+
 	return commits, nil
+}
+
+// markFilteredOut marks the commits that are not in selected. Nil means that no
+// folder is set, so nothing is filtered out.
+func markFilteredOut(commits []commit.Commit, selected map[string]bool) {
+	if selected == nil {
+		return
+	}
+
+	for i := range commits {
+		commits[i].FilteredOut = !selected[commits[i].CanonicalHash]
+	}
+}
+
+// commitsInWorkdirs returns the hashes of the commits in the range that change
+// a file in one of the selected folders. A merge is compared with its first
+// parent, so it counts when it brings such a change in.
+//
+// Unlike the evidence reads, this one fails with an error: a failed lookup
+// would look like a range with no commit in the folders.
+//
+// Git matches the folders itself, as plain text and by whole folder names.
+// `git log -- <folder>` would do that too, but it simplifies the history and
+// then leaves out commits. diff-tree does not, and it ignores the user's diff
+// settings, except the one that ignores a submodule. It reads a moved file as
+// removed and added, so a move out of a folder counts as well.
+func (r *Repository) commitsInWorkdirs(ctx context.Context, ref string) (map[string]bool, error) {
+	output, err := r.runPiped(ctx,
+		[]string{"rev-list", ref + "..HEAD"},
+		append([]string{
+			"--literal-pathspecs",
+			"diff-tree", "--stdin", "-r", "--root", "--diff-merges=first-parent",
+			"--ignore-submodules=none", "-s", "--",
+		}, r.workdirs...),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("could not select the commits of --workdir: %w", err)
+	}
+
+	// With -s, git prints only the hash of each commit that has a change there.
+	selected := map[string]bool{}
+	for hash := range strings.FieldsSeq(output) {
+		selected[hash] = true
+	}
+
+	return selected, nil
 }
 
 // checkRangeStart returns an error for the user when ref is malformed or does
@@ -423,15 +487,17 @@ func (r *Repository) run(ctx context.Context, args ...string) (string, error) {
 // and returns the second command's stdout.
 //
 // The output of the first command is streamed into the second rather than held
-// in memory: the one caller pipes a full release diff, which can be large.
+// in memory: patchIDs pipes a full release diff, which can be large.
 func (r *Repository) runPiped(ctx context.Context, first, second []string) (string, error) {
 	//nolint:gosec // G204: the program is always "git"; the ref argument is format-validated before reaching here.
 	producer := exec.CommandContext(ctx, "git", first...)
 	producer.Dir = r.workingDir
 
-	//nolint:gosec // G204: the program is always "git"; these arguments are literals.
+	//nolint:gosec // G204: the program is always "git"; the arguments are literals, and folders after a "--".
 	consumer := exec.CommandContext(ctx, "git", second...)
 	consumer.Dir = r.workingDir
+	// Git refuses --literal-pathspecs while one of these is on.
+	consumer.Env = append(os.Environ(), "GIT_GLOB_PATHSPECS=0", "GIT_ICASE_PATHSPECS=0")
 
 	pipe, err := producer.StdoutPipe()
 	if err != nil {

@@ -17,7 +17,11 @@
       "source": "default_branch"
     },
     "remote": "",
-    "jira_filter_jql": "fixVersion = 1.2.0"
+    "jira_filter_jql": "fixVersion = 1.2.0",
+    "workdirs": [],
+    "commits_in_range": 3,
+    "commits_filtered_out": 0,
+    "commits_selected": 3
   },
   "commits": {
     "1111111bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": {

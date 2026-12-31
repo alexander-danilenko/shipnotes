@@ -21,7 +21,7 @@
       "examples": ["https://github.com/acme/widgets"]
     },
     "run": {
-      "description": "How the run chose its inputs: the range start and end, the shipped ref, the remote and the Jira filter query.",
+      "description": "How the run chose its inputs: the range start and end, the shipped ref, the remote, the Jira filter query, and the selected folders with the number of commits they keep.",
       "$ref": "#/$defs/run"
     },
     "commits": {
@@ -95,7 +95,7 @@
       "items": { "type": "string" }
     },
     "missing_tickets": {
-      "description": "Keys of the tickets the jira.filter.jql query returned that no commit in the range carries, oldest first. Each is in tickets with missing_in_range true. [] without a filter.",
+      "description": "Keys of the tickets the jira.filter.jql query returned that no commit in the range carries, oldest first. With run.workdirs, only the selected commits count. Each is in tickets with missing_in_range true. [] without a filter.",
       "type": "array",
       "items": { "type": "string" }
     },
@@ -236,9 +236,9 @@
         "short_hash": { "description": "7-character hash of the other commit.", "type": "string" },
         "url": { "description": "The other commit's GitHub page. \"\" when no repository resolved.", "type": "string" },
         "location": {
-          "description": "Where the other commit is: a key of commits, a key of skipped_commits, or outside the range on the shipped ref.",
+          "description": "Where the other commit is: a key of commits, a key of skipped_commits, filtered_out (in the range, but it changes no file in run.workdirs, so no map holds it), or shipped_ref (outside the range on the shipped ref).",
           "type": "string",
-          "enum": ["commits", "skipped_commits", "shipped_ref"]
+          "enum": ["commits", "skipped_commits", "filtered_out", "shipped_ref"]
         },
         "ref": { "description": "The shipped ref for shipped_ref_trailer evidence; \"\" for the other methods.", "type": "string", "examples": ["origin/main"] }
       }
@@ -282,13 +282,22 @@
     "run": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["range_start", "range_end", "shipped_ref", "remote", "jira_filter_jql"],
+      "required": ["range_start", "range_end", "shipped_ref", "remote", "jira_filter_jql", "workdirs", "commits_in_range", "commits_filtered_out", "commits_selected"],
       "properties": {
         "range_start": { "$ref": "#/$defs/range_start" },
         "range_end": { "$ref": "#/$defs/range_end" },
         "shipped_ref": { "$ref": "#/$defs/shipped_ref" },
         "remote": { "description": "The configured git.remote. \"\" when unset, which means the first remote, and when git.remote is not a plain remote name (a URL could carry a password).", "type": "string", "examples": ["origin"] },
-        "jira_filter_jql": { "description": "The jira.filter.jql query the run used. \"\" when Jira is off or no query is set.", "type": "string" }
+        "jira_filter_jql": { "description": "The jira.filter.jql query the run used. \"\" when Jira is off or no query is set.", "type": "string" },
+        "workdirs": {
+          "description": "The --workdir folders, relative to the repository directory. An absolute folder that is not below it, such as one through a symlink, stays absolute. [] when the run selected every commit in the range.",
+          "type": "array",
+          "items": { "type": "string" },
+          "examples": [["backend", "docs/backend"]]
+        },
+        "commits_in_range": { "description": "The number of commits in the range: commits_filtered_out plus commits_selected.", "type": "integer", "minimum": 0 },
+        "commits_filtered_out": { "description": "The number of commits that change no file in workdirs. The notes do not hold them. 0 when workdirs is [].", "type": "integer", "minimum": 0 },
+        "commits_selected": { "description": "The number of commits that the routing rules ran over: the keys of commits plus the keys of skipped_commits.", "type": "integer", "minimum": 0 }
       }
     },
     "range_start": {
@@ -387,7 +396,7 @@
         "created_at": { "description": "Creation time, RFC 3339. \"\" when unknown.", "type": "string", "examples": ["2026-12-07T10:04:46Z"] },
         "url": { "description": "The ticket's Jira page, ready to link. \"\" when Jira is off.", "type": "string", "examples": ["https://acme.atlassian.net/browse/PROJ-123"] },
         "match_filter": { "description": "true when jira.filter.jql returned the ticket or no filter is set; false for a ticket outside the filter's result. Its commits match a ticket_filter_match: false routing condition.", "type": "boolean" },
-        "missing_in_range": { "description": "true for a ticket jira.filter.jql returned that no commit in the range carries (its key is in missing_tickets and it has no commits); false otherwise.", "type": "boolean" },
+        "missing_in_range": { "description": "true for a ticket jira.filter.jql returned that no commit in the range (with run.workdirs: no selected commit) carries (its key is in missing_tickets and it has no commits); false otherwise.", "type": "boolean" },
         "commits": {
           "description": "Hashes of the ticket's commits, oldest first. [] for a missing ticket.",
           "type": "array",

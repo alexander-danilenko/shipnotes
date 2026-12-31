@@ -20,6 +20,7 @@ func newModel(settings Settings) ReleaseNotes {
 
 	run := settings.Run
 	run.JiraFilterJQL = settings.Jira.FilterJQL
+	run.Workdirs = append([]string{}, run.Workdirs...)
 
 	rules, rulesOrder := indexRules(settings.Rules)
 
@@ -287,10 +288,16 @@ func (m *ReleaseNotes) addGateFailures(kept []routedCommit, failOn []GateCheck) 
 	}
 
 	if slices.Contains(failOn, GateMissingTickets) {
+		// A filtered-out commit in the range can carry the ticket.
+		searched := "the range"
+		if len(m.Run.Workdirs) > 0 {
+			searched = "the selected folders"
+		}
+
 		for _, key := range m.MissingTickets {
 			m.GateFailures = append(m.GateFailures, GateFailure{
 				Check:  GateMissingTickets,
-				Reason: "ticket is in the Jira filter but no commit in the range carries it",
+				Reason: "ticket is in the Jira filter but no commit in " + searched + " carries it",
 				Ticket: key,
 			})
 		}

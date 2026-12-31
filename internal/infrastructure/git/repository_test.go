@@ -663,6 +663,202 @@ func TestRunPipedEndsWhenTheSecondCommandFails(t *testing.T) {
 	}
 }
 
+// setUpMonorepo builds a repository whose range holds one commit per case that
+// matters for selecting commits by folder, and returns the range start.
+func setUpMonorepo(t *testing.T, dir string) (rangeStart string) {
+	t.Helper()
+
+	runGit(t, dir, "init", "-b", "main")
+	writeAndCommit(t, dir, "backend/base.go", "base", "Base commit")
+	rangeStart = headHash(t, dir)
+
+	writeAndCommit(t, dir, "backend/api.go", "api", "backend")
+	writeAndCommit(t, dir, "backend-old/api.go", "old", "backend-old")
+	writeAndCommit(t, dir, "docs/backend/a.md", "a", "docs of the backend")
+	writeAndCommit(t, dir, "app[1]*/a.go", "a", "special characters")
+	writeAndCommit(t, dir, "app1x/a.go", "b", "matches the special characters as a pattern")
+	runGit(t, dir, "commit", "--allow-empty", "-m", "empty")
+
+	for _, project := range []string{"backend", "frontend"} {
+		runGit(t, dir, "checkout", "-b", project+"-branch")
+		writeAndCommit(t, dir, project+"/branch.go", project, project+" on a branch")
+		runGit(t, dir, "checkout", "main")
+		runGit(t, dir, "merge", "--no-ff", "-m", "merge "+project, project+"-branch")
+	}
+
+	runGit(t, dir, "mv", "backend/api.go", "moved.go")
+	runGit(t, dir, "commit", "-m", "move out of the backend")
+
+	return rangeStart
+}
+
+func TestLogMarksCommitsOutsideTheWorkdirs(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed; skipping integration test")
+	}
+
+	dir := t.TempDir()
+	rangeStart := setUpMonorepo(t, dir)
+
+	// The options a user can set in git must not change the selection.
+	runGit(t, dir, "config", "log.showRoot", "false")
+	runGit(t, dir, "config", "diff.renames", "copies")
+	runGit(t, dir, "config", "log.diffMerges", "off")
+
+	backend := []string{"backend", "backend on a branch", "merge backend", "move out of the backend"}
+
+	tests := []struct {
+		name     string
+		dir      string // the repository directory, relative to the repository root
+		workdirs []string
+		want     []string
+	}{
+		{name: "one folder", workdirs: []string{"backend"}, want: backend},
+		{name: "a trailing slash", workdirs: []string{"backend/"}, want: backend},
+		{name: "a commit in one of two folders", workdirs: []string{"frontend", "docs/backend"}, want: []string{"docs of the backend", "frontend on a branch", "merge frontend"}},
+		{name: "special characters are plain text", workdirs: []string{"app[1]*"}, want: []string{"special characters"}},
+		{name: "a leading colon is plain text", workdirs: []string{":(glob)**"}, want: []string{}},
+		{name: "a folder that never existed", workdirs: []string{"nothing"}, want: []string{}},
+		{name: "relative to a repository directory below the root", dir: "docs", workdirs: []string{"../backend"}, want: backend},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			repo := New(filepath.Join(dir, test.dir), terminal.New(io.Discard), "", test.workdirs...)
+
+			commits, err := repo.Log(t.Context(), rangeStart)
+			if err != nil {
+				t.Fatalf("log: %v", err)
+			}
+
+			if len(commits) != 11 {
+				t.Errorf("Log returned %d commits, want all 11 of the range", len(commits))
+			}
+
+			selected := topics(slices.DeleteFunc(commits, func(c commit.Commit) bool { return c.FilteredOut }))
+			slices.Sort(selected)
+
+			if !slices.Equal(selected, test.want) {
+				t.Errorf("selected = %q\nwant %q", selected, test.want)
+			}
+		})
+	}
+
+	t.Run("no folder selects every commit", func(t *testing.T) {
+		commits, err := New(dir, terminal.New(io.Discard), "").Log(t.Context(), rangeStart)
+		if err != nil {
+			t.Fatalf("log: %v", err)
+		}
+
+		if slices.ContainsFunc(commits, func(c commit.Commit) bool { return c.FilteredOut }) {
+			t.Errorf("a commit is filtered out without a folder: %+v", commits)
+		}
+	})
+
+	t.Run("a folder outside the repository", func(t *testing.T) {
+		_, err := New(dir, terminal.New(io.Discard), "", "../other").Log(t.Context(), rangeStart)
+		if err == nil || !strings.Contains(err.Error(), "--workdir") || !strings.Contains(err.Error(), "outside repository") {
+			t.Errorf("err = %v, want one that names --workdir and says the folder is outside", err)
+		}
+	})
+}
+
+// TestLogSelectsASubmoduleUpdate: the submodule is set to be ignored, which git
+// obeys when it compares commits, and it is still a change in its folder.
+func TestLogSelectsASubmoduleUpdate(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed; skipping integration test")
+	}
+
+	dir := t.TempDir()
+	runGit(t, dir, "init")
+	writeAndCommit(t, dir, ".gitmodules",
+		"[submodule \"lib\"]\n\tpath = backend/lib\n\turl = ../lib\n\tignore = all\n", "Base commit")
+	rangeStart := headHash(t, dir)
+	runGit(t, dir, "update-index", "--add", "--cacheinfo", "160000,"+rangeStart+",backend/lib")
+	runGit(t, dir, "commit", "-m", "update the submodule")
+
+	commits, err := New(dir, terminal.New(io.Discard), "", "backend").Log(t.Context(), rangeStart)
+	if err != nil {
+		t.Fatalf("log: %v", err)
+	}
+
+	if len(commits) != 1 || commits[0].FilteredOut {
+		t.Errorf("commits = %+v, want the update, selected", commits)
+	}
+}
+
+// TestLogReadsWorkdirsAsPlainTextInAnyEnvironment: git refuses to read a folder
+// as plain text while one of these variables asks for a different reading.
+func TestLogReadsWorkdirsAsPlainTextInAnyEnvironment(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed; skipping integration test")
+	}
+
+	dir := t.TempDir()
+	runGit(t, dir, "init")
+	writeAndCommit(t, dir, "base.txt", "base", "Base commit")
+	rangeStart := headHash(t, dir)
+	writeAndCommit(t, dir, "backend/a.go", "a", "backend")
+
+	for _, name := range []string{"GIT_ICASE_PATHSPECS", "GIT_GLOB_PATHSPECS"} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(name, "1")
+
+			for folder, filteredOut := range map[string]bool{"backend": false, "BACKEND": true, "back*": true} {
+				commits, err := New(dir, terminal.New(io.Discard), "", folder).Log(t.Context(), rangeStart)
+				if err != nil {
+					t.Fatalf("log: %v", err)
+				}
+
+				if len(commits) != 1 || commits[0].FilteredOut != filteredOut {
+					t.Errorf("%s: commits = %+v, want one with FilteredOut = %v", folder, commits, filteredOut)
+				}
+			}
+		})
+	}
+}
+
+// TestLogKeepsEvidenceOutsideTheWorkdirs: the copy that proves a commit shipped
+// can be in a folder that is not selected, in the range or on the shipped ref.
+func TestLogKeepsEvidenceOutsideTheWorkdirs(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed; skipping integration test")
+	}
+
+	dir := t.TempDir()
+	runGit(t, dir, "init", "-b", "main")
+	writeAndCommit(t, dir, "base.txt", "base", "Base commit")
+	rangeStart := headHash(t, dir)
+	writeAndCommit(t, dir, "backend/fix.go", "fix", "fix: original")
+	original := headHash(t, dir)
+	trailer := "\n\n(cherry picked from commit " + original + ")"
+	writeAndCommit(t, dir, "frontend/fix.go", "adapted", "fix: copy"+trailer)
+	copyInRange := headHash(t, dir)
+
+	runGit(t, dir, "checkout", "-b", "release", rangeStart)
+	writeAndCommit(t, dir, "frontend/fix.go", "released", "fix: released copy"+trailer)
+	copyOnRelease := headHash(t, dir)
+	runGit(t, dir, "checkout", "main")
+
+	commits, err := New(dir, terminal.New(io.Discard), "release", "backend").Log(t.Context(), rangeStart)
+	if err != nil {
+		t.Fatalf("log: %v", err)
+	}
+
+	assertEvidence(t, commits, map[string][]commit.ShippedEvidence{
+		"fix: original": {
+			evidence(commit.ShippedRefTrailer, copyOnRelease, "release"),
+			evidence(commit.XTrailer, copyInRange, ""),
+		},
+		"fix: copy": {evidence(commit.XTrailer, original, "")},
+	})
+
+	if commits[0].FilteredOut || !commits[1].FilteredOut {
+		t.Errorf("filtered out = %v, %v; want only the copy", commits[0].FilteredOut, commits[1].FilteredOut)
+	}
+}
+
 // topics returns the commits' subjects in order.
 func topics(commits []commit.Commit) []string {
 	out := make([]string, 0, len(commits))
@@ -713,11 +909,16 @@ func runGit(t *testing.T, dir string, args ...string) {
 	}
 }
 
-// writeAndCommit writes a file and commits it.
+// writeAndCommit writes a file, creating its folder when needed, and commits it.
 func writeAndCommit(t *testing.T, dir, name, content, message string) {
 	t.Helper()
 
-	if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+	path := filepath.Join(dir, name)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatalf("create folder: %v", err)
+	}
+
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatalf("write file: %v", err)
 	}
 

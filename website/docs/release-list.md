@@ -12,7 +12,7 @@ In this article, you give `shipnotes` the list of planned tickets. `shipnotes` t
 - **Ticket**: a Jira issue.
 - **JQL**: the query language of Jira.
 - **Release list**: the tickets that you planned for the release.
-- **Missing ticket**: a ticket on the release list that no commit in the range names.
+- **Missing ticket**: a ticket on the release list that no commit in the range names. With `--workdir`, only the commits of the selected folders count.
 - **Outside release**: a commit with a ticket that is not on the release list.
 
 :::

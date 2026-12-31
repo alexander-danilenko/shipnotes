@@ -34,6 +34,24 @@ func resolveRepoDir(repoDirFlag string) (string, error) {
 	return findGitRoot(cwd), nil
 }
 
+// workdirPaths returns the --workdir folders in the form that git gets and the
+// notes record: clean, with "/", and relative to the repository directory. An
+// absolute folder that is not below it, for example because one of the two goes
+// through a symlink, stays absolute, and git decides if it is in the repository.
+func workdirPaths(repoDir string, folders []string) []string {
+	paths := make([]string, 0, len(folders))
+
+	for _, folder := range folders {
+		if relative, err := filepath.Rel(repoDir, folder); err == nil && filepath.IsLocal(relative) {
+			folder = relative
+		}
+
+		paths = append(paths, filepath.ToSlash(filepath.Clean(folder)))
+	}
+
+	return paths
+}
+
 // findGitRoot walks upward from start looking for a directory that contains a
 // .git entry. It returns the first match, or start itself if none is found.
 func findGitRoot(start string) string {

@@ -6,7 +6,11 @@ Shared domain vocabulary for this project — entities, named processes, and sta
 
 ### Range
 
-The commits between the range start and the current checkout — the unit of work that one set of release notes describes. The range start is the ref the user names, else `git.last_ref`, else the newest release tag `HEAD` contains. Everything reported is derived from the range: nothing outside it appears, and a commit inside it leaves the notes only when a routing rule says `skip`, and not even then when it has a **gate failure**.
+The commits between the range start and the current checkout — the unit of work that one set of release notes describes. The range start is the ref the user names, else `git.last_ref`, else the newest release tag `HEAD` contains. Everything reported is derived from the range: nothing outside it appears, and a commit inside it leaves the notes in only two cases: it is a **filtered-out commit**, or a routing rule says `skip` and it has no **gate failure**.
+
+### Filtered-out commit
+
+A commit in the **range** that changes no file in the folders given with `--workdir`. The notes only count it, in the **run record**. It can still be the **shipped evidence** of a selected commit. Not to be confused with a **skipped commit**, which a routing rule drops and the output keeps.
 
 ### Release list
 
@@ -16,7 +20,7 @@ The release list is a claim about intent; the range is evidence about fact. The 
 
 ### Missing tickets
 
-Tickets on the release list that no commit in the range carries — expected to ship, but nothing in the range delivers them. They stay in the notes like any other ticket, with no commits and `missing_in_range: true`.
+Tickets on the release list that no commit in the range (with `--workdir`: no selected commit) carries — expected to ship, but nothing in the range delivers them. They stay in the notes like any other ticket, with no commits and `missing_in_range: true`.
 
 ### Outside release
 
@@ -70,7 +74,7 @@ One reason the release gate failed: a routing rule's `fail` action matched a com
 
 ### Fail check
 
-One run-wide release gate check listed under `fail_on`: `missing_tickets` (a ticket the Jira filter returned that no commit in the range carries) or `ungrouped` (a commit no routing rule put in a group). Each finding is a **gate failure**. Not to be confused with a **validation gate**, which checks the config.
+One run-wide release gate check listed under `fail_on`: `missing_tickets` (a ticket the Jira filter returned that no commit in the range, or with `--workdir` no selected commit, carries) or `ungrouped` (a commit no routing rule put in a group). Each finding is a **gate failure**. Not to be confused with a **validation gate**, which checks the config.
 
 ### Validation gate
 
@@ -84,7 +88,7 @@ A change can have gone out in two shapes. It was cherry-picked away to a release
 
 ### Shipped evidence
 
-One reason a commit counts as **already shipped**: the method git showed it by — a trailer on the **shipped ref** naming the commit, a `cherry-pick -x` trailer linking it to another commit in the range, or another commit in the range with the identical patch — plus the other commit and where it sits (kept, skipped, or on the shipped ref). A commit with no evidence is not already shipped; the flag and its evidence cannot disagree.
+One reason a commit counts as **already shipped**: the method git showed it by — a trailer on the **shipped ref** naming the commit, a `cherry-pick -x` trailer linking it to another commit in the range, or another commit in the range with the identical patch — plus the other commit and where it sits (kept, skipped, filtered out, or on the shipped ref). A commit with no evidence is not already shipped; the flag and its evidence cannot disagree.
 
 ### Shipped ref
 
@@ -94,7 +98,7 @@ It says *where* to look for evidence of an earlier release, never *what* counts 
 
 ### Run record
 
-How one run chose its inputs, written into the output: the range start (the ref, its commit, and whether it came from the argument, `git.last_ref` or the newest release tag), the range end (`HEAD`), the **shipped ref** and its source (the config, the default branch, or none), the remote, and the Jira filter query. It lets a reader tell a range that held nothing from a run pointed at the wrong place.
+How one run chose its inputs, written into the output: the range start (the ref, its commit, and whether it came from the argument, `git.last_ref` or the newest release tag), the range end (`HEAD`), the **shipped ref** and its source (the config, the default branch, or none), the remote, the Jira filter query, and the `--workdir` folders with the number of commits in the range, filtered out and selected. It lets a reader tell a range that held nothing from a run pointed at the wrong place.
 
 ## Flagged ambiguities
 

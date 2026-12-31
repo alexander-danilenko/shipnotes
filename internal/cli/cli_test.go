@@ -567,6 +567,87 @@ func TestRunDashOutputJSON(t *testing.T) {
 	}
 }
 
+// --workdir keeps the commits of the folder. The three numbers go to stderr and,
+// with the folders, into the JSON output, and stdout holds only the notes.
+func TestRunWorkdir(t *testing.T) {
+	repoDir := releaseRepo(t) // three more commits, which change no file
+
+	for _, folder := range []string{"backend", "backend-old"} {
+		if err := os.Mkdir(filepath.Join(repoDir, folder), 0o700); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := os.WriteFile(filepath.Join(repoDir, folder, "a.go"), []byte(folder), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		gitRun(t, repoDir, "add", folder)
+		gitRun(t, repoDir, "commit", "--quiet", "-m", "feat: "+folder)
+	}
+
+	code, stdout, stderr := runStreams("--repo-dir", repoDir, "--format=json", "-o", "-",
+		"--workdir", "./backend/", "--workdir", filepath.Join(repoDir, "docs"))
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0; stderr:\n%s", code, stderr)
+	}
+
+	var output struct {
+		jsonNotes
+
+		Run notes.Run `json:"run"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &output); err != nil {
+		t.Fatalf("stdout is not valid JSON: %v\n%s", err, stdout)
+	}
+
+	if want := []string{"feat: backend"}; !slices.Equal(output.topics(), want) {
+		t.Errorf("commits = %q, want %q", output.topics(), want)
+	}
+
+	if want := []string{"backend", "docs"}; !slices.Equal(output.Run.Workdirs, want) {
+		t.Errorf("run.workdirs = %q, want %q", output.Run.Workdirs, want)
+	}
+
+	if got := [3]int{output.Run.CommitsInRange, output.Run.CommitsFilteredOut, output.Run.CommitsSelected}; got != [3]int{5, 4, 1} {
+		t.Errorf("numbers in run = %v, want 5, 4 and 1", got)
+	}
+
+	for _, want := range []string{"Commits: 5 in the range, 4 filtered out", "1 for the release notes", "notes for 1 commits"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr does not hold %q:\n%s", want, stderr)
+		}
+	}
+}
+
+// An absolute folder that reaches the repository through a symlink is not below
+// the repository directory by name, but git still finds it.
+func TestRunWorkdirThroughASymlink(t *testing.T) {
+	repoDir := releaseRepo(t)
+
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(repoDir, link); err != nil {
+		t.Skipf("cannot create a symlink: %v", err)
+	}
+
+	gitRun(t, repoDir, "add", ".shipnotes.yml")
+	gitRun(t, repoDir, "commit", "--quiet", "-m", "chore: add the config")
+
+	if got, want := runJSON(t, repoDir, "--workdir", link).topics(), []string{"chore: add the config"}; !slices.Equal(got, want) {
+		t.Errorf("commits = %q, want %q", got, want)
+	}
+}
+
+func TestRunRejectsAWorkdirOutsideTheRepository(t *testing.T) {
+	repoDir := releaseRepo(t)
+
+	for _, folder := range []string{"../other", t.TempDir()} {
+		code, _, stderr := runStreams("--repo-dir", repoDir, "--workdir", folder)
+		if code != exitError || !strings.Contains(stderr, "--workdir") || !strings.Contains(stderr, "outside repository") {
+			t.Errorf("--workdir %s: exit code %d, stderr:\n%s", folder, code, stderr)
+		}
+	}
+}
+
 // A default run still writes SHIPNOTES.md, and every message goes to stderr.
 func TestRunDefaultOutputKeepsStdoutEmpty(t *testing.T) {
 	repoDir := releaseRepo(t)

@@ -17,7 +17,14 @@
       "source": "default_branch"
     },
     "remote": "",
-    "jira_filter_jql": ""
+    "jira_filter_jql": "",
+    "workdirs": [
+      "backend",
+      "docs/backend"
+    ],
+    "commits_in_range": 5,
+    "commits_filtered_out": 3,
+    "commits_selected": 2
   },
   "commits": {
     "1111111eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee": {
@@ -57,6 +64,14 @@
           "url": "https://github.com/acme/widgets/commit/abcdef0123456789abcdef0123456789abcdef01",
           "location": "shipped_ref",
           "ref": "origin/main"
+        },
+        {
+          "method": "x_trailer",
+          "hash": "3333333eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "short_hash": "3333333",
+          "url": "https://github.com/acme/widgets/commit/3333333eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "location": "filtered_out",
+          "ref": ""
         }
       ]
     },

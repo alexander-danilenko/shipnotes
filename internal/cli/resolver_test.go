@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -158,7 +159,7 @@ func TestResolveRun(t *testing.T) {
 				t.Fatalf("unexpected error: %v", err)
 			}
 
-			if got.run != test.want {
+			if !reflect.DeepEqual(got.run, test.want) {
 				t.Errorf("run = %+v, want %+v", got.run, test.want)
 			}
 		})

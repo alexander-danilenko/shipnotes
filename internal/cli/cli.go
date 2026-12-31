@@ -272,7 +272,7 @@ func generate(
 		return exitError
 	}
 
-	console.Success(fmt.Sprintf("\n✨ Generated release notes for %d commits", result.CommitCount))
+	console.Success(fmt.Sprintf("\n✨ Generated release notes for %d commits", result.Notes.Run.CommitsSelected))
 	console.Dim("📄 Written to: " + result.OutputPath)
 
 	failures := result.Notes.GateFailures

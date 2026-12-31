@@ -40,13 +40,13 @@ func (f *fakeProvider) LoadByKeys(_ context.Context, keys []string) ([]issue.Iss
 	return found, f.err
 }
 
-// warnRecorder keeps the builder's warnings, without any infrastructure import.
-type warnRecorder struct{ warns []string }
+// warnRecorder keeps the builder's warnings and details, without any infrastructure import.
+type warnRecorder struct{ warns, dims []string }
 
 func (*warnRecorder) Status(string)         {}
 func (*warnRecorder) Success(string)        {}
 func (*warnRecorder) Failure(string)        {}
-func (*warnRecorder) Dim(string)            {}
+func (w *warnRecorder) Dim(message string)  { w.dims = append(w.dims, message) }
 func (w *warnRecorder) Warn(message string) { w.warns = append(w.warns, message) }
 
 // jiraKeys is the default ticket pattern: a `PROJ-123` key at the subject start.
@@ -525,11 +525,65 @@ func TestEmptyRangeKeepsTheRunAndEveryList(t *testing.T) {
 
 	model := build(t, nil, settings, nil, nil)
 
+	run.Workdirs = []string{}
 	assertEqual(t, "run", model.Run, run)
 	assertEqual(t, "skipped_commits", model.SkippedCommits, map[string]notes.SkippedCommit{})
 	assertEqual(t, "skipped_commits_order", model.SkippedCommitsOrder, []string{})
 	assertEqual(t, "rules.routing[0].commits", model.Rules["routing[0]"].Commits, []string{})
 	assertEqual(t, "rules_order", model.RulesOrder, []string{"routing[0]"})
+}
+
+// A commit outside the selected folders is counted and can be evidence, but it
+// is in no map and carries no ticket.
+func TestFilteredOutCommitsAreOnlyCounted(t *testing.T) {
+	selected := mkCommit("a1", "FE-1: x")
+	selected.ShippedEvidence = []commit.ShippedEvidence{{Method: commit.XTrailer, Hash: "b2", ShortHash: "b2"}}
+	filteredOut := mkCommit("b2", "FE-2: y")
+	filteredOut.FilteredOut = true
+
+	provider := &fakeProvider{issues: []issue.Issue{mkIssue("FE-1", "Done", day(1)), mkIssue("FE-2", "Done", day(2))}}
+	reporter := &warnRecorder{}
+	settings := notes.Settings{
+		Jira: &notes.Jira{Issues: provider, TicketSubject: jiraKeys},
+		Run:  notes.Run{Workdirs: []string{"backend"}},
+
+		FailOn: []notes.GateCheck{notes.GateMissingTickets},
+	}
+
+	model, err := notes.NewBuilder(nil, reporter, settings).
+		Build(t.Context(), []commit.Commit{selected, filteredOut, filteredOut}, []string{"FE-1", "FE-2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	assertEqual(t, "run", model.Run, notes.Run{
+		Workdirs: []string{"backend"}, CommitsInRange: 3, CommitsFilteredOut: 2, CommitsSelected: 1,
+	})
+	assertEqual(t, "commits_order", model.CommitsOrder, []string{"a1"})
+	assertEqual(t, "skipped_commits_order", model.SkippedCommitsOrder, []string{})
+	assertEqual(t, "missing_tickets", model.MissingTickets, []string{"FE-2"})
+	assertEqual(t, "gate_failures", model.GateFailures, []notes.GateFailure{{
+		Check:  notes.GateMissingTickets,
+		Reason: "ticket is in the Jira filter but no commit in the selected folders carries it", Ticket: "FE-2",
+	}})
+	assertEqual(t, "evidence location", model.Commits["a1"].ShippedEvidence[0].Location, notes.InFilteredOut)
+	assertEqual(t, "report", reporter.dims, []string{
+		"   Commits: 3 in the range, 2 filtered out (no change in the selected folders), 1 for the release notes",
+	})
+}
+
+// Without a folder nothing is filtered out, so there is nothing to report.
+func TestNoWorkdirsReportsNothing(t *testing.T) {
+	reporter := &warnRecorder{}
+
+	model, err := notes.NewBuilder(nil, reporter, notes.Settings{}).
+		Build(t.Context(), []commit.Commit{mkCommit("a1", "feat: x")}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	assertEqual(t, "run", model.Run, notes.Run{Workdirs: []string{}, CommitsInRange: 1, CommitsSelected: 1})
+	assertEqual(t, "report", reporter.dims, []string(nil))
 }
 
 func TestBodyRegexLinksASecondTicket(t *testing.T) {

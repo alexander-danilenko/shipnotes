@@ -80,7 +80,7 @@ func (s *Service) Run(ctx context.Context, in Input) (Result, error) {
 
 	// The notes are on disk before the caller checks the gate, so a failed gate
 	// always leaves a complete notes file behind.
-	return Result{CommitCount: len(commits), OutputPath: finalPath, Notes: data}, nil
+	return Result{OutputPath: finalPath, Notes: data}, nil
 }
 
 // Input is everything the use case needs from the caller.
@@ -100,8 +100,7 @@ type Input struct {
 // Result reports what happened, so the caller can print a friendly summary
 // and pick the exit code.
 type Result struct {
-	CommitCount int
-	OutputPath  string
+	OutputPath string
 	// Notes is the model that was written. Its GateFailures, when any, mean
 	// the release gate failed; the commits and tickets they name are in it.
 	Notes notes.ReleaseNotes

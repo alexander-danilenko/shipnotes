@@ -68,6 +68,57 @@ A ref in the command wins over this key.
 
 If your repository has more than one remote, set `git.remote` to the name of the remote with the release tags. The default is the first remote.
 
+## Select commits by folder
+
+One repository can contain more than one project. To write release notes for one project, select its folder with `--workdir`. `shipnotes` then keeps only the commits that change a file in this folder.
+
+For example, these are the commits after the tag `v1.0.0`:
+
+| Commit | Changed file |
+|---|---|
+| `feat: add login form` | `backend/login.go` |
+| `fix: stop crash on empty cart` | `frontend/cart.js` |
+| `docs: describe the login form` | `docs/backend/login.md` |
+| `chore: update the logo` | `frontend/logo.svg` |
+
+The backend has two folders, so repeat the option. A commit stays if it changes a file in one or more of the folders:
+
+```bash title="Terminal"
+shipnotes v1.0.0 --workdir ./backend --workdir ./docs/backend
+```
+
+`shipnotes` prints how many commits it filtered out:
+
+```text title="Terminal"
+Commits: 4 in the range, 2 filtered out (no change in the selected folders), 2 for the release notes
+```
+
+Without a config, it writes this file:
+
+```markdown title="SHIPNOTES.md"
+## Changelog
+
+- `34c05cb` feat: add login form by `Jane Smith`
+- `407f4d1` docs: describe the login form by `Jane Smith`
+```
+
+:::important
+
+Always write the ref in the command. The newest tag can belong to a different project in the repository, and `shipnotes` does not know this.
+
+:::
+
+These rules apply to the folder:
+
+- It is a plain folder, not a pattern. The character `*` has no special meaning.
+- A relative path starts in the root folder of the repository.
+- The folder must be in the repository. If it is not, `shipnotes` stops with an error.
+- A merge commit stays if the merge changes a file in the folder.
+
+This option needs git 2.31 or newer.
+
+If you use Jira, also [limit your Jira query to the project](jira.md#use-jira-with---workdir).
+
 ## Next step
 
 [Group commits](routing.md)

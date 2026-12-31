@@ -14,6 +14,7 @@ This article explains each word that has a special meaning in `shipnotes`. Each 
 | **Release tag** | A git tag that marks a release, such as `v1.0.0`. |
 | **Range** | The commits that one set of release notes describes. The range starts after a ref and ends at `HEAD`, your current commit. |
 | **Range start** | The ref that the range starts after. That commit is not in the range. |
+| **Filtered-out commit** | A commit in the range that changes no file in the folders from `--workdir`. The release notes only count it. |
 | **Subject** | The first line of a commit message. |
 | **Body** | The full commit message. It includes the subject. |
 
@@ -54,7 +55,7 @@ This article explains each word that has a special meaning in `shipnotes`. Each 
 | **Ticket key** | The name of a ticket, such as `PROJ-123`. |
 | **JQL** | The query language of Jira. |
 | **Release list** | The tickets that you planned for the release. A JQL query selects them. |
-| **Missing ticket** | A ticket on the release list that no commit in the range names. |
+| **Missing ticket** | A ticket on the release list that no commit in the range names. With `--workdir`, only the commits of the selected folders count. |
 | **Outside release** | A commit with a ticket that is not on the release list. |
 | **Ticket field** | One value of a ticket that you ask `shipnotes` to load, such as the fix version. |
 
@@ -80,7 +81,7 @@ This article explains each word that has a special meaning in `shipnotes`. Each 
 |---|---|
 | **Release gate** | The check that tells your CI pipeline if the release breaks one of your rules. |
 | **Gate failure** | One reason that the release gate failed. |
-| **Fail check** | A check on the full range, such as "no commit is ungrouped". |
+| **Fail check** | A check on all commits in the release notes, such as "no commit is ungrouped". |
 | **Exit code** | The number that a command returns when it ends. Your CI pipeline reads it. |
 
 ## Next step

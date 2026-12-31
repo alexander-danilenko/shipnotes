@@ -48,6 +48,9 @@ type options struct {
 	// default, so an explicit --format can be told apart (render rejects it).
 	format  string
 	repoDir string
+	// workdirs are the --workdir folders as typed, in command-line order. Empty
+	// selects every commit in the range.
+	workdirs []string
 	// overrides are the `--<dotted.path>=value` config flags, in command-line
 	// order. They are applied after the env overrides, so a flag wins.
 	overrides []config.Override
@@ -65,6 +68,15 @@ func registerFlags(fs *flag.FlagSet, opts *options) {
 	fs.StringVar(&opts.format, "format", "", "Output format: markdown or json")
 	fs.StringVar(&opts.templateFile, "template", "", "Markdown template file (render only)")
 	fs.StringVar(&opts.repoDir, "repo-dir", "", "Git repository directory (defaults to current directory)")
+	fs.Func("workdir", "Select the commits that change this folder (repeatable)", func(folder string) error {
+		if folder == "" {
+			return errors.New("the folder is empty; write . for the repository directory")
+		}
+
+		opts.workdirs = append(opts.workdirs, folder)
+
+		return nil
+	})
 	fs.BoolVar(&opts.showVersion, "v", false, "Show the version and exit")
 	fs.BoolVar(&opts.showVersion, "version", false, "Show the version and exit")
 
@@ -127,6 +139,12 @@ Options:
   --repo-dir DIR      Git repository to read (default: auto-detected from the
                       current directory upward). The config files are read
                       from its root.
+  --workdir FOLDER    Keep only the commits that change a file in this folder.
+                      Repeat it to add folders. It is a plain folder, not a
+                      pattern, and a relative one starts at the repository
+                      directory. A merge commit is compared with its first
+                      parent. The newest tag can belong to another project of
+                      the repository, so give <ref> too. Needs git 2.31 or newer.
   -v, --version       Show the version and exit.
   -h, --help          Show this help and exit.
 
@@ -164,6 +182,9 @@ Examples:
 
   # Since this branch diverged from main:
   shipnotes $(git merge-base origin/main HEAD)
+
+  # One project of a monorepo, with its documentation:
+  shipnotes v1.4.0 --workdir ./backend --workdir ./docs/backend
 
   # Copy the notes to the clipboard without writing a file:
   shipnotes -o - | pbcopy
@@ -232,7 +253,8 @@ func parseArgs(args []string) (options, error) {
 
 // initOptions checks the arguments of `shipnotes init`: one template name.
 func initOptions(opts options, positionals []string) (options, error) {
-	if len(positionals) != 1 || len(opts.overrides) > 0 || opts.format != "" || opts.templateFile != "" {
+	if len(positionals) != 1 || len(opts.overrides) > 0 || opts.format != "" || opts.templateFile != "" ||
+		len(opts.workdirs) > 0 {
 		return options{}, fmt.Errorf("init takes one template name (%s) and no option but --repo-dir",
 			strings.Join(templates.Names(), ", "))
 	}
@@ -270,10 +292,15 @@ func runOptions(opts options, positionals []string) (options, error) {
 }
 
 // renderOptions checks the arguments of `shipnotes render`: exactly one input
-// (a file or "-"), and no --format, since render writes Markdown only.
+// (a file or "-"), no --format, since render writes Markdown only, and no
+// --workdir, since the commits of a saved document are already selected.
 func renderOptions(opts options, positionals []string) (options, error) {
 	if opts.format != "" {
 		return options{}, errors.New("render writes Markdown only and takes no --format")
+	}
+
+	if len(opts.workdirs) > 0 {
+		return options{}, errors.New("render reads no commits and takes no --workdir")
 	}
 
 	if len(positionals) != 1 {

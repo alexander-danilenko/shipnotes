@@ -36,7 +36,7 @@ If one item names a different item, it uses the key of that item. For example, a
 |---|---|
 | `generated_at` | The date and time of the run. |
 | `repository_url` | The address of the GitHub repository. |
-| `run` | How `shipnotes` selected the commits: the range start, the range end, the shipped ref, and the Jira query. |
+| `run` | How `shipnotes` selected the commits: the range start, the range end, the shipped ref, the Jira query, and the folders. |
 | `commits`, `commits_order` | The commits in the release notes, from old to new. |
 | `skipped_commits`, `skipped_commits_order` | The skipped commits. |
 | `groups`, `groups_order` | The groups that contain commits. |
@@ -47,6 +47,21 @@ If one item names a different item, it uses the key of that item. For example, a
 | `ticket_fields_order` | The names from `jira.fields`. |
 | `missing_tickets` | The keys of planned tickets without a commit. |
 | `gate_failures` | The reasons that the release gate failed. |
+
+## Keys of the run
+
+| Key | What it contains |
+|---|---|
+| `range_start`, `range_end` | The two ends of the range. |
+| `shipped_ref` | The shipped ref, and where `shipnotes` found its name. |
+| `remote` | The value of `git.remote`. |
+| `jira_filter_jql` | The Jira query. |
+| `workdirs` | The folders from [`--workdir`](range.md#select-commits-by-folder). |
+| `commits_in_range` | The number of commits in the range. |
+| `commits_filtered_out` | The number of commits that change no file in the folders. |
+| `commits_selected` | The number of the other commits: the commits in the release notes and the skipped commits. |
+
+Without `--workdir`, the list `workdirs` is empty and `commits_filtered_out` is `0`.
 
 ## Keys of a commit
 
@@ -63,7 +78,7 @@ If one item names a different item, it uses the key of that item. For example, a
 | `pull_requests` | A list. Each item has a `number` and a `url`. |
 | `routed_by` | The rules that matched the commit, and what each rule did. |
 | `already_shipped` | `true` if the change was in an earlier release. |
-| `shipped_evidence` | The reasons that the commit counts as already shipped. |
+| `shipped_evidence` | The reasons that the commit counts as already shipped. Each reason names a different commit and its `location`. The value `filtered_out` means that `--workdir` left that commit out. |
 
 ## Keys of a group
 

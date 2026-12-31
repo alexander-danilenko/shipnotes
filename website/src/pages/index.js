@@ -89,7 +89,7 @@ export default function Home() {
     <Layout description="Release notes from git history, as Markdown or JSON">
       <main className={`container ${styles.page}`}>
         <h1><img src={useBaseUrl("/img/banner.svg")} width="1200" height="385" alt="shipnotes: git history to release notes, annotated with Jira status" /></h1>
-        <p className={styles.lead}><code>shipnotes</code> groups the commits since your last release into the sections you define. It writes Markdown or JSON, with Jira status when you want it.</p>
+        <p className={styles.lead}><code>shipnotes</code> groups the commits since your last release into the sections you define. It writes Markdown or JSON, with Jira status when you want it. In a monorepo, it can <Link to="/docs/range#select-commits-by-folder">select the commits of one project</Link>.</p>
         <div className={styles.install}>
           <CodeBlock language="bash">go install github.com/alexander-danilenko/shipnotes@latest</CodeBlock>
           <p>One binary, no runtime to install. No Go? <Link to="/docs/install">Download it</Link> for Linux, macOS or Windows.</p>

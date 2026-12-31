@@ -2,6 +2,7 @@ package cli
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -50,6 +51,8 @@ func TestParseArgs(t *testing.T) {
 		{name: "a branch named render after the terminator", args: []string{"--", "render"}, wantRef: "render", wantOutput: "SHIPNOTES.md", wantFormat: "markdown"},
 		{name: "init with a format", args: []string{"init", "conventional", "--format=xml"}, wantErr: "init takes one template name"},
 		{name: "init with a template file", args: []string{"init", "conventional", "--template", "qa.tmpl"}, wantErr: "init takes one template name"},
+		{name: "init with a workdir", args: []string{"init", "conventional", "--workdir", "backend"}, wantErr: "init takes one template name"},
+		{name: "empty workdir", args: []string{"--workdir", ""}, wantErr: "-workdir: the folder is empty; write . for the repository directory"},
 		{name: "template without render", args: []string{"--template", "qa.tmpl"}, wantErr: "--template works only with render"},
 	}
 
@@ -87,6 +90,17 @@ func TestParseArgs(t *testing.T) {
 	}
 }
 
+func TestParseWorkdirs(t *testing.T) {
+	opts, err := parseArgs([]string{"--workdir", "./backend", "v1.0.0", "--workdir=docs/backend"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := []string{"./backend", "docs/backend"}; !slices.Equal(opts.workdirs, want) || opts.ref != "v1.0.0" {
+		t.Errorf("workdirs = %q, ref = %q; want %q and v1.0.0", opts.workdirs, opts.ref, want)
+	}
+}
+
 func TestParseRenderArgs(t *testing.T) {
 	tests := []struct {
 		name         string
@@ -102,6 +116,7 @@ func TestParseRenderArgs(t *testing.T) {
 		{name: "no input", args: []string{"render"}, wantErr: "render takes one input"},
 		{name: "two inputs", args: []string{"render", "a.json", "b.json"}, wantErr: "render takes one input"},
 		{name: "format", args: []string{"render", "n.json", "--format=json"}, wantErr: "takes no --format"},
+		{name: "workdir", args: []string{"render", "n.json", "--workdir=backend"}, wantErr: "takes no --workdir"},
 		{name: "explicit markdown format", args: []string{"render", "n.json", "--format=markdown"}, wantErr: "takes no --format"},
 	}
 

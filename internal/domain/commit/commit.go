@@ -37,6 +37,10 @@ type Commit struct {
 	// the single commit — so the adapter fills it after reading the log, using
 	// ExtractCherryPickSources to find the explicit links.
 	ShippedEvidence []ShippedEvidence
+	// FilteredOut is set when the run selects commits by folder and this commit
+	// changes no file in a selected one. The commit is still returned, because
+	// it can be the evidence that a selected commit already shipped.
+	FilteredOut bool
 }
 
 // IsAlreadyShipped reports whether any evidence says this commit's change has

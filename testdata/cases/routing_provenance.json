@@ -17,7 +17,11 @@
         "source": "config"
       },
       "remote": "origin",
-      "jira_filter_jql": ""
+      "jira_filter_jql": "",
+      "workdirs": [],
+      "commits_in_range": 6,
+      "commits_filtered_out": 0,
+      "commits_selected": 6
     },
     "commits": {
       "1111111ccccccccccccccccccccccccccccccccc": {

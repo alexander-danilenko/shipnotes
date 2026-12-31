@@ -56,10 +56,12 @@ func newAppModule(
 		return nil, "", err
 	}
 
+	repository.run.Workdirs = workdirPaths(repoDir, opts.workdirs)
+
 	githubIndex := provideGithubIndex(githubLinks, repoDir, repository)
 
 	service := application.New(
-		git.New(repoDir, console, repository.shippedRef),
+		git.New(repoDir, console, repository.shippedRef, repository.run.Workdirs...),
 		notes.NewBuilder(githubIndex, console, builderSettings(cfg, repository, jiraSettings)),
 		renderer,
 		provideWriter(opts.output, stdout),

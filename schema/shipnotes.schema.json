@@ -50,7 +50,7 @@
       "items": {
         "oneOf": [
           {
-            "description": "Fails for each ticket the Jira filter returned that no commit in the range carries. Needs jira.enabled and jira.filter.jql.",
+            "description": "Fails for each ticket the Jira filter returned that no commit in the range (with --workdir: no selected commit) carries. Needs jira.enabled and jira.filter.jql.",
             "const": "missing_tickets"
           },
           {

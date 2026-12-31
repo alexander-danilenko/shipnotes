@@ -13,6 +13,18 @@ type Run struct {
 	// JiraFilterJQL is the jira.filter.jql query the run used, or "" when Jira
 	// is off or no query is set.
 	JiraFilterJQL string `json:"jira_filter_jql"`
+	// Workdirs are the folders whose commits the run selected, relative to the
+	// repository directory, or absolute when a folder is not below it by name.
+	// Empty means that the run selected every commit.
+	Workdirs []string `json:"workdirs"`
+	// CommitsInRange counts every commit in the range. It is the sum of the
+	// next two numbers.
+	CommitsInRange int `json:"commits_in_range"`
+	// CommitsFilteredOut counts the commits that change no file in Workdirs.
+	CommitsFilteredOut int `json:"commits_filtered_out"`
+	// CommitsSelected counts the commits that the routing rules ran over: the
+	// kept and the skipped ones.
+	CommitsSelected int `json:"commits_selected"`
 }
 
 // RangeStart is the commit the range starts after, and where that choice came from.

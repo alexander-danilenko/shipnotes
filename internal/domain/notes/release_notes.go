@@ -139,6 +139,9 @@ const (
 	InSkippedCommits EvidenceLocation = "skipped_commits"
 	// OnShippedRef: the commit is outside the range, on the shipped ref.
 	OnShippedRef EvidenceLocation = "shipped_ref"
+	// InFilteredOut: the commit is in the range, but outside Run.Workdirs, so
+	// the notes only count it.
+	InFilteredOut EvidenceLocation = "filtered_out"
 )
 
 // Group is one group of commits, with the tickets those commits carry. A ticket

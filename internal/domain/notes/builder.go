@@ -2,6 +2,7 @@ package notes
 
 import (
 	"context"
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -27,7 +28,8 @@ func NewBuilder(github GithubIndex, reporter report.Reporter, settings Settings)
 	return &Builder{github: github, reporter: reporter, settings: settings}
 }
 
-// Build turns the range's commits, oldest first, into the model.
+// Build turns the range's commits, oldest first, into the model. A commit that
+// is marked as filtered out is only counted, and located when it is evidence.
 //
 // filterKeys are the ticket keys the Jira filter query returned. Nil means no
 // filter is set; a non-nil empty list means the query matched nothing, so every
@@ -46,6 +48,8 @@ func (b *Builder) Build(ctx context.Context, commits []commit.Commit, filterKeys
 		// Printed first, so it follows the Jira client's "matched no issues".
 		b.reporter.Warn("   No ticket counts as part of the release; every ticket gets match_filter: false.")
 	}
+
+	commits, filteredOut := b.selectCommits(commits, &settings.Run)
 
 	keysByCommit := make(map[string][]string, len(commits))
 	rangeKeys := map[string]bool{}
@@ -68,17 +72,12 @@ func (b *Builder) Build(ctx context.Context, commits []commit.Commit, filterKeys
 
 	kept, skipped := b.classify(commits, keysByCommit, resolved)
 
-	var texts []string
-	for _, k := range kept {
-		texts = append(texts, k.commit.Topic, k.commit.Message)
-	}
-
-	links, err := b.newLinker(ctx, texts, jira)
+	links, err := b.newLinker(ctx, kept, jira)
 	if err != nil {
 		return ReleaseNotes{}, err
 	}
 
-	where := evidenceLocations(kept, skipped)
+	where := evidenceLocations(kept, skipped, filteredOut)
 
 	model := newModel(settings)
 	for _, k := range kept {
@@ -98,6 +97,32 @@ func (b *Builder) Build(ctx context.Context, commits []commit.Commit, filterKeys
 	model.addGateFailures(kept, b.settings.FailOn)
 
 	return model, nil
+}
+
+// selectCommits splits the range into the commits the notes are built from and
+// the filtered-out ones, records their numbers in run, and reports the numbers
+// when the run selects by folder.
+func (b *Builder) selectCommits(commits []commit.Commit, run *Run) (selected, filteredOut []commit.Commit) {
+	for _, c := range commits {
+		if c.FilteredOut {
+			filteredOut = append(filteredOut, c)
+		} else {
+			selected = append(selected, c)
+		}
+	}
+
+	run.CommitsInRange = len(commits)
+	run.CommitsFilteredOut = len(filteredOut)
+	run.CommitsSelected = len(selected)
+
+	if len(run.Workdirs) > 0 {
+		b.reporter.Dim(fmt.Sprintf(
+			"   Commits: %d in the range, %d filtered out (no change in the selected folders), %d for the release notes",
+			run.CommitsInRange, run.CommitsFilteredOut, run.CommitsSelected,
+		))
+	}
+
+	return selected, filteredOut
 }
 
 // routedCommit is a commit the routing rules ran over, with the groups it
@@ -150,9 +175,14 @@ func (b *Builder) classify(
 }
 
 // evidenceLocations says, for every commit in the range, which map of the
-// notes holds it. A hash it does not list is outside the range.
-func evidenceLocations(kept, skipped []routedCommit) map[string]EvidenceLocation {
-	where := make(map[string]EvidenceLocation, len(kept)+len(skipped))
+// notes holds it, or that it is filtered out. A hash it does not list is
+// outside the range.
+func evidenceLocations(kept, skipped []routedCommit, filteredOut []commit.Commit) map[string]EvidenceLocation {
+	where := make(map[string]EvidenceLocation, len(kept)+len(skipped)+len(filteredOut))
+
+	for _, c := range filteredOut {
+		where[c.CanonicalHash] = InFilteredOut
+	}
 
 	for _, s := range skipped {
 		where[s.commit.CanonicalHash] = InSkippedCommits
@@ -169,7 +199,7 @@ func evidenceLocations(kept, skipped []routedCommit) map[string]EvidenceLocation
 // GitHub index it asks which pull requests and commits named in the texts
 // exist; with no index it asks nothing and links none of them. With
 // ReplaceTicketLinks on it also links each commit's own ticket keys.
-func (b *Builder) newLinker(ctx context.Context, texts []string, jira *Jira) (linker, error) {
+func (b *Builder) newLinker(ctx context.Context, kept []routedCommit, jira *Jira) (linker, error) {
 	links := linker{baseURL: b.settings.GithubBaseURL}
 	if jira.ReplaceTicketLinks {
 		links.jiraBaseURL = jira.BaseURL
@@ -177,6 +207,11 @@ func (b *Builder) newLinker(ctx context.Context, texts []string, jira *Jira) (li
 
 	if b.github == nil {
 		return links, nil
+	}
+
+	var texts []string
+	for _, k := range kept {
+		texts = append(texts, k.commit.Topic, k.commit.Message)
 	}
 
 	if hasPullRequestReference(texts) {
