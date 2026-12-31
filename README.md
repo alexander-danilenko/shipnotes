@@ -91,10 +91,10 @@ go vet ./...               # run the built-in static analysis
 golangci-lint run ./...    # run the strict linter (expects 0 issues)
 ```
 
-The website is a [Docusaurus](https://docusaurus.io/) site in `website/`, and it needs Node. To preview it while you edit:
+The website is a [Docusaurus](https://docusaurus.io/) site in `website/`, and it needs the Node version in [`website/.nvmrc`](website/.nvmrc). To preview it while you edit:
 
 ```bash
-cd website && npm ci && npm start
+cd website && nvm use && npm ci && npm start
 ```
 
 For the design of `shipnotes`, read [`ARCHITECTURE.md`](ARCHITECTURE.md). For the project rules, read [`CLAUDE.md`](CLAUDE.md).

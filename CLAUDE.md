@@ -36,6 +36,7 @@ A task is done when all of these pass:
 go build ./... && go vet ./... && go test ./...
 golangci-lint run ./...   # must report 0 issues
 npx markdownlint-cli2     # must report 0 issues; add --fix to format
+(cd website && npm audit) # after a change to its packages: must report 0 vulnerabilities
 ```
 
 Fix a linter finding instead of silencing it. A `//nolint` needs a `// reason`.

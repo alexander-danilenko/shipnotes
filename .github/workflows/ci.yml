@@ -1,5 +1,5 @@
-# Checks every push to master and every pull request: the linter and
-# the tests run as two parallel jobs, and the tests' coverage goes to Codecov.
+# Checks every push to master and every pull request: the linter, the tests and
+# npm audit run as parallel jobs, and the tests' coverage goes to Codecov.
 # It publishes nothing; release.yml does that.
 name: CI
 
@@ -54,3 +54,27 @@ jobs:
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: coverage.out
+
+  audit:
+    name: npm audit
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: website
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: website/.nvmrc
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+
+      - name: Install the packages
+        run: npm ci
+
+      # Fails on a vulnerability of any level.
+      - name: Check the packages for vulnerabilities
+        run: npm audit
