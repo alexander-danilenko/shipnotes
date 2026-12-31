@@ -1,0 +1,7 @@
+{
+  "name": "shipnotes-domutils-compat",
+  "version": "1.0.0",
+  "private": true,
+  "description": "domutils 4, with the isTag function that css-select 5 and older still call",
+  "main": "index.js"
+}

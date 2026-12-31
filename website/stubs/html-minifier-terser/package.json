@@ -1,0 +1,7 @@
+{
+  "name": "shipnotes-no-html-minifier",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Replaces html-minifier-terser, which has open vulnerabilities and no fixed version",
+  "main": "index.js"
+}

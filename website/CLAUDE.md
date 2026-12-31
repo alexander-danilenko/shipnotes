@@ -81,6 +81,7 @@ A reader who only looks at the code blocks must still understand the page.
 - Add each new page to `sidebars.js`, at the place where its reader already knows everything it uses. Then correct the "Next step" links of the pages before and after it, and restart `npm start`: a running preview shows a false link error for a new page.
 - The release workflow is in `docs/github-actions.md` and on the home page (`src/pages/index.js`). Change both together.
 - A new config key also goes in `docs/config-keys.md`, a new option in `docs/cli.md`, and a new JSON key in `docs/json-output.md`.
+- Use the Node version in `.nvmrc` (`nvm use`). `package.json` overrides packages that have vulnerabilities, and `stubs/` holds two small replacements. When you update Docusaurus, remove each override that it no longer needs.
 - Link to a page with a relative `.md` path, so the link also works on GitHub. Link to a file outside `docs/` with its full GitHub address.
 
 ## Check your work
