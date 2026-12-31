@@ -181,7 +181,7 @@ func (r *Repository) Log(ctx context.Context, ref string) ([]commit.Commit, erro
 
 	commits := parse(output)
 	markAlreadyShipped(commits, released, r.shippedRef)
-	markDuplicates(commits, patchGroups)
+	r.markDuplicates(ctx, commits, patchGroups)
 
 	return commits, nil
 }
@@ -190,6 +190,35 @@ func (r *Repository) Log(ctx context.Context, ref string) ([]commit.Commit, erro
 // 40-character commit hash as git prints it.
 func newEvidence(method commit.EvidenceMethod, hash, ref string) commit.ShippedEvidence {
 	return commit.ShippedEvidence{Method: method, Hash: hash, ShortHash: hash[:7], Ref: ref}
+}
+
+// fullHashes returns hashes with each short one replaced by the full hash of the
+// commit it names, de-duplicated in first-seen order. A short hash that is
+// unknown or ambiguous is kept as it is, so it matches no commit.
+//
+// Git resolves it, because a prefix comparison with the range cannot see a
+// commit outside the range that shares the prefix. That costs one git process
+// per short hash, which stays rare: `git cherry-pick -x` writes full ones.
+func (r *Repository) fullHashes(ctx context.Context, hashes []string) []string {
+	const fullLength = 40
+
+	resolved := make([]string, 0, len(hashes))
+
+	for _, hash := range hashes {
+		if len(hash) < fullLength {
+			output, err := r.run(ctx, "rev-parse", "--verify", "--quiet", hash+"^{commit}")
+			// A branch or tag named like the hash wins in git; the prefix rejects it.
+			if full := strings.TrimSpace(output); err == nil && strings.HasPrefix(full, hash) {
+				hash = full
+			}
+		}
+
+		if !slices.Contains(resolved, hash) {
+			resolved = append(resolved, hash)
+		}
+	}
+
+	return resolved
 }
 
 // markAlreadyShipped records evidence on the commits in the range whose change
@@ -206,9 +235,6 @@ func newEvidence(method commit.EvidenceMethod, hash, ref string) commit.ShippedE
 // So the lookup runs the other way: releasedSources collects every commit the
 // release ref claims to have copied, and anything in the range named there has
 // already shipped.
-//
-// A trailer naming a short hash never matches a full hash here; that known
-// limit is left visible rather than guessed around.
 func markAlreadyShipped(commits []commit.Commit, released map[string][]string, shippedRef string) {
 	for i := range commits {
 		for _, copyHash := range released[commits[i].CanonicalHash] {
@@ -257,7 +283,7 @@ func (r *Repository) releasedSources(ctx context.Context) map[string][]string {
 			continue
 		}
 
-		for _, source := range commit.ExtractCherryPickSources(message) {
+		for _, source := range r.fullHashes(ctx, commit.ExtractCherryPickSources(message)) {
 			if !slices.Contains(sources[source], copyHash) {
 				sources[source] = append(sources[source], copyHash)
 			}
@@ -291,7 +317,7 @@ func (r *Repository) releasedSources(ctx context.Context) map[string][]string {
 // and then reapplied. The reapply carries the original's exact diff, so a patch
 // id group whose member is named by an in-range `This reverts commit …` line is
 // a revert history, not a duplicate, and is left alone.
-func markDuplicates(commits []commit.Commit, patchGroups map[string][]string) {
+func (r *Repository) markDuplicates(ctx context.Context, commits []commit.Commit, patchGroups map[string][]string) {
 	inRange := make(map[string]int, len(commits))
 	for i := range commits {
 		inRange[commits[i].CanonicalHash] = i
@@ -299,7 +325,7 @@ func markDuplicates(commits []commit.Commit, patchGroups map[string][]string) {
 
 	// The explicit link: a commit here says it is a copy of a commit also here.
 	for i := range commits {
-		for _, source := range commit.ExtractCherryPickSources(commits[i].Message) {
+		for _, source := range r.fullHashes(ctx, commit.ExtractCherryPickSources(commits[i].Message)) {
 			if j, ok := inRange[source]; ok {
 				commits[i].ShippedEvidence = append(commits[i].ShippedEvidence,
 					newEvidence(commit.XTrailer, commits[j].CanonicalHash, ""))
@@ -312,7 +338,7 @@ func markDuplicates(commits []commit.Commit, patchGroups map[string][]string) {
 	reverted := map[string]bool{}
 
 	for i := range commits {
-		for _, hash := range commit.ExtractRevertedCommits(commits[i].Message) {
+		for _, hash := range r.fullHashes(ctx, commit.ExtractRevertedCommits(commits[i].Message)) {
 			reverted[hash] = true
 		}
 	}

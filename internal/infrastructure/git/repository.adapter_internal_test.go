@@ -172,6 +172,90 @@ func TestLogMarksCommitsTheReleaseBranchAlreadyTook(t *testing.T) {
 	assertEvidence(t, commits, want)
 }
 
+// TestLogMatchesAShortHashOnTheShippedRef: a hand-written trailer can name the
+// original by a short hash. Naming it by its full hash too adds no second entry.
+func TestLogMatchesAShortHashOnTheShippedRef(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed; skipping integration test")
+	}
+
+	dir := t.TempDir()
+	rangeStart := setUpCherryPickedRelease(t, dir)
+	original := gitOutput(t, dir, "rev-parse", "develop~1")
+
+	for name, trailers := range map[string]string{
+		"short":          "(cherry picked from commit " + original[:7] + ")",
+		"short and full": "(cherry picked from commit " + original[:12] + ")\n(cherry picked from commit " + original + ")",
+	} {
+		t.Run(name, func(t *testing.T) {
+			runGit(t, dir, "checkout", "master")
+			runGit(t, dir, "commit", "--amend", "-m", "AB-1: urgent fix\n\n"+trailers)
+			runGit(t, dir, "checkout", "develop")
+
+			commits, err := New(dir, terminal.New(io.Discard), "master").Log(t.Context(), rangeStart)
+			if err != nil {
+				t.Fatalf("log: %v", err)
+			}
+
+			copyOnMaster := gitOutput(t, dir, "rev-parse", "master")
+
+			assertEvidence(t, commits, map[string][]commit.ShippedEvidence{
+				"AB-1: urgent fix":         {evidence(commit.ShippedRefTrailer, copyOnMaster, "master")},
+				"AB-2: unrelated new work": nil,
+			})
+		})
+	}
+}
+
+// TestLogMatchesAShortHashInsideTheRange: the copy was adapted, so its patch id
+// differs and the short-hash trailer is the only link between the two commits.
+func TestLogMatchesAShortHashInsideTheRange(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed; skipping integration test")
+	}
+
+	dir := t.TempDir()
+	runGit(t, dir, "init")
+	writeAndCommit(t, dir, "base.txt", "base", "Base commit")
+	rangeStart := headHash(t, dir)
+	writeAndCommit(t, dir, "a.txt", "a", "fix: original")
+	original := headHash(t, dir)
+	writeAndCommit(t, dir, "b.txt", "adapted", "fix: copy\n\n(cherry picked from commit "+original[:7]+")")
+
+	commits, err := New(dir, terminal.New(io.Discard), "").Log(t.Context(), rangeStart)
+	if err != nil {
+		t.Fatalf("log: %v", err)
+	}
+
+	assertEvidence(t, commits, map[string][]commit.ShippedEvidence{
+		"fix: original": {evidence(commit.XTrailer, headHash(t, dir), "")},
+		"fix: copy":     {evidence(commit.XTrailer, original, "")},
+	})
+}
+
+// TestLogIgnoresAShortHashThatIsABranchName: git reads the name as the branch,
+// so the trailer does not name the branch's commit.
+func TestLogIgnoresAShortHashThatIsABranchName(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed; skipping integration test")
+	}
+
+	dir := t.TempDir()
+	runGit(t, dir, "init")
+	writeAndCommit(t, dir, "base.txt", "base", "Base commit")
+	rangeStart := headHash(t, dir)
+	writeAndCommit(t, dir, "a.txt", "a", "feat: a")
+	runGit(t, dir, "branch", rangeStart[:7])
+	writeAndCommit(t, dir, "b.txt", "b", "fix: b\n\n(cherry picked from commit "+rangeStart[:7]+")")
+
+	commits, err := New(dir, terminal.New(io.Discard), "").Log(t.Context(), rangeStart)
+	if err != nil {
+		t.Fatalf("log: %v", err)
+	}
+
+	assertEvidence(t, commits, map[string][]commit.ShippedEvidence{"feat: a": nil, "fix: b": nil})
+}
+
 // evidence builds the entry the adapter is expected to record.
 func evidence(method commit.EvidenceMethod, hash, ref string) commit.ShippedEvidence {
 	return commit.ShippedEvidence{Method: method, Hash: hash, ShortHash: hash[:7], Ref: ref}
@@ -395,6 +479,33 @@ func TestLogIgnoresARevertedAndReappliedChange(t *testing.T) {
 			t.Errorf("%q: flagged already shipped", c.Topic)
 		}
 	}
+}
+
+// TestLogIgnoresARevertThatNamesAShortHash: `git revert --reference` names the
+// reverted commit by a short hash, and the reapplied change is still no copy.
+func TestLogIgnoresARevertThatNamesAShortHash(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed; skipping integration test")
+	}
+
+	dir := t.TempDir()
+	runGit(t, dir, "init")
+	writeAndCommit(t, dir, "base.txt", "base", "Base commit")
+	rangeStart := headHash(t, dir)
+	writeAndCommit(t, dir, "a.txt", "a", "feat: A")
+	original := headHash(t, dir)
+	runGit(t, dir, "revert", "--no-edit", "HEAD")
+	runGit(t, dir, "commit", "--amend", "-m", "revert: A\n\nThis reverts commit "+original[:7]+" (feat: A, 2026-01-01).")
+	writeAndCommit(t, dir, "a.txt", "a", "feat: A again")
+
+	commits, err := New(dir, terminal.New(io.Discard), "").Log(t.Context(), rangeStart)
+	if err != nil {
+		t.Fatalf("log: %v", err)
+	}
+
+	assertEvidence(t, commits, map[string][]commit.ShippedEvidence{
+		"feat: A": nil, "revert: A": nil, "feat: A again": nil,
+	})
 }
 
 // setUpTaggedRemote builds a repository with a local bare remote "origin" and

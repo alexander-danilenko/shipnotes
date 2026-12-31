@@ -38,6 +38,8 @@ An urgent fix can ship before the other work:
 
 If two copies are in one range, `shipnotes` marks both.
 
+The line can contain a full hash or a short hash. If a short hash fits more than one commit, `shipnotes` ignores the line.
+
 :::important
 
 Always use `git cherry-pick` with the option `-x`. Without it, the copy on the shipped ref contains no evidence.
