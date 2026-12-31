@@ -388,6 +388,32 @@ func TestLoadFiles_RoutingActions(t *testing.T) {
 	}
 }
 
+// An action the decoder cannot read names its file and line, and hides no other
+// problem in the list.
+func TestLoadFiles_UnknownActionProblems(t *testing.T) {
+	dir := writeFiles(t, map[string]string{
+		".shipnotes.yml": "routing:\n  - actions:\n      - skip\n      - stop\n      - foo: x\n",
+	})
+
+	_, err := loadFiles(dir)
+
+	source := filepath.Join(dir, ".shipnotes.yml")
+	want := []Problem{
+		{
+			Gate: GatePrimary, Source: source, Line: 4,
+			Message: `unknown action "stop" (want skip, break, add_group: <name>, tag: <name> or fail: <reason>)`,
+		},
+		{
+			Gate: GatePrimary, Source: source, Line: 5,
+			Message: "an action must be skip, break, add_group: <name>, tag: <name> or fail: <reason>",
+		},
+	}
+
+	if got := gateError(t, err, GatePrimary).Problems; !reflect.DeepEqual(got, want) {
+		t.Errorf("problems = %+v, want %+v", got, want)
+	}
+}
+
 func TestLoadFiles_FilterHasNoApplyKey(t *testing.T) {
 	dir := writeFiles(t, map[string]string{".shipnotes.yml": "jira:\n  filter:\n    apply: true\n"})
 
