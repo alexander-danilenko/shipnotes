@@ -1,10 +1,54 @@
 package git
 
 import (
+	"net/http"
+	"net/http/httptest"
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
 )
+
+// A remote that wants credentials must fail the lookup, not wait for input.
+func TestNewestReachableTagNeverPrompts(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed; skipping integration test")
+	}
+
+	// Keep the developer's credential helpers and askpass programs out.
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_ASKPASS", "")
+	t.Setenv("GIT_TERMINAL_PROMPT", "1")
+
+	// Stands in for ssh: prints the two variables that control ssh's prompts.
+	t.Setenv("GIT_SSH_COMMAND", `echo "askpass=$SSH_ASKPASS require=$SSH_ASKPASS_REQUIRE" >&2; exit 1;`)
+	t.Setenv("GIT_SSH_VARIANT", "ssh")
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("WWW-Authenticate", `Basic realm="test"`)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer server.Close()
+
+	cases := []struct{ name, url, want string }{
+		{"https", server.URL + "/acme/widgets.git", "terminal prompts disabled"},
+		{"ssh", "ssh://git@example.invalid/acme/widgets.git", "askpass=false require=force"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			runGit(t, dir, "init")
+			runGit(t, dir, "remote", "add", "origin", tc.url)
+
+			_, _, err := NewestReachableTag(t.Context(), dir, "")
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("got %v, want an error containing %q", err, tc.want)
+			}
+		})
+	}
+}
 
 func TestParseRemoteURL(t *testing.T) {
 	cases := []struct {

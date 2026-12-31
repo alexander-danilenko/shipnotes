@@ -51,6 +51,8 @@ For the second method, the tag must be on the remote. If the tag is only on your
 
 :::
 
+`shipnotes` does not ask for a password when it reads the tags. If the remote needs credentials that git does not have, `shipnotes` stops with an error. Save the credentials in git or `ssh-agent`, or write the ref in the command.
+
 ## Set the range start in the config
 
 To always start at the same ref, set `git.last_ref`:

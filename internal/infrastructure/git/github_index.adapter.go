@@ -104,10 +104,3 @@ func (g *GithubIndex) Commits(ctx context.Context, shortHashes []string) (map[st
 
 	return found, nil
 }
-
-// gitNoPrompt runs `git <args...>` in dir like gitIn, but with terminal
-// prompts turned off, so a remote that asks for a password fails at once
-// instead of waiting for input nobody will type.
-func gitNoPrompt(ctx context.Context, dir string, args ...string) (string, error) {
-	return gitWithEnv(ctx, dir, []string{"GIT_TERMINAL_PROMPT=0"}, args...)
-}

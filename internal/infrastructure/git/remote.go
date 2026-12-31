@@ -174,7 +174,7 @@ func NewestReachableTag(ctx context.Context, dir, remote string) (tag, hash stri
 		return "", "", fmt.Errorf("invalid git remote name %q: expected a name such as \"origin\"", remote)
 	}
 
-	output, err := gitIn(ctx, dir, "ls-remote", "--tags", "--refs", "--sort=-v:refname", remote)
+	output, err := gitNoPrompt(ctx, dir, "ls-remote", "--tags", "--refs", "--sort=-v:refname", remote)
 	if err != nil {
 		return "", "", fmt.Errorf("could not list the tags on remote %q: %w", remote, err)
 	}
@@ -228,6 +228,22 @@ func firstRemote(ctx context.Context, dir string) string {
 // gitIn runs `git <args...>` in dir and returns its stdout.
 func gitIn(ctx context.Context, dir string, args ...string) (string, error) {
 	return gitWithEnv(ctx, dir, nil, args...)
+}
+
+// gitNoPrompt runs `git <args...>` in dir like gitIn, but with terminal prompts
+// turned off, so a remote that asks for credentials fails at once instead of
+// waiting for input nobody will type. Every command that contacts a remote
+// runs here.
+//
+// GIT_TERMINAL_PROMPT covers git's own prompts, for HTTPS. ssh ignores it, so
+// ssh is told to ask a program that always fails. Setting GIT_SSH_COMMAND to
+// use BatchMode instead would override the user's core.sshCommand.
+func gitNoPrompt(ctx context.Context, dir string, args ...string) (string, error) {
+	return gitWithEnv(ctx, dir, []string{
+		"GIT_TERMINAL_PROMPT=0",
+		"SSH_ASKPASS=false",
+		"SSH_ASKPASS_REQUIRE=force",
+	}, args...)
 }
 
 // gitWithEnv runs `git <args...>` in dir with extra environment variables
