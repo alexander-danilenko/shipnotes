@@ -12,6 +12,8 @@ In this article, you connect `shipnotes` to Jira. Then you group commits by the 
 - **Ticket key**: the name of a ticket, such as `PROJ-123`.
 - **Group**: a section of the release notes.
 - **Routing rule**: a rule in the config that puts commits in groups.
+- **Missing ticket**: a ticket that you planned for the release, but that no commit names.
+- **Release gate**: the check that tells your CI pipeline if the release breaks one of your rules.
 
 :::
 
@@ -167,6 +169,18 @@ jira:
     - FE: Frontend
     - INFRA: Infrastructure
 ```
+
+## Use Jira with `--workdir`
+
+With [`--workdir`](range.md#select-commits-by-folder), `shipnotes` keeps only the commits of the folders that you select. It then looks for tickets only in these commits.
+
+Limit `jira.filter.jql` to the same project. If the query also returns tickets of other projects, `shipnotes` lists those tickets as missing.
+
+:::caution
+
+If your config contains `fail_on: [missing_tickets]`, each of those tickets makes the [release gate](ci-gate.md) fail.
+
+:::
 
 ## Next step
 

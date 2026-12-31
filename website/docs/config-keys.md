@@ -21,7 +21,7 @@ This article lists all keys that `.shipnotes.yml` can contain. All keys are opti
 | `git.last_ref` | The newest release tag | Sets the range start. | [Choose the range](range.md) |
 | `git.remote` | The first remote | Names the remote with the release tags. | [Choose the range](range.md) |
 | `git.shipped_ref` | The default branch of the repository | Names the branch or tag with your released work. | [Find work that already shipped](already-shipped.md) |
-| `github.repo` | The repository of the git remote | Names the GitHub repository for links. | [Add links](links.md) |
+| `github.repo` | The repository of the remote `origin`, then `upstream` | Names the GitHub repository for links. | [Add links](links.md) |
 
 ## Jira
 

@@ -43,7 +43,7 @@ func TestConfigKeys_Kinds(t *testing.T) {
 }
 
 func TestEnvName_KeepsUnderscoresInsideKeys(t *testing.T) {
-	overrides := EnvOverrides(lookupIn(map[string]string{"SHIPNOTES_JIRA_COMMIT_SUBJECT_REGEX": "/^x/"}))
+	overrides := envOverrides(lookupIn(map[string]string{"SHIPNOTES_JIRA_COMMIT_SUBJECT_REGEX": "/^x/"}))
 
 	if len(overrides) != 1 || overrides[0].Path != "jira.commit_subject_regex" {
 		t.Fatalf("overrides = %+v, want one on jira.commit_subject_regex", overrides)

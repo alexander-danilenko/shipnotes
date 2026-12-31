@@ -22,6 +22,7 @@
 - **Works with no arguments.** The range starts at your newest release tag, and the GitHub links come from your git remote.
 - **Nothing is hidden.** A commit that no rule puts in a section still appears, under "Ungrouped".
 - **Finds work that already shipped.** A fix that you cherry-picked to a release branch gets a flag, so it does not read as new work.
+- **Works in a monorepo.** `--workdir ./backend` keeps only the commits that change a file in that folder.
 - **Change anything for one run.** Every config key is also an environment variable and a `--dotted.key=` flag, which suits CI.
 
 ## TL;DR

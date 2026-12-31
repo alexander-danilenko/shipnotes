@@ -23,12 +23,12 @@ func TestCommittedTokenWarning(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			files, err := LoadFiles(writeFiles(t, test.files))
+			files, err := loadFiles(writeFiles(t, test.files))
 			if err != nil {
 				t.Fatal(err)
 			}
 
-			warning, ok := CommittedTokenWarning(files.Main)
+			warning, ok := committedTokenWarning(files.Main)
 			if ok != test.want {
 				t.Fatalf("ok = %v (%q), want %v", ok, warning, test.want)
 			}

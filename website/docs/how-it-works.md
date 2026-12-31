@@ -44,7 +44,7 @@ This example shows how one commit moves through a run:
 
 ## Two rules that are always true
 
-- **`shipnotes` does not hide a commit.** A commit without a group is under "Ungrouped". Only the action `skip` in your config leaves a commit out.
+- **`shipnotes` does not hide a commit.** A commit without a group is under "Ungrouped". Only the action `skip` in your config and the option `--workdir` leave a commit out.
 - **`shipnotes` does not guess.** If the config has an error, `shipnotes` stops and tells you the file and the line.
 
 ## Next step

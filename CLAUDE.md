@@ -21,12 +21,12 @@ Ownership has limits:
 ## Where the facts are
 
 - `ARCHITECTURE.md`: the layers, ports, run flow and every design decision. Read it before you change the structure.
-- `internal/**/README.md`: what each package is for, and a map of its files.
+- The package doc comments under `internal/`: what each package is for (`go doc ./internal/domain/notes`).
 - `templates/default.config_template.yml`: every config key with its default. It is embedded in the binary and is the only place that holds a default.
 - `website/docs/`: how the tool behaves for a user. `CONCEPTS.md`: the vocabulary of the project.
 - `docs/solutions/`: solved problems, by category. Read the ones for the area you work in.
 
-Start reading the code at `internal/application/generate_notes.service.go`, which runs the whole flow.
+Start reading the code at `internal/application/generate_notes.go`, which runs the whole flow.
 
 ## Checks
 
@@ -57,8 +57,8 @@ A change to a package, a port, the run flow, the build, a dependency or the outp
 
 | Schema | Its Go side |
 |---|---|
-| `schema/shipnotes.schema.json` | `internal/infrastructure/config/*.dto.go`, and the defaults in `templates/default.config_template.yml` |
-| `schema/shipnotes-output.schema.json` | `internal/domain/notes/*.dto.go`, and the JSON golden files |
+| `schema/shipnotes.schema.json` | `internal/infrastructure/config/{config,rule}.go`, and the defaults in `templates/default.config_template.yml` |
+| `schema/shipnotes-output.schema.json` | `internal/domain/notes/{release_notes,run,rule,gate}.go`, and the JSON golden files |
 
 Tests compare the keys, the required lists, the defaults and the routing conditions. No test compares types, allowed values or descriptions, so check those yourself.
 
@@ -79,9 +79,9 @@ A change that a user can see updates its page in the same change. Most pages hav
 
 Read [`website/CLAUDE.md`](./website/CLAUDE.md) before you change anything under `website/`.
 
-### Package READMEs
+### Package doc comments
 
-Every package and layer under `internal/` has a `README.md` with a short purpose paragraph and a File map. `readme_sync_test.go` checks the structure. The descriptions are yours to keep true.
+Every package under `internal/` has a doc comment that says what the package is for. It is in `doc.go` or in the main file of the package. Keep it true when the package changes.
 
 ## Design rules
 
@@ -93,29 +93,13 @@ Every package and layer under `internal/` has a `README.md` with a short purpose
 
 Write idiomatic Go for an experienced Go developer. New doc comments follow the Go convention, and comments explain why. Leave an existing comment alone until you change the code that it describes.
 
-### File naming
+### File layout
 
-The layout below stays in force until the issue about it is built ([#98](https://github.com/alexander-danilenko/shipnotes/issues/98)), so that the repository is never half converted.
-
-A file is named `<subject>.<role>.go` in snake_case, and holds one named struct, interface or enum type with its constructor, methods and private helpers. The roles:
-
-| Suffix | Holds |
-|---|---|
-| `.entity.go` | a domain type with rules (methods) |
-| `.dto.go` | a data carrier: fields only, plus (un)marshal hooks or `String` |
-| `.enum.go` | a named type whose values are constants |
-| `.port.go` | an interface (port), without an `I` prefix |
-| `.service.go` | domain or use-case logic |
-| `.condition.go` | one routing condition |
-| `.adapter.go` | an infrastructure type that implements a port |
-| `.errors.go` | an error type |
-| `.mapper.go` | conversion between the shapes of two layers |
-| `.controller.go` | the driving adapter (the cli entry) |
-| `.module.go` | the composition root |
-
-- A file with only helper functions has a plain name (`regex.go`), and so does a companion file with private methods of one service (`release_notes_assembly.go`). A package comment on its own goes in `doc.go`.
-- A small private type that only one file uses stays in that file.
-- A test is named after its file: `<subject>.<role>_test.go`, or `<subject>_<theme>.<role>_test.go`.
+- Name a file after its subject, in snake_case and without a role suffix: `classify.go`, not `classify.service.go`.
+- Keep a type beside the code that uses it. Do not give a small struct, enum or error type its own file, and do not collect types in a `types.go`.
+- Put the ports of a package that has several in `ports.go` (`application`, `notes`). A single port sits in the file of its subject (`commit.go`, `condition.go`).
+- Split a file by subject when it gets hard to read, not by the kind of its types.
+- A test is named after its file: `<subject>_test.go`, or `<subject>_<theme>_test.go`.
 
 ## Writing templates
 

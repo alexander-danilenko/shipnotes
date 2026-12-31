@@ -17,7 +17,11 @@
       "source": "none"
     },
     "remote": "",
-    "jira_filter_jql": ""
+    "jira_filter_jql": "",
+    "workdirs": [],
+    "commits_in_range": 1,
+    "commits_filtered_out": 0,
+    "commits_selected": 1
   },
   "commits": {
     "1111111fffffffffffffffffffffffffffffffff": {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/alexander-danilenko/shipnotes/internal/domain/routing"
 	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/config"
+	"github.com/alexander-danilenko/shipnotes/internal/infrastructure/terminal"
 	"github.com/alexander-danilenko/shipnotes/templates"
 )
 
@@ -96,18 +97,13 @@ func TestInitRefusesUnknownTemplate(t *testing.T) {
 // Every template passes all three gates once the Jira credentials it leaves
 // to the environment are set, and pins $schema to the release.
 func TestEveryTemplateIsValid(t *testing.T) {
-	credentials := config.EnvOverrides(func(name string) (string, bool) {
-		values := map[string]string{"SHIPNOTES_JIRA_EMAIL": "me@acme.com", "SHIPNOTES_JIRA_TOKEN": "t"}
-		value, ok := values[name]
-
-		return value, ok
-	})
+	credentials := jiraCredentials()
 
 	for _, name := range templates.Names() {
 		t.Run(name, func(t *testing.T) {
 			cfg := loadTemplate(t, name, credentials)
 
-			if _, err := builderSettings(cfg); err != nil {
+			if _, _, err := provideJira(cfg, terminal.New(io.Discard)); err != nil {
 				t.Fatal(err)
 			}
 		})
@@ -117,6 +113,7 @@ func TestEveryTemplateIsValid(t *testing.T) {
 // loadTemplate writes the named template and runs it through all three gates.
 func loadTemplate(t *testing.T, name string, overrides []config.Override) config.Config {
 	t.Helper()
+	isolateEnv(t)
 
 	dir := t.TempDir()
 
@@ -129,14 +126,9 @@ func loadTemplate(t *testing.T, name string, overrides []config.Override) config
 		t.Errorf("the $schema line does not name the release:\n%s", text)
 	}
 
-	files, err := config.LoadFiles(dir)
+	cfg, _, err := config.Load(dir, overrides)
 	if err != nil {
-		t.Fatalf("gates 1-2: %v", err)
-	}
-
-	cfg, err := config.Finalize(files, overrides)
-	if err != nil {
-		t.Fatalf("gate 3: %v", err)
+		t.Fatal(err)
 	}
 
 	return cfg
@@ -160,14 +152,12 @@ func TestConventionalTemplatesGroupConventionalCommits(t *testing.T) {
 		{subject: "update readme"},
 	}
 
-	settings, err := builderSettings(loadTemplate(t, "conventional", nil))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if settings.TicketSubject != nil {
+	cfg := loadTemplate(t, "conventional", nil)
+	if cfg.Jira.Enabled {
 		t.Error("the conventional template should leave Jira off")
 	}
+
+	settings := builderSettings(cfg, repositoryContext{}, nil)
 
 	// The template names no rule, so each keeps the id of its place in the list.
 	for i, rule := range settings.Rules {
@@ -186,9 +176,7 @@ func TestConventionalTemplatesGroupConventionalCommits(t *testing.T) {
 
 // The Jira templates find the ticket key where their commits put it.
 func TestJiraTemplatesFindTicketKeys(t *testing.T) {
-	credentials := config.EnvOverrides(func(name string) (string, bool) {
-		return "me@acme.com", name == "SHIPNOTES_JIRA_EMAIL" || name == "SHIPNOTES_JIRA_TOKEN"
-	})
+	credentials := jiraCredentials()
 
 	tests := []struct{ template, subject, want string }{
 		{"jira_simple", "PROJ-123 Fix the login page", "PROJ-123"},
@@ -199,7 +187,7 @@ func TestJiraTemplatesFindTicketKeys(t *testing.T) {
 	}
 
 	for _, tc := range tests {
-		settings, err := builderSettings(loadTemplate(t, tc.template, credentials))
+		settings, _, err := provideJira(loadTemplate(t, tc.template, credentials), terminal.New(io.Discard))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -214,43 +202,6 @@ func TestJiraTemplatesFindTicketKeys(t *testing.T) {
 		if got != tc.want {
 			t.Errorf("%s %q: key %q, want %q", tc.template, tc.subject, got, tc.want)
 		}
-	}
-}
-
-// A rule read from YAML combines and + not, as the revert example does, and
-// its add_group and tag actions both reach the domain rule.
-func TestRoutingRuleFromYAML(t *testing.T) {
-	dir := t.TempDir()
-
-	rules := "routing:\n  - and:\n      - subject: /^revert\\b/i\n      - not: {subject: /^reapply\\b/i}\n" +
-		"    actions: [{add_group: Reverted}, {tag: revert}]\n"
-	if err := os.WriteFile(filepath.Join(dir, ".shipnotes.yml"), []byte(rules), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	files, err := config.LoadFiles(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	cfg, err := config.Finalize(files, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	settings, err := builderSettings(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	for subject, want := range map[string][]string{"revert: x": {"Reverted"}, "reapply: revert x": nil} {
-		if got := routing.Classify(settings.Rules, routing.Commit{Subject: subject}); !slices.Equal(got.Groups, want) {
-			t.Errorf("%q: groups %v, want %v", subject, got.Groups, want)
-		}
-	}
-
-	if got := routing.Classify(settings.Rules, routing.Commit{Subject: "revert: x"}).Tags; !slices.Equal(got, []string{"revert"}) {
-		t.Errorf("tags = %v, want [revert]", got)
 	}
 }
 

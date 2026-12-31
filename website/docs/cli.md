@@ -38,6 +38,7 @@ The path of a JSON file, or `-` to read the data from the previous command.
 | `--format <format>` | `shipnotes` | `markdown` (default) or `json`. |
 | `--template <file>` | `render` | Uses the Markdown template in this file. |
 | `--repo-dir <folder>` | All | Uses the repository in this folder. The default is the repository of the current folder. |
+| `--workdir <folder>` | `shipnotes` | Keeps only the commits that change a file in this folder. You can repeat it. Read [Select commits by folder](range.md#select-commits-by-folder). |
 | `--<config key>=<value>` | `shipnotes`, `render` | Changes the config for one run. Read [Change the config for one run](overrides.md). |
 | `-v`, `--version` | | Prints the version. |
 | `-h`, `--help` | | Prints the help. |

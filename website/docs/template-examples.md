@@ -60,7 +60,11 @@ The ticket `PROJ-9` was planned for the release, but it has no commit. Thus, it 
       "source": "default_branch"
     },
     "remote": "",
-    "jira_filter_jql": "fixVersion = 1.2.0"
+    "jira_filter_jql": "fixVersion = 1.2.0",
+    "workdirs": [],
+    "commits_in_range": 5,
+    "commits_filtered_out": 0,
+    "commits_selected": 5
   },
   "commits": {
     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {

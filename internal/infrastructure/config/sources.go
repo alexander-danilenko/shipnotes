@@ -10,19 +10,19 @@ import (
 // sources is what a gate's tree was built from: the config files it merges
 // and the overrides applied over them.
 type sources struct {
-	files     []*Document
+	files     []*configDocument
 	overrides []Override
 }
 
 // owners maps every node of the config files to the file it was read from.
 // Merging shares nodes rather than copying them, so a node in a merged tree
 // still names its file.
-func (s sources) owners() map[*yaml.Node]*Document {
-	owners := make(map[*yaml.Node]*Document)
+func (s sources) owners() map[*yaml.Node]*configDocument {
+	owners := make(map[*yaml.Node]*configDocument)
 
-	var walk func(node *yaml.Node, document *Document)
+	var walk func(node *yaml.Node, document *configDocument)
 
-	walk = func(node *yaml.Node, document *Document) {
+	walk = func(node *yaml.Node, document *configDocument) {
 		owners[node] = document
 		for _, child := range node.Content {
 			walk(child, document)

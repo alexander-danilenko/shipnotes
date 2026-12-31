@@ -1,11 +1,11 @@
 package config
 
-// CommittedTokenWarning returns a warning when the main config file, which is
+// committedTokenWarning returns a warning when the main config file, which is
 // meant to be committed, holds a plain jira.token. A token in
 // .shipnotes.local.yml, an env file or the environment stays on one machine, so
 // it is not warned about, and neither is a $NAME reference to one. ok is false
 // when there is nothing to warn about, or when there is no main file (nil).
-func CommittedTokenWarning(main *Document) (warning string, ok bool) {
+func committedTokenWarning(main *configDocument) (warning string, ok bool) {
 	if main == nil {
 		return "", false
 	}

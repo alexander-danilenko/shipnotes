@@ -67,12 +67,10 @@ func TestEveryTemplateRendersItsMarkdown(t *testing.T) {
 // jiraCredentials sets the Jira email and token the templates leave to the
 // environment, so a template with Jira on passes gate 3.
 func jiraCredentials() []config.Override {
-	return config.EnvOverrides(func(name string) (string, bool) {
-		values := map[string]string{"SHIPNOTES_JIRA_EMAIL": "me@acme.com", "SHIPNOTES_JIRA_TOKEN": "t"}
-		value, ok := values[name]
-
-		return value, ok
-	})
+	return []config.Override{
+		{Path: "jira.email", Op: config.OpReplace, Value: "me@acme.com"},
+		{Path: "jira.token", Op: config.OpReplace, Value: "t"},
+	}
 }
 
 // loadReleaseCase reads the model of one testdata/cases fixture.

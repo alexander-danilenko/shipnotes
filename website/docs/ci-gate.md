@@ -30,10 +30,10 @@ There are two types of checks:
 
 | Type | It checks | Where you write it |
 |---|---|---|
-| Fail check | The full range | The list `fail_on` |
+| Fail check | All commits in the release notes | The list `fail_on` |
 | `fail` action | One commit | A routing rule |
 
-### Check the full range
+### Check all commits
 
 `fail_on` can contain these two checks:
 
@@ -41,6 +41,8 @@ There are two types of checks:
 |---|---|
 | `ungrouped` | A commit is in no group. |
 | `missing_tickets` | A ticket that you planned for the release has no commit. This check needs a [release list](release-list.md). |
+
+With [`--workdir`](range.md#select-commits-by-folder), these checks look only at the commits of the selected folders.
 
 This config fails if a commit is in no group:
 

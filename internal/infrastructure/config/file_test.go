@@ -64,9 +64,9 @@ github:
 func TestLoadFiles_MainOnlyDecodesIntoStructs(t *testing.T) {
 	dir := writeFiles(t, map[string]string{".shipnotes.yml": fullConfig})
 
-	files, err := LoadFiles(dir)
+	files, err := loadFiles(dir)
 	if err != nil {
-		t.Fatalf("LoadFiles: %v", err)
+		t.Fatalf("loadFiles: %v", err)
 	}
 
 	want := Config{
@@ -109,7 +109,7 @@ func TestLoadFiles_MainOnlyDecodesIntoStructs(t *testing.T) {
 		t.Fatalf("got %d routing rules, want 2", len(rules))
 	}
 
-	wantActions := [][]Action{{{Kind: ActionSkip}, {Kind: ActionBreak}}, {{Kind: ActionAddGroup, Group: "Fixes"}}}
+	wantActions := [][]routing.Action{{{Kind: routing.Skip}, {Kind: routing.Break}}, {{Kind: routing.AddGroup, Group: "Fixes"}}}
 	for i, rule := range rules {
 		if !reflect.DeepEqual(rule.Actions, wantActions[i]) {
 			t.Errorf("routing[%d] actions = %+v, want %+v", i, rule.Actions, wantActions[i])
@@ -150,9 +150,9 @@ func TestLoadFiles_YamlSpellingIsFound(t *testing.T) {
 		".shipnotes.local.yaml": "git:\n  remote: upstream\n",
 	})
 
-	files, err := LoadFiles(dir)
+	files, err := loadFiles(dir)
 	if err != nil {
-		t.Fatalf("LoadFiles: %v", err)
+		t.Fatalf("loadFiles: %v", err)
 	}
 
 	if files.Config.Github.Repo != "acme/widgets" || files.Config.Git.Remote != "upstream" {
@@ -169,9 +169,9 @@ func TestLoadFiles_BothSpellingsIsAnError(t *testing.T) {
 				base + ".yaml":   "{}\n",
 			})
 
-			_, err := LoadFiles(dir)
+			_, err := loadFiles(dir)
 			if err == nil {
-				t.Fatal("LoadFiles: want an error when both spellings exist")
+				t.Fatal("loadFiles: want an error when both spellings exist")
 			}
 
 			for _, name := range []string{base + ".yml", base + ".yaml"} {
@@ -188,9 +188,9 @@ func TestLoadFiles_BothSpellingsIsAnError(t *testing.T) {
 func TestLoadFiles_NoMainFileLayersOverTheDefault(t *testing.T) {
 	dir := writeFiles(t, map[string]string{".shipnotes.local.yml": "git:\n  remote: upstream\n"})
 
-	files, err := LoadFiles(dir)
+	files, err := loadFiles(dir)
 	if err != nil {
-		t.Fatalf("LoadFiles: %v", err)
+		t.Fatalf("loadFiles: %v", err)
 	}
 
 	if files.Main != nil {
@@ -208,12 +208,12 @@ func TestLoadFiles_NoMainFileLayersOverTheDefault(t *testing.T) {
 
 // The default config alone passes all three gates, and holds no group or rule.
 func TestDefaultConfigAlonePassesEveryGate(t *testing.T) {
-	files, err := LoadFiles(t.TempDir())
+	files, err := loadFiles(t.TempDir())
 	if err != nil {
 		t.Fatalf("gates 1-2: %v", err)
 	}
 
-	config, err := Finalize(files, nil)
+	config, err := finalize(files, nil)
 	if err != nil {
 		t.Fatalf("gate 3: %v", err)
 	}
@@ -234,14 +234,14 @@ func TestEmptyMarkdownTemplateIsAnError(t *testing.T) {
 	t.Run("in the main file", func(t *testing.T) {
 		dir := writeFiles(t, map[string]string{".shipnotes.yml": "markdown:\n  template: \"\"\n"})
 
-		_, err := LoadFiles(dir)
+		_, err := loadFiles(dir)
 		if err == nil || !strings.Contains(err.Error(), ".shipnotes.yml line 2: markdown.template: must not be empty") {
 			t.Fatalf("err = %v, want markdown.template named with its file and line", err)
 		}
 	})
 
 	t.Run("in a flag", func(t *testing.T) {
-		files, err := LoadFiles(t.TempDir())
+		files, err := loadFiles(t.TempDir())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -251,7 +251,7 @@ func TestEmptyMarkdownTemplateIsAnError(t *testing.T) {
 			t.Fatal("--markdown.template= is not an override")
 		}
 
-		_, err = Finalize(files, []Override{override})
+		_, err = finalize(files, []Override{override})
 		if err == nil || !strings.Contains(err.Error(), "flag --markdown.template=: markdown.template: must not be empty") {
 			t.Fatalf("err = %v, want markdown.template named with its flag", err)
 		}
@@ -292,7 +292,7 @@ func TestLoadFiles_UnknownKeyNamesKeyAndLine(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			dir := writeFiles(t, map[string]string{".shipnotes.yml": test.config})
 
-			_, err := LoadFiles(dir)
+			_, err := loadFiles(dir)
 
 			validationErr, ok := AsValidationError(err)
 			if !ok {
@@ -319,7 +319,7 @@ func TestLoadFiles_LocalFileProblemNamesLocalFile(t *testing.T) {
 		".shipnotes.local.yml": "jira:\n  enabled: maybe\n",
 	})
 
-	_, err := LoadFiles(dir)
+	_, err := loadFiles(dir)
 
 	validationErr, ok := AsValidationError(err)
 	if !ok {
@@ -336,24 +336,24 @@ func TestLoadFiles_RoutingActions(t *testing.T) {
 	tests := []struct {
 		name    string
 		actions string
-		want    []Action
+		want    []routing.Action
 		wantErr string
 	}{
-		{name: "bare words", actions: "[skip, break]", want: []Action{{Kind: ActionSkip}, {Kind: ActionBreak}}},
+		{name: "bare words", actions: "[skip, break]", want: []routing.Action{{Kind: routing.Skip}, {Kind: routing.Break}}},
 		{
 			name:    "add_group map",
 			actions: "[{add_group: Fixes}]",
-			want:    []Action{{Kind: ActionAddGroup, Group: "Fixes"}},
+			want:    []routing.Action{{Kind: routing.AddGroup, Group: "Fixes"}},
 		},
 		{
 			name:    "tag map",
 			actions: "[{tag: breaking}]",
-			want:    []Action{{Kind: ActionTag, Tag: "breaking"}},
+			want:    []routing.Action{{Kind: routing.Tag, Tag: "breaking"}},
 		},
 		{
 			name:    "fail map",
 			actions: `[{fail: "not in this release"}]`,
-			want:    []Action{{Kind: ActionFail, Reason: "not in this release"}},
+			want:    []routing.Action{{Kind: routing.Fail, Reason: "not in this release"}},
 		},
 		{name: "bare fail", actions: "[fail]", wantErr: `unknown action "fail"`},
 		{name: "skip is not a map key", actions: "[{skip: x}]", wantErr: "an action must be"},
@@ -368,7 +368,7 @@ func TestLoadFiles_RoutingActions(t *testing.T) {
 				".shipnotes.yml": "routing:\n  - actions: " + test.actions + "\n",
 			})
 
-			files, err := LoadFiles(dir)
+			files, err := loadFiles(dir)
 			if test.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), test.wantErr) {
 					t.Fatalf("err = %v, want it to contain %q", err, test.wantErr)
@@ -378,7 +378,7 @@ func TestLoadFiles_RoutingActions(t *testing.T) {
 			}
 
 			if err != nil {
-				t.Fatalf("LoadFiles: %v", err)
+				t.Fatalf("loadFiles: %v", err)
 			}
 
 			if got := files.Config.Routing[0].Actions; !reflect.DeepEqual(got, test.want) {
@@ -388,10 +388,36 @@ func TestLoadFiles_RoutingActions(t *testing.T) {
 	}
 }
 
+// An action the decoder cannot read names its file and line, and hides no other
+// problem in the list.
+func TestLoadFiles_UnknownActionProblems(t *testing.T) {
+	dir := writeFiles(t, map[string]string{
+		".shipnotes.yml": "routing:\n  - actions:\n      - skip\n      - stop\n      - foo: x\n",
+	})
+
+	_, err := loadFiles(dir)
+
+	source := filepath.Join(dir, ".shipnotes.yml")
+	want := []Problem{
+		{
+			Gate: GatePrimary, Source: source, Line: 4,
+			Message: `unknown action "stop" (want skip, break, add_group: <name>, tag: <name> or fail: <reason>)`,
+		},
+		{
+			Gate: GatePrimary, Source: source, Line: 5,
+			Message: "an action must be skip, break, add_group: <name>, tag: <name> or fail: <reason>",
+		},
+	}
+
+	if got := gateError(t, err, GatePrimary).Problems; !reflect.DeepEqual(got, want) {
+		t.Errorf("problems = %+v, want %+v", got, want)
+	}
+}
+
 func TestLoadFiles_FilterHasNoApplyKey(t *testing.T) {
 	dir := writeFiles(t, map[string]string{".shipnotes.yml": "jira:\n  filter:\n    apply: true\n"})
 
-	_, err := LoadFiles(dir)
+	_, err := loadFiles(dir)
 	if err == nil || !strings.Contains(err.Error(), "jira.filter.apply: unknown key") {
 		t.Fatalf("err = %v, want jira.filter.apply reported as unknown", err)
 	}
@@ -400,9 +426,9 @@ func TestLoadFiles_FilterHasNoApplyKey(t *testing.T) {
 func TestLoadFiles_EmptyFileIsEmptyConfig(t *testing.T) {
 	dir := writeFiles(t, map[string]string{".shipnotes.yml": "# nothing yet\n"})
 
-	files, err := LoadFiles(dir)
+	files, err := loadFiles(dir)
 	if err != nil {
-		t.Fatalf("LoadFiles: %v", err)
+		t.Fatalf("loadFiles: %v", err)
 	}
 
 	if files.Config.Jira.CommitSubjectRegex != defaultSubjectRegex {
@@ -453,7 +479,7 @@ func TestLoadFiles_ShapeProblems(t *testing.T) {
 			files := map[string]string{".shipnotes.yml": "{}\n"}
 			files[test.file] = test.content
 
-			_, err := LoadFiles(writeFiles(t, files))
+			_, err := loadFiles(writeFiles(t, files))
 
 			if _, ok := AsValidationError(err); !ok {
 				t.Fatalf("err = %v, want *ValidationError", err)
@@ -476,7 +502,7 @@ func TestLoadFiles_UnreadableDirIsAnError(t *testing.T) {
 
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
 
-	_, err := LoadFiles(dir)
+	_, err := loadFiles(dir)
 	if err == nil {
 		t.Fatal("err = nil, want a permission error, not a run on the default alone")
 	}
