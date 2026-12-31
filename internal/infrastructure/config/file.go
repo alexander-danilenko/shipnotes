@@ -10,9 +10,8 @@ import (
 	"strconv"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/alexander-danilenko/shipnotes/templates"
+	"gopkg.in/yaml.v3"
 )
 
 // Config file base names. Each may be spelled .yml or .yaml, but not both.
@@ -20,6 +19,38 @@ const (
 	mainConfigBase  = ".shipnotes"
 	localConfigBase = ".shipnotes.local"
 )
+
+// Files is the config layers below the overrides: the embedded default and
+// the files read from disk, before any env or flag override.
+type Files struct {
+	Dir     string     // the project directory the config files are looked for in
+	Default *Document  // the embedded default config, always present
+	Main    *Document  // .shipnotes.yml, nil when the file does not exist
+	Local   *Document  // .shipnotes.local.yml, nil when the file does not exist
+	Merged  *yaml.Node // Default, then Main, then Local, merged (see mergeNodes)
+	Config  Config     // Merged, decoded into typed structs
+}
+
+// documents returns the config layers that were read, lowest first.
+func (f Files) documents() []*Document {
+	documents := []*Document{f.Default}
+
+	for _, document := range []*Document{f.Main, f.Local} {
+		if document != nil {
+			documents = append(documents, document)
+		}
+	}
+
+	return documents
+}
+
+// Document is one parsed config layer: its path (DefaultSource for the
+// embedded default) and its top-level YAML map. The nodes keep their line
+// numbers, so later checks can point at the exact line.
+type Document struct {
+	Path string
+	Root *yaml.Node
+}
 
 // LoadFiles reads the config layers below the overrides and runs the first
 // two validation gates. The embedded default config is always the lowest

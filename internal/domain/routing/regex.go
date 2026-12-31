@@ -1,8 +1,3 @@
-// Package routing runs the routing rules from the config: an ordered list of
-// rules, each a tree of conditions plus the actions to take when it holds. It
-// decides which groups one commit joins, or that the commit is dropped. It is
-// pure domain logic with no I/O: the config layer reads the rule tree, the cli
-// builds Rule values from it, and the notes builder feeds each commit in.
 package routing
 
 import (

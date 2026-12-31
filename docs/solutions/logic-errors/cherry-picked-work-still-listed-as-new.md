@@ -32,10 +32,10 @@ Work that was cherry-picked and released ahead of the current range still read a
 
 ## What Didn't Work
 
-- **Trusting the inferred shipped ref** (`git.shipped_ref`; `--shipped-ref` before 1.0.0). The cli resolver's shipped-ref step (`internal/cli/resolver.service.go`) falls back to `git.InferDefaultBranchRef` (`internal/infrastructure/git/remote.go`), which reads `refs/remotes/origin/HEAD`. On the downstream repository where this surfaced, `origin/HEAD` pointed at `origin/develop` while releases went out from `origin/master`. A ref *did* resolve, so the "no release branch found" warning never fired; the scan simply read the wrong branch and found none of the ~150 cherry-pick trailers sitting on `origin/master` (counted there at the time; not reproducible from this repository). This was the entire cause of the reported symptom — the detection code was correct and pointed somewhere useless.
+- **Trusting the inferred shipped ref** (`git.shipped_ref`; `--shipped-ref` before 1.0.0). The cli resolver's shipped-ref step (`internal/cli/resolver.go`) falls back to `git.InferDefaultBranchRef` (`internal/infrastructure/git/remote.go`), which reads `refs/remotes/origin/HEAD`. On the downstream repository where this surfaced, `origin/HEAD` pointed at `origin/develop` while releases went out from `origin/master`. A ref *did* resolve, so the "no release branch found" warning never fired; the scan simply read the wrong branch and found none of the ~150 cherry-pick trailers sitting on `origin/master` (counted there at the time; not reproducible from this repository). This was the entire cause of the reported symptom — the detection code was correct and pointed somewhere useless.
 - **Reading cherry-pick trailers only from the release branch.** That direction is right when the fix is cherry-picked *out* to a release branch: git writes `(cherry picked from commit …)` on the copy, so the original arriving in the range carries nothing to inspect. It is wrong when the fix was applied to the release branch *directly* and the development branch merged in afterwards — then both copies sit in one range, and only the original gets flagged.
-- **Relying on the `-x` trailer alone.** Picks made through the GitHub UI carry no trailer, so `ExtractCherryPickSources` (`internal/domain/commit/commit.entity.go`) returns nothing for them and no link exists to follow.
-- **A test fixture that cherry-picks onto an unmoved branch.** Without `-x`, the copy shares its parent, tree, message, author, and timestamp with the original, so git hands back the *same commit object* — there is no duplicate to detect and the test fails for a reason that has nothing to do with the code under test. The branch has to move first (`setUpDuplicateInRange` in `internal/infrastructure/git/repository.adapter_internal_test.go`).
+- **Relying on the `-x` trailer alone.** Picks made through the GitHub UI carry no trailer, so `ExtractCherryPickSources` (`internal/domain/commit/commit.go`) returns nothing for them and no link exists to follow.
+- **A test fixture that cherry-picks onto an unmoved branch.** Without `-x`, the copy shares its parent, tree, message, author, and timestamp with the original, so git hands back the *same commit object* — there is no duplicate to detect and the test fails for a reason that has nothing to do with the code under test. The branch has to move first (`setUpDuplicateInRange` in `internal/infrastructure/git/repository_test.go`).
 - **`git cherry` for the remaining gap.** It only compares the symmetric difference of two refs. When the range-start ref is an ancestor of `HEAD` — which it is, for `<ref>..HEAD` — the upstream-only side is empty and every commit comes back marked `+`.
 
 ## Solution
@@ -48,17 +48,17 @@ Two parts, both needed.
 shipnotes <ref> --git.shipped_ref=origin/master   # or set git.shipped_ref in .shipnotes.yml
 ```
 
-The resolver now reports what it settled on, and says when the value was inferred rather than given (the shipped-ref step in `internal/cli/resolver.service.go`):
+The resolver now reports what it settled on, and says when the value was inferred rather than given (the shipped-ref step in `internal/cli/resolver.go`):
 
 ```text
 Reading already-released work from origin/develop (the repository's default branch; set git.shipped_ref to change it).
 ```
 
-`console.Header()` moved up into `Run` (`internal/cli/cli.controller.go`) so this line and the pre-existing GitHub-inference warnings print *under* the banner instead of above it.
+`console.Header()` moved up into `Run` (`internal/cli/cli.go`) so this line and the pre-existing GitHub-inference warnings print *under* the banner instead of above it.
 
 **2. Pair duplicate commits up inside the range.**
 
-`markDuplicates` (`internal/infrastructure/git/repository.adapter.go`) flags commits that land the same change twice within `<ref>..HEAD`, on two kinds of evidence that fail in different places:
+`markDuplicates` (`internal/infrastructure/git/repository.go`) flags commits that land the same change twice within `<ref>..HEAD`, on two kinds of evidence that fail in different places:
 
 - an `-x` trailer naming another commit *in the same range* — an explicit link that survives a pick adapted around a merge conflict, where the content diverged;
 - an identical `git patch-id --stable` (`patchIDs` in the same file) — content equality, the only signal left when the pick carried no trailer.
@@ -77,8 +77,8 @@ Both new signals are intra-range equivalence, so nothing outside the reported ra
 
 - **An inference that gates a feature must announce what it resolved.** The existing code warned only when *nothing* resolved. A wrong-but-valid guess was silent, and a fail-open feature has no other way to tell "no evidence" from "looking in the wrong place". Both `git.shipped_ref` and `github.repo` infer from git remotes when unset; the same trap applies to any future inference.
 - **When already-shipped detection reports nothing, check the ref first, not the code.** `git symbolic-ref --short refs/remotes/origin/HEAD` against the branch releases really ship from is a two-second check that would have skipped this entire investigation. The `--format=json` output now answers it too: `run.shipped_ref` names the scanned ref and its `source` (`config`, `default_branch` or `none`), and each commit's `shipped_evidence` lists what flagged it, so an empty evidence list next to `source: default_branch` points straight at this failure.
-- **In git fixtures, move the branch before cherry-picking.** A pick without `-x` onto an unmoved branch reproduces the original commit object byte-for-byte. `TestLogMarksDuplicatesInsideTheRange` (`internal/infrastructure/git/repository.adapter_internal_test.go`) covers both the `-x` and the trailer-less path against real `git`, and asserts the merge commit stays unflagged.
-- **Detection stays fail-open.** `releasedSources` and `patchIDs` (`internal/infrastructure/git/repository.adapter.go`) both return nothing on any error, so a missing or unreadable ref never fails the run. That is deliberate — absent evidence is not evidence of a release — and it is exactly why the reporting line is load-bearing rather than cosmetic.
+- **In git fixtures, move the branch before cherry-picking.** A pick without `-x` onto an unmoved branch reproduces the original commit object byte-for-byte. `TestLogMarksDuplicatesInsideTheRange` (`internal/infrastructure/git/repository_test.go`) covers both the `-x` and the trailer-less path against real `git`, and asserts the merge commit stays unflagged.
+- **Detection stays fail-open.** `releasedSources` and `patchIDs` (`internal/infrastructure/git/repository.go`) both return nothing on any error, so a missing or unreadable ref never fails the run. That is deliberate — absent evidence is not evidence of a release — and it is exactly why the reporting line is load-bearing rather than cosmetic.
 - **Known cost:** the patch-id pass reads the full diff of the range. Measured on a large downstream repository (not reproducible here) at 0.2s for a 32-commit release range and **17.5s** over full history. `Log` runs its three reads concurrently (`Repository.Log`), which does not help here — patch-id is the long pole, not a parallelizable tail.
 - **Known gap:** a copy sitting *behind* the range start with no `-x` trailer is undetectable. Finding it would mean computing patch ids over the release ref's whole history.
 
