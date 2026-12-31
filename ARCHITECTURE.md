@@ -327,7 +327,7 @@ Step by step:
 - **Init templates that copy the built-in template drift from it** — `conventional` and the Jira templates carry their own `markdown.template`, which no test ties to the default config's any more, so a change to the built-in layout (such as the flat list without groups) does not reach repositories created from them.
 - **`minijinja-go` calls itself alpha software** and is an automatic port of the Rust library. The version is pinned, and the golden files and the template error tests catch a change on an upgrade. Its parse errors carry their line only in their text, which `markdown/parse.go` reads.
 - **Golden tests are strict** — any unintended whitespace/template change fails the build (this is by design, but means template edits need care).
-- **The JSON Schema is kept in step by hand** — `schema_sync_test.go` checks only key sets. A change to a value rule (regex shape, action forms, required keys) needs a matching schema edit, or editors flag valid configs or miss invalid ones.
+- **The JSON Schema is kept in step by hand** — the two `schema_sync_test.go` files compare keys, required lists, defaults and routing conditions, not types, allowed values or descriptions. A change to one of those needs a matching schema edit, or editors flag valid configs or miss invalid ones.
 - **`gitNoPrompt` cannot stop every credential prompt:** OpenSSH older than 8.4 ignores `SSH_ASKPASS_REQUIRE` and can still ask in the terminal, and a credential helper or `GIT_ASKPASS` program that the user configured can open its own window. Pass `<ref>` or set `git.last_ref` to avoid the range-start lookup.
 
 ## 12. Keeping this document in sync
