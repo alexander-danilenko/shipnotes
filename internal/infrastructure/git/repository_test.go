@@ -3,6 +3,7 @@ package git
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -61,31 +62,8 @@ func TestRepositoryAgainstRealRepo(t *testing.T) {
 	writeAndCommit(t, dir, "b.txt", "two", "AB-7: Second commit")
 
 	repo := New(dir, terminal.New(io.Discard), "")
-	ctx := context.Background()
 
-	valid, err := repo.Validate(ctx, "HEAD")
-	if err != nil || !valid {
-		t.Fatalf("HEAD should be valid: valid=%v err=%v", valid, err)
-	}
-
-	// Well-formed but non-existent ref: (false, nil), not an error. We use
-	// HEAD~50 here because git treats it as a syntactically valid reference
-	// without checking whether that many ancestors actually exist.
-	missing, err := repo.Validate(ctx, "HEAD~50")
-	if err != nil {
-		t.Fatalf("unexpected error for missing commit: %v", err)
-	}
-
-	if missing {
-		t.Error("a non-existent ref should not validate")
-	}
-
-	// Badly-formatted ref is a usage error.
-	if _, err := repo.Validate(ctx, "nope; rm -rf"); err == nil {
-		t.Error("expected a format error for an invalid ref")
-	}
-
-	commits, err := repo.Log(ctx, "HEAD~1")
+	commits, err := repo.Log(t.Context(), "HEAD~1")
 	if err != nil {
 		t.Fatalf("log: %v", err)
 	}
@@ -96,6 +74,54 @@ func TestRepositoryAgainstRealRepo(t *testing.T) {
 
 	if commits[0].Topic != "AB-7: Second commit" {
 		t.Errorf("topic: got %q", commits[0].Topic)
+	}
+}
+
+func TestLogRejectsARangeStartThatIsNotACommit(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed; skipping integration test")
+	}
+
+	repoDir := t.TempDir()
+	runGit(t, repoDir, "init")
+	writeAndCommit(t, repoDir, "a.txt", "one", "First commit")
+
+	const (
+		unknown = "invalid commit hash: %s. The commit does not exist in the current repository. " +
+			"Make sure you're running this command from a git repository"
+		malformed = "invalid range start: %s. Must be HEAD, HEAD~N, 7-40 hex characters, or a branch or tag name"
+		repoHint  = "Make sure you're running this command from a git repository (current dir: "
+	)
+
+	tests := []struct {
+		name     string
+		dir      string
+		ref      string
+		want     string
+		wantHint bool
+	}{
+		{name: "unknown short hash", dir: repoDir, ref: "1234567", want: unknown},
+		// Git takes any 40 hex characters as a valid name, and does not look for the object.
+		{name: "unknown full hash", dir: repoDir, ref: strings.Repeat("1234567890", 4), want: unknown},
+		{name: "hash of a tree", dir: repoDir, ref: gitOutput(t, repoDir, "rev-parse", "HEAD^{tree}"), want: unknown},
+		{name: "too many ancestors", dir: repoDir, ref: "HEAD~50", want: unknown},
+		{name: "badly formed ref", dir: repoDir, ref: "nope; rm -rf", want: malformed},
+		{name: "not a git repository", dir: t.TempDir(), ref: "HEAD", want: unknown, wantHint: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var progress strings.Builder
+
+			_, err := New(tt.dir, terminal.New(&progress), "").Log(t.Context(), tt.ref)
+			if want := fmt.Sprintf(tt.want, tt.ref); err == nil || err.Error() != want {
+				t.Errorf("got error %v, want %q", err, want)
+			}
+
+			if got := strings.Contains(progress.String(), repoHint); got != tt.wantHint {
+				t.Errorf("repository hint shown = %v, want %v; progress:\n%s", got, tt.wantHint, progress.String())
+			}
+		})
 	}
 }
 
@@ -604,10 +630,6 @@ func TestLogAcceptsATagAsTheRangeStart(t *testing.T) {
 
 	dir := setUpTaggedRemote(t)
 	repo := New(dir, terminal.New(io.Discard), "")
-
-	if valid, err := repo.Validate(context.Background(), "v1.1.0"); err != nil || !valid {
-		t.Fatalf("v1.1.0 should validate: valid=%v err=%v", valid, err)
-	}
 
 	commits, err := repo.Log(context.Background(), "v1.0.0")
 	if err != nil {

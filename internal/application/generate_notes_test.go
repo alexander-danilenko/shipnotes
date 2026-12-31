@@ -2,7 +2,7 @@ package application_test
 
 import (
 	"context"
-	"strings"
+	"errors"
 	"testing"
 
 	"github.com/alexander-danilenko/shipnotes/internal/application"
@@ -14,13 +14,12 @@ import (
 // --- fakes for the ports the service depends on ---
 
 type fakeRepo struct {
-	valid   bool
 	commits []commit.Commit
+	err     error
 }
 
-func (f fakeRepo) Validate(context.Context, string) (bool, error) { return f.valid, nil }
 func (f fakeRepo) Log(context.Context, string) ([]commit.Commit, error) {
-	return f.commits, nil
+	return f.commits, f.err
 }
 
 type fakeProvider struct{ issues []issue.Issue }
@@ -73,17 +72,27 @@ func newService(repo commit.Repository, writer application.Writer, searcher appl
 	return application.New(repo, builder, fakeRenderer{out: "RENDERED"}, writer, searcher)
 }
 
-func TestRunRejectsInvalidCommit(t *testing.T) {
-	svc := newService(fakeRepo{valid: false}, &fakeWriter{}, &fakeSearcher{})
+func TestRunStopsWhenTheLogFails(t *testing.T) {
+	errLog := errors.New("invalid commit hash")
+	searcher := &fakeSearcher{}
+	writer := &fakeWriter{}
 
-	_, err := svc.Run(context.Background(), application.Input{CommitHash: "deadbee"})
-	if err == nil || !strings.Contains(err.Error(), "invalid commit hash") {
-		t.Fatalf("expected an invalid-commit error, got %v", err)
+	_, err := newService(fakeRepo{err: errLog}, writer, searcher).Run(context.Background(), application.Input{
+		CommitHash: "deadbee",
+		OutputPath: "SHIPNOTES.md",
+		JQL:        "key IN (PROJ-1)",
+	})
+	if !errors.Is(err, errLog) {
+		t.Fatalf("got error %v, want %v", err, errLog)
+	}
+
+	if searcher.called || writer.gotPath != "" {
+		t.Errorf("run went on after the error: searched %v, wrote to %q", searcher.called, writer.gotPath)
 	}
 }
 
 func TestRunSearchesWhenJQLProvided(t *testing.T) {
-	repo := fakeRepo{valid: true, commits: []commit.Commit{
+	repo := fakeRepo{commits: []commit.Commit{
 		{CanonicalHash: "h1", Hash: "h1", Topic: "PROJ-1: thing", Authors: []string{"Jane"}},
 	}}
 
@@ -122,7 +131,7 @@ func TestRunSearchesWhenJQLProvided(t *testing.T) {
 }
 
 func TestRunSkipsSearchWhenJQLEmpty(t *testing.T) {
-	repo := fakeRepo{valid: true, commits: []commit.Commit{
+	repo := fakeRepo{commits: []commit.Commit{
 		{CanonicalHash: "h1", Hash: "h1", Topic: "PROJ-1: thing", Authors: []string{"Jane"}},
 	}}
 	searcher := &fakeSearcher{}
@@ -141,7 +150,7 @@ func TestRunSkipsSearchWhenJQLEmpty(t *testing.T) {
 
 func TestRunSkipsSearchWithoutSearcher(t *testing.T) {
 	// Jira off: no searcher is wired, so a configured JQL query is ignored.
-	repo := fakeRepo{valid: true, commits: []commit.Commit{
+	repo := fakeRepo{commits: []commit.Commit{
 		{CanonicalHash: "h1", Hash: "h1", Topic: "PROJ-1: thing", Authors: []string{"Jane"}},
 	}}
 	writer := &fakeWriter{}

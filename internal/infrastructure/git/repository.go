@@ -1,5 +1,5 @@
 // Package git runs the git command. Repository implements the commit.Repository
-// port: it validates the range start, reads and parses the log, and records the
+// port: it checks the range start, reads and parses the log, and records the
 // evidence of already-shipped work from cherry-pick trailers and patch ids.
 // GithubIndex implements the notes.GithubIndex port: it tells which pull
 // requests and commits exist on GitHub.
@@ -76,7 +76,7 @@ func New(workingDir string, reporter report.Reporter, shippedRef string) *Reposi
 }
 
 // isValidHashFormat reports whether ref has an acceptable shape. It does not
-// check whether the commit actually exists — Validate does that.
+// check whether the commit actually exists — checkRangeStart does that.
 func isValidHashFormat(ref string) bool {
 	return validHashFormat.MatchString(ref)
 }
@@ -88,55 +88,17 @@ func isValidRangeStart(ref string) bool {
 	return isValidHashFormat(ref) || IsValidRefName(ref)
 }
 
-// invalidRangeStartError is the usage error for a range start of the wrong shape.
-func invalidRangeStartError(ref string) error {
-	return fmt.Errorf(
-		"invalid range start: %s. Must be HEAD, HEAD~N, 7-40 hex characters, or a branch or tag name", ref,
-	)
-}
-
-// Validate checks that ref exists in the repository.
-//
-// It returns an error only when the format is invalid (a programming/usage
-// mistake). When the format is fine but the commit is simply not found, it
-// returns (false, nil) so the caller can show a friendly message.
-func (r *Repository) Validate(ctx context.Context, ref string) (bool, error) {
-	if !isValidRangeStart(ref) {
-		return false, invalidRangeStartError(ref)
-	}
-
-	r.reporter.Status("Validating commit...")
-
-	_, err := r.run(ctx, "rev-parse", "--verify", "--quiet", ref)
-	if err != nil {
-		r.reporter.Failure("✗ Invalid commit")
-
-		if isNotARepoError(err) {
-			r.reporter.Warn(fmt.Sprintf(
-				"⚠️  Make sure you're running this command from a git repository (current dir: %s)",
-				r.workingDir,
-			))
-		}
-
-		return false, nil
-	}
-
-	r.reporter.Success("✓ Valid commit")
-
-	return true, nil
-}
-
 // Log returns the commits from ref (exclusive) up to HEAD, oldest first. ref is
 // a commit hash or a branch or tag name. It runs git in a stable, easy-to-parse
 // format and turns that output into domain commits.
+//
+// A ref that is malformed or does not name a commit is an error that says so.
 func (r *Repository) Log(ctx context.Context, ref string) ([]commit.Commit, error) {
-	if !isValidRangeStart(strings.TrimSpace(ref)) {
-		return nil, invalidRangeStartError(ref)
+	if err := r.checkRangeStart(ctx, ref); err != nil {
+		return nil, err
 	}
 
 	r.reporter.Status("Fetching commits...")
-
-	rangeStart := strings.TrimSpace(ref)
 
 	// Three independent reads of the same repository: the range itself, what the
 	// release branch says it cherry-picked, and the patch ids of the range. None
@@ -159,7 +121,7 @@ func (r *Repository) Log(ctx context.Context, ref string) ([]commit.Commit, erro
 			"--no-pager",
 			"log",
 			"--reverse",
-			rangeStart+"..HEAD",
+			ref+"..HEAD",
 			"--pretty=format:commit %H%nAuthor: %an <%ae>%nDate: %ai%n%n%B%n---%n",
 			"--date=iso",
 		)
@@ -170,7 +132,7 @@ func (r *Repository) Log(ctx context.Context, ref string) ([]commit.Commit, erro
 	})
 
 	wait.Go(func() {
-		patchGroups = r.patchIDs(ctx, rangeStart)
+		patchGroups = r.patchIDs(ctx, ref)
 	})
 
 	wait.Wait()
@@ -188,6 +150,40 @@ func (r *Repository) Log(ctx context.Context, ref string) ([]commit.Commit, erro
 	r.markDuplicates(ctx, commits, patchGroups)
 
 	return commits, nil
+}
+
+// checkRangeStart returns an error for the user when ref is malformed or does
+// not name a commit in the repository.
+func (r *Repository) checkRangeStart(ctx context.Context, ref string) error {
+	if !isValidRangeStart(ref) {
+		return fmt.Errorf(
+			"invalid range start: %s. Must be HEAD, HEAD~N, 7-40 hex characters, or a branch or tag name", ref,
+		)
+	}
+
+	r.reporter.Status("Validating commit...")
+
+	// Without ^{commit}, git accepts any 40 hex characters, also when no such
+	// object exists.
+	if _, err := r.run(ctx, "rev-parse", "--verify", "--quiet", ref+"^{commit}"); err != nil {
+		r.reporter.Failure("✗ Invalid commit")
+
+		if isNotARepoError(err) {
+			r.reporter.Warn(fmt.Sprintf(
+				"⚠️  Make sure you're running this command from a git repository (current dir: %s)",
+				r.workingDir,
+			))
+		}
+
+		return fmt.Errorf(
+			"invalid commit hash: %s. The commit does not exist in the current repository. "+
+				"Make sure you're running this command from a git repository", ref,
+		)
+	}
+
+	r.reporter.Success("✓ Valid commit")
+
+	return nil
 }
 
 // newEvidence returns one piece of shipped evidence pointing at hash, a full

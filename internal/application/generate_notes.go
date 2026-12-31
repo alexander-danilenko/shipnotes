@@ -1,6 +1,6 @@
 // Package application holds the two use cases. Service runs "generate release
-// notes": it validates the range, reads the commits, optionally searches Jira
-// for the filter tickets, builds the model, renders it and writes it.
+// notes": it reads the commits, optionally searches Jira for the filter tickets,
+// builds the model, renders it and writes it.
 // RenderService runs "render saved notes" (`shipnotes render`): it reads a
 // document that --format=json wrote, renders it and writes it, with no git or
 // Jira.
@@ -11,7 +11,6 @@ package application
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/alexander-danilenko/shipnotes/internal/domain/commit"
 	"github.com/alexander-danilenko/shipnotes/internal/domain/notes"
@@ -44,23 +43,11 @@ func New(
 	}
 }
 
-// Run executes the full flow: validate the commit, read the commits, resolve the
-// filter's ticket keys from the JQL query (when given), build the model, render
-// it, and write it to disk. The result carries the model, gate failures
-// included, for the caller to report.
+// Run executes the full flow: read the commits, resolve the filter's ticket keys
+// from the JQL query (when given), build the model, render it, and write it to
+// disk. The result carries the model, gate failures included, for the caller to
+// report.
 func (s *Service) Run(ctx context.Context, in Input) (Result, error) {
-	valid, err := s.repo.Validate(ctx, in.CommitHash)
-	if err != nil {
-		return Result{}, err
-	}
-
-	if !valid {
-		return Result{}, fmt.Errorf(
-			"invalid commit hash: %s. The commit does not exist in the current repository. "+
-				"Make sure you're running this command from a git repository", in.CommitHash,
-		)
-	}
-
 	commits, err := s.repo.Log(ctx, in.CommitHash)
 	if err != nil {
 		return Result{}, err
