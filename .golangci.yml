@@ -20,7 +20,7 @@ linters:
     - tagliatelle      # JSON tags must match the Jira API and the original template keys verbatim.
     - paralleltest     # Tests use t.Setenv and a shared template; parallelism adds risk, not value, here.
     - wsl              # Superseded by wsl_v5 (kept on); enabling both would double-report.
-    - depguard         # No import allow/deny policy to enforce in a zero-dependency project.
+    - depguard         # No import allow/deny policy to enforce in a project with two dependencies.
     - gomodguard       # Deprecated in favor of gomodguard_v2 (kept on); avoids a duplicate/deprecation warning.
     - noinlineerr      # Forbids `if err := f(); err != nil` — the canonical, most-readable Go idiom.
     - err113           # CLI error messages are intentionally descriptive prose, not programmatically matched.
